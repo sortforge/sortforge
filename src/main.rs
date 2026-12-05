@@ -114,6 +114,7 @@ fn main() {
         eprintln!("  sortforge repair <sort|median> <N> <seconds> --target-l <L> --seed <file.json> [options]");
         eprintln!("  sortforge snipe  <sort|median> <N> <per_job_sec> --seed <file.json> [--depth] [--target-l <L>]");
         eprintln!("  sortforge verify <sort|median> <file.json>");
+        eprintln!("  sortforge export-states <sort|median> <N> <out.bin> --seed <file.json> [--prefix-len P] [--sym 0|1]");
         eprintln!("  sortforge n32-prefixes <trials> [hunt_seconds]");
         return;
     }
@@ -144,6 +145,51 @@ fn main() {
                 Ok(false) => { eprintln!("FAIL: invalid {:?} network!", mode); std::process::exit(1); }
                 Err(msg) => println!("SKIP ({msg}): {:?} N={} L={} D={}", mode, net.n, net.nw.len(), compute_depth(&net.nw)),
             }
+        }
+        "export-states" => {
+            // Usage: sortforge export-states <sort|median> <N> <out.bin> --seed <file.json> [--prefix-len P] [--sym 0|1]
+            let mode = match args[2].as_str() { "sort" => Mode::Sort, "median" => Mode::Median, o => panic!("unknown mode: {o}") };
+            let n: usize = args[3].parse().unwrap();
+            let out_path = &args[4];
+            let mut sym = n % 2 == 0;
+            let mut seed_file = String::new();
+            let mut plen_opt: Option<usize> = None;
+            let mut i = 5;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--sym" => { sym = args[i + 1] != "0"; i += 2; }
+                    "--seed" => { seed_file = args[i + 1].clone(); i += 2; }
+                    "--prefix-len" => { plen_opt = Some(args[i + 1].parse().unwrap()); i += 2; }
+                    o => panic!("unknown flag: {o}"),
+                }
+            }
+            if n % 2 == 1 { sym = false; }
+            let net = load_json(&seed_file);
+            assert_eq!(net.n, n);
+            let plen = plen_opt.unwrap_or(0);
+            let pref = &net.nw[..plen];
+            let seed_ops = nw_to_ops(n, &net.nw[plen..], sym);
+            let (s1, s2) = compute_prefix_states(n, mode, sym, pref);
+            // Binary layout (little-endian u32):
+            // [magic=0x53464731, n, mode(0=sort,1=med), sym(0/1), pref_len, seed_ops_len, s1_len, s2_len]
+            // followed by pref CEs (u32 packed i|(j<<8)), seed_ops (Op::to_u32), s1 (u32), s2 (u32)
+            let mut buf: Vec<u8> = Vec::with_capacity(32 + 4 * (pref.len() + seed_ops.len() + s1.len() + s2.len()));
+            let push_u32 = |b: &mut Vec<u8>, v: u32| b.extend_from_slice(&v.to_le_bytes());
+            push_u32(&mut buf, 0x53464731);
+            push_u32(&mut buf, n as u32);
+            push_u32(&mut buf, if mode == Mode::Sort { 0 } else { 1 });
+            push_u32(&mut buf, if sym { 1 } else { 0 });
+            push_u32(&mut buf, pref.len() as u32);
+            push_u32(&mut buf, seed_ops.len() as u32);
+            push_u32(&mut buf, s1.len() as u32);
+            push_u32(&mut buf, s2.len() as u32);
+            for &ce in pref { push_u32(&mut buf, (ce.i as u32) | ((ce.j as u32) << 8)); }
+            for &op in &seed_ops { push_u32(&mut buf, op.to_u32()); }
+            for &x in &s1 { push_u32(&mut buf, x); }
+            for &x in &s2 { push_u32(&mut buf, x); }
+            std::fs::write(out_path, &buf).expect("failed to write state bin");
+            println!("Exported {}: N={} mode={:?} sym={} pref={} tail_ops={} |O1|={} |O2|={} ({} bytes)",
+                out_path, n, mode, sym, pref.len(), seed_ops.len(), s1.len(), s2.len(), buf.len());
         }
         "n32-prefixes" => {
             let trials: usize = args[2].parse().unwrap();

@@ -2,7 +2,7 @@
 //!   1. Lock-free Pareto Hunter (`run_hunt`) with Nash Ruin-and-Recreate basin jumping.
 //!   2. Hybrid Repair-SA + Guided Local Search (GLS) + Inline CaDiCaL Endgame SAT Sniper (`run_repair_sa`).
 
-use crate::avx2_eval::AvxCore;
+use crate::avx2_eval::{simd, AvxCore};
 use crate::network::{
     count_ops_ce, critical_op_indices, flatten_ops, save_json, verify_independent, Mode, Op,
     PrefixDepth, Rng, CE,
@@ -147,8 +147,8 @@ fn run_hunt_w<const W: usize>(cfg: HuntConfig) -> SharedArchive {
     let start_time = Instant::now();
 
     println!(
-        "=== SORTFORGE AVX2 HUNT: mode={:?} N={} sym={} prefix={} |O1|={} |O2|={} threads={} time={:.1}s ===",
-        cfg.mode, cfg.n, cfg.sym, cfg.prefix.len(),
+        "=== SORTFORGE {} HUNT: mode={:?} N={} sym={} prefix={} |O1|={} |O2|={} threads={} time={:.1}s ===",
+        simd::BACKEND_NAME, cfg.mode, cfg.n, cfg.sym, cfg.prefix.len(),
         cfg.states_primary.len(), cfg.states_secondary.len(), cfg.threads, cfg.seconds
     );
 
@@ -388,8 +388,8 @@ fn run_repair_w<const W: usize>(
     let start_time = Instant::now();
 
     println!(
-        "=== SORTFORGE REPAIR-SA+GLS+SAT: mode={:?} N={} TARGET_L={} MAX_D={} sym={} prefix={} |O1|={} |O2|={} snipe<=F{} ({}ms) threads={} time={:.1}s ===",
-        cfg.mode, cfg.n, target_l, max_depth, cfg.sym, cfg.prefix.len(),
+        "=== SORTFORGE {} REPAIR-SA+GLS+SAT: mode={:?} N={} TARGET_L={} MAX_D={} sym={} prefix={} |O1|={} |O2|={} snipe<=F{} ({}ms) threads={} time={:.1}s ===",
+        simd::BACKEND_NAME, cfg.mode, cfg.n, target_l, max_depth, cfg.sym, cfg.prefix.len(),
         cfg.states_primary.len(), cfg.states_secondary.len(), snipe_thresh, snipe_ms, cfg.threads, cfg.seconds
     );
 

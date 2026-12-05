@@ -1,32 +1,140 @@
-//! Monomorphized AVX2 256-lane evaluator (`AvxCore<W>` for W in {16, 24, 32}).
+//! Monomorphized SIMD evaluator (`AvxCore<W>` for W in {16, 24, 32}).
 //!
-//! Zero enum dispatch on the hot path, register-direct lane extraction (no store-forwarding
-//! stall), L1-hot 4-slot sparse checkpoints for both Hunt and Repair-SA, instant fail-budget
-//! abort, and Guided Local Search (GLS) per-lane witness weights.
+//! Auto-selects **AVX-512 (512-lane `__m512i` + hardware `vpopcntq` when available)** on
+//! Xeon/EPYC/Zen4+ hosts under `-C target-cpu=native`, seamlessly falling back to
+//! **AVX2 (256-lane `__m256i` with register-direct lane extraction)** on AVX2-only CPUs.
 
 use crate::network::{Mode, Op};
-use std::arch::x86_64::*;
+
+#[cfg(target_feature = "avx512f")]
+pub mod simd {
+    use std::arch::x86_64::*;
+
+    pub type VecSimd = __m512i;
+    pub const LANES: usize = 512;
+    pub const WORDS: usize = 8;
+    pub const BACKEND_NAME: &str = "AVX-512 (512-lane)";
+
+    #[inline(always)]
+    pub unsafe fn zero() -> VecSimd { _mm512_setzero_si512() }
+    #[inline(always)]
+    pub unsafe fn all_ones() -> VecSimd { _mm512_set1_epi64(-1) }
+    #[inline(always)]
+    pub unsafe fn load(words: &[u64; WORDS]) -> VecSimd {
+        _mm512_loadu_si512(words.as_ptr() as *const __m512i)
+    }
+    #[inline(always)]
+    pub unsafe fn and(a: VecSimd, b: VecSimd) -> VecSimd { _mm512_and_si512(a, b) }
+    #[inline(always)]
+    pub unsafe fn or(a: VecSimd, b: VecSimd) -> VecSimd { _mm512_or_si512(a, b) }
+    /// Computes `(!a) & b`.
+    #[inline(always)]
+    pub unsafe fn andnot(a: VecSimd, b: VecSimd) -> VecSimd { _mm512_andnot_si512(a, b) }
+    #[inline(always)]
+    pub unsafe fn is_zero(v: VecSimd) -> bool { _mm512_test_epi64_mask(v, v) == 0 }
+
+    #[inline(always)]
+    pub unsafe fn unpack(v: VecSimd) -> [u64; WORDS] {
+        let mut out = [0u64; WORDS];
+        _mm512_storeu_si512(out.as_mut_ptr() as *mut __m512i, v);
+        out
+    }
+
+    #[inline(always)]
+    pub unsafe fn popcnt(v: VecSimd) -> u32 {
+        #[cfg(target_feature = "avx512vpopcntdq")]
+        {
+            let pc = _mm512_popcnt_epi64(v);
+            let w = unpack(pc);
+            (w[0] + w[1] + w[2] + w[3] + w[4] + w[5] + w[6] + w[7]) as u32
+        }
+        #[cfg(not(target_feature = "avx512vpopcntdq"))]
+        {
+            let w = unpack(v);
+            w[0].count_ones() + w[1].count_ones() + w[2].count_ones() + w[3].count_ones()
+                + w[4].count_ones() + w[5].count_ones() + w[6].count_ones() + w[7].count_ones()
+        }
+    }
+}
+
+#[cfg(not(target_feature = "avx512f"))]
+pub mod simd {
+    use std::arch::x86_64::*;
+
+    pub type VecSimd = __m256i;
+    pub const LANES: usize = 256;
+    pub const WORDS: usize = 4;
+    pub const BACKEND_NAME: &str = "AVX2 (256-lane)";
+
+    #[cfg_attr(not(target_feature = "avx2"), target_feature(enable = "avx2"))]
+    #[inline(always)]
+    pub unsafe fn zero() -> VecSimd { _mm256_setzero_si256() }
+    #[cfg_attr(not(target_feature = "avx2"), target_feature(enable = "avx2"))]
+    #[inline(always)]
+    pub unsafe fn all_ones() -> VecSimd { _mm256_set1_epi64x(-1) }
+    #[cfg_attr(not(target_feature = "avx2"), target_feature(enable = "avx2"))]
+    #[inline(always)]
+    pub unsafe fn load(words: &[u64; WORDS]) -> VecSimd {
+        _mm256_loadu_si256(words.as_ptr() as *const __m256i)
+    }
+    #[cfg_attr(not(target_feature = "avx2"), target_feature(enable = "avx2"))]
+    #[inline(always)]
+    pub unsafe fn and(a: VecSimd, b: VecSimd) -> VecSimd { _mm256_and_si256(a, b) }
+    #[cfg_attr(not(target_feature = "avx2"), target_feature(enable = "avx2"))]
+    #[inline(always)]
+    pub unsafe fn or(a: VecSimd, b: VecSimd) -> VecSimd { _mm256_or_si256(a, b) }
+    /// Computes `(!a) & b`.
+    #[cfg_attr(not(target_feature = "avx2"), target_feature(enable = "avx2"))]
+    #[inline(always)]
+    pub unsafe fn andnot(a: VecSimd, b: VecSimd) -> VecSimd { _mm256_andnot_si256(a, b) }
+    #[cfg_attr(not(target_feature = "avx2"), target_feature(enable = "avx2"))]
+    #[inline(always)]
+    pub unsafe fn is_zero(v: VecSimd) -> bool { _mm256_testz_si256(v, v) != 0 }
+
+    /// Register-direct extraction (avoids x86 store-to-load forwarding stall).
+    #[cfg_attr(not(target_feature = "avx2"), target_feature(enable = "avx2"))]
+    #[inline(always)]
+    pub unsafe fn unpack(v: VecSimd) -> [u64; WORDS] {
+        let lo = _mm256_castsi256_si128(v);
+        let hi = _mm256_extracti128_si256::<1>(v);
+        [
+            _mm_cvtsi128_si64(lo) as u64,
+            _mm_extract_epi64::<1>(lo) as u64,
+            _mm_cvtsi128_si64(hi) as u64,
+            _mm_extract_epi64::<1>(hi) as u64,
+        ]
+    }
+
+    #[cfg_attr(not(target_feature = "avx2"), target_feature(enable = "avx2"))]
+    #[inline(always)]
+    pub unsafe fn popcnt(v: VecSimd) -> u32 {
+        let [w0, w1, w2, w3] = unpack(v);
+        w0.count_ones() + w1.count_ones() + w2.count_ones() + w3.count_ones()
+    }
+}
+
+use simd::{VecSimd, LANES, WORDS};
 
 #[derive(Clone, Copy)]
-#[repr(align(32))]
+#[repr(C, align(64))]
 pub struct WireBlock<const W: usize> {
-    pub w: [__m256i; W],
+    pub w: [VecSimd; W],
 }
 
 #[derive(Clone)]
 pub struct AvxChunk<const W: usize> {
     pub block: WireBlock<W>,
-    pub valid_mask: __m256i,
+    pub valid_mask: VecSimd,
     pub check_kind: u8,
     pub count: usize,
-    pub raw: [u32; 256],
+    pub raw: [u32; LANES],
 }
 
 impl<const W: usize> AvxChunk<W> {
     pub fn from_states(n: usize, states: &[u32], check_kind: u8) -> Self {
-        let count = states.len().min(256);
-        let mut lanes = [[0u64; 4]; W];
-        let mut raw = [0u32; 256];
+        let count = states.len().min(LANES);
+        let mut lanes = [[0u64; WORDS]; W];
+        let mut raw = [0u32; LANES];
         for (k, &x) in states.iter().take(count).enumerate() {
             raw[k] = x;
             let (word, bit) = (k >> 6, 1u64 << (k & 63));
@@ -37,16 +145,14 @@ impl<const W: usize> AvxChunk<W> {
                 if b < n && b < W { lanes[b][word] |= bit; }
             }
         }
-        let mut vm = [0u64; 4];
+        let mut vm = [0u64; WORDS];
         for k in 0..count { vm[k >> 6] |= 1u64 << (k & 63); }
         unsafe {
-            let mut w = [_mm256_setzero_si256(); W];
-            for b in 0..n.min(W) {
-                w[b] = _mm256_loadu_si256(lanes[b].as_ptr() as *const __m256i);
-            }
+            let mut w = [simd::zero(); W];
+            for b in 0..n.min(W) { w[b] = simd::load(&lanes[b]); }
             Self {
                 block: WireBlock { w },
-                valid_mask: _mm256_loadu_si256(vm.as_ptr() as *const __m256i),
+                valid_mask: simd::load(&vm),
                 check_kind,
                 count,
                 raw,
@@ -59,14 +165,14 @@ impl<const W: usize> AvxChunk<W> {
         self.raw[lane] = x;
         if lane >= self.count {
             self.count = lane + 1;
-            let mut vm = [0u64; 4];
+            let mut vm = [0u64; WORDS];
             for k in 0..self.count { vm[k >> 6] |= 1u64 << (k & 63); }
-            unsafe { self.valid_mask = _mm256_loadu_si256(vm.as_ptr() as *const __m256i); }
+            unsafe { self.valid_mask = simd::load(&vm); }
         }
         let (word, bit) = (lane >> 6, 1u64 << (lane & 63));
         unsafe {
             for b in 0..n.min(W) {
-                let ptr = (&mut self.block.w[b] as *mut __m256i) as *mut u64;
+                let ptr = (&mut self.block.w[b] as *mut VecSimd) as *mut u64;
                 let cur = *ptr.add(word);
                 *ptr.add(word) = if ((x >> b) & 1) != 0 { cur | bit } else { cur & !bit };
             }
@@ -74,31 +180,10 @@ impl<const W: usize> AvxChunk<W> {
     }
 }
 
-/// Register-direct 256-bit -> [u64; 4] extraction (avoids x86 store-to-load forwarding stall).
 #[cfg_attr(not(target_feature = "avx2"), target_feature(enable = "avx2"))]
 #[inline(always)]
-unsafe fn unpack_u64x4(v: __m256i) -> [u64; 4] {
-    let lo = _mm256_castsi256_si128(v);
-    let hi = _mm256_extracti128_si256::<1>(v);
-    [
-        _mm_cvtsi128_si64(lo) as u64,
-        _mm_extract_epi64::<1>(lo) as u64,
-        _mm_cvtsi128_si64(hi) as u64,
-        _mm_extract_epi64::<1>(hi) as u64,
-    ]
-}
-
-#[cfg_attr(not(target_feature = "avx2"), target_feature(enable = "avx2"))]
-#[inline(always)]
-unsafe fn popcnt_m256(v: __m256i) -> u32 {
-    let [w0, w1, w2, w3] = unpack_u64x4(v);
-    w0.count_ones() + w1.count_ones() + w2.count_ones() + w3.count_ones()
-}
-
-#[cfg_attr(not(target_feature = "avx2"), target_feature(enable = "avx2"))]
-#[inline(always)]
-unsafe fn first_bad_lane(bad: __m256i) -> usize {
-    for (wi, w) in unpack_u64x4(bad).into_iter().enumerate() {
+unsafe fn first_bad_lane(bad: VecSimd) -> usize {
+    for (wi, w) in simd::unpack(bad).into_iter().enumerate() {
         if w != 0 { return (wi << 6) + w.trailing_zeros() as usize; }
     }
     0
@@ -106,49 +191,49 @@ unsafe fn first_bad_lane(bad: __m256i) -> usize {
 
 #[cfg_attr(not(target_feature = "avx2"), target_feature(enable = "avx2"))]
 #[inline(always)]
-unsafe fn run_ops<const W: usize>(w: &mut [__m256i; W], ops: &[Op]) {
+unsafe fn run_ops<const W: usize>(w: &mut [VecSimd; W], ops: &[Op]) {
     for &op in ops {
         let (i0, j0) = (op.a.i as usize, op.a.j as usize);
         let (a0, b0) = (*w.get_unchecked(i0), *w.get_unchecked(j0));
-        *w.get_unchecked_mut(i0) = _mm256_and_si256(a0, b0);
-        *w.get_unchecked_mut(j0) = _mm256_or_si256(a0, b0);
+        *w.get_unchecked_mut(i0) = simd::and(a0, b0);
+        *w.get_unchecked_mut(j0) = simd::or(a0, b0);
 
         let (i1, j1) = (op.b.i as usize, op.b.j as usize);
         let (a1, b1) = (*w.get_unchecked(i1), *w.get_unchecked(j1));
-        *w.get_unchecked_mut(i1) = _mm256_and_si256(a1, b1);
-        *w.get_unchecked_mut(j1) = _mm256_or_si256(a1, b1);
+        *w.get_unchecked_mut(i1) = simd::and(a1, b1);
+        *w.get_unchecked_mut(j1) = simd::or(a1, b1);
     }
 }
 
 #[cfg_attr(not(target_feature = "avx2"), target_feature(enable = "avx2"))]
 #[inline(always)]
-unsafe fn check_bad<const W: usize>(w: &[__m256i; W], n: usize, kind: u8, vm: __m256i) -> __m256i {
+unsafe fn check_bad<const W: usize>(w: &[VecSimd; W], n: usize, kind: u8, vm: VecSimd) -> VecSimd {
     let bad = match kind {
         0 => {
-            let mut acc = _mm256_setzero_si256();
+            let mut acc = simd::zero();
             for b in 0..(n - 1) {
-                acc = _mm256_or_si256(acc, _mm256_andnot_si256(*w.get_unchecked(b + 1), *w.get_unchecked(b)));
+                acc = simd::or(acc, simd::andnot(*w.get_unchecked(b + 1), *w.get_unchecked(b)));
             }
             acc
         }
         1 => {
             let m = n >> 1;
-            if (n & 1) == 1 { *w.get_unchecked(m) } else { _mm256_or_si256(*w.get_unchecked(m - 1), *w.get_unchecked(m)) }
+            if (n & 1) == 1 { *w.get_unchecked(m) } else { simd::or(*w.get_unchecked(m - 1), *w.get_unchecked(m)) }
         }
         _ => {
-            let (m, ones) = (n >> 1, _mm256_set1_epi64x(-1));
-            let ok = if (n & 1) == 1 { *w.get_unchecked(m) } else { _mm256_and_si256(*w.get_unchecked(m - 1), *w.get_unchecked(m)) };
-            _mm256_andnot_si256(ok, ones)
+            let m = n >> 1;
+            let ok = if (n & 1) == 1 { *w.get_unchecked(m) } else { simd::and(*w.get_unchecked(m - 1), *w.get_unchecked(m)) };
+            simd::andnot(ok, simd::all_ones())
         }
     };
-    _mm256_and_si256(bad, vm)
+    simd::and(bad, vm)
 }
 
 #[cfg_attr(not(target_feature = "avx2"), target_feature(enable = "avx2"))]
 #[inline(always)]
-unsafe fn sum_gls_weights(bad: __m256i, weights: &[u16; 256]) -> u64 {
+unsafe fn sum_gls_weights(bad: VecSimd, weights: &[u16; LANES]) -> u64 {
     let mut sum = 0u64;
-    for (wi, mut m) in unpack_u64x4(bad).into_iter().enumerate() {
+    for (wi, mut m) in simd::unpack(bad).into_iter().enumerate() {
         let base = wi << 6;
         while m != 0 {
             let b = m.trailing_zeros() as usize;
@@ -159,23 +244,22 @@ unsafe fn sum_gls_weights(bad: __m256i, weights: &[u16; 256]) -> u64 {
     sum
 }
 
-/// Branchless fast-pass + instant fail-budget abort Soft-Error & GLS scorer.
 #[cfg_attr(not(target_feature = "avx2"), target_feature(enable = "avx2"))]
 #[inline(always)]
 unsafe fn error_stats_gls<const W: usize>(
-    w: &[__m256i; W],
+    w: &[VecSimd; W],
     n: usize,
     kind: u8,
-    vm: __m256i,
-    weights: &[u16; 256],
+    vm: VecSimd,
+    weights: &[u16; LANES],
     gls_active: bool,
     rem_budget: u32,
 ) -> (u32, u64, u32) {
     let bad = check_bad(w, n, kind, vm);
-    if _mm256_testz_si256(bad, bad) != 0 {
+    if simd::is_zero(bad) {
         return (0, 0, 0);
     }
-    let cnt = popcnt_m256(bad);
+    let cnt = simd::popcnt(bad);
     if cnt > rem_budget {
         return (cnt, (cnt as u64) * 100, 0);
     }
@@ -184,9 +268,9 @@ unsafe fn error_stats_gls<const W: usize>(
         0 => {
             let (mut inv_sum, mut wm) = (0u64, 0u32);
             for b in 0..(n - 1) {
-                let inv = _mm256_and_si256(_mm256_andnot_si256(*w.get_unchecked(b + 1), *w.get_unchecked(b)), bad);
-                if _mm256_testz_si256(inv, inv) == 0 {
-                    inv_sum += popcnt_m256(inv) as u64;
+                let inv = simd::and(simd::andnot(*w.get_unchecked(b + 1), *w.get_unchecked(b)), bad);
+                if !simd::is_zero(inv) {
+                    inv_sum += simd::popcnt(inv) as u64;
                     wm |= (1u32 << b) | (1u32 << (b + 1));
                 }
             }
@@ -197,9 +281,9 @@ unsafe fn error_stats_gls<const W: usize>(
             let mut extra = cnt as u64;
             let mut wm = if (n & 1) == 1 { 1u32 << m } else { (1u32 << (m - 1)) | (1u32 << m) };
             for b in 0..=m {
-                let wb = _mm256_and_si256(*w.get_unchecked(b), bad);
-                if _mm256_testz_si256(wb, wb) == 0 {
-                    extra += popcnt_m256(wb) as u64;
+                let wb = simd::and(*w.get_unchecked(b), bad);
+                if !simd::is_zero(wb) {
+                    extra += simd::popcnt(wb) as u64;
                     wm |= 1u32 << b;
                 }
             }
@@ -213,7 +297,6 @@ unsafe fn error_stats_gls<const W: usize>(
     }
 }
 
-/// 4-slot L1-resident sparse checkpoint ring for 256 hot states (used by both Hunt and Repair-SA).
 struct SparseCkpt<const W: usize> {
     pos: [usize; 4],
     ckpt: [WireBlock<W>; 4],
@@ -254,7 +337,7 @@ impl<const W: usize> SparseCkpt<W> {
 
     #[cfg_attr(not(target_feature = "avx2"), target_feature(enable = "avx2"))]
     #[inline(always)]
-    unsafe fn eval_from(&self, fallback: WireBlock<W>, ops: &[Op], dirty: usize) -> [__m256i; W] {
+    unsafe fn eval_from(&self, fallback: WireBlock<W>, ops: &[Op], dirty: usize) -> [VecSimd; W] {
         if !self.valid {
             let mut w = fallback.w;
             run_ops(&mut w, ops);
@@ -279,11 +362,11 @@ struct HotBuffer<const W: usize> {
 
 impl<const W: usize> HotBuffer<W> {
     fn new(n: usize, states: &[u32], kind: u8) -> Self {
-        let seed: Vec<u32> = if states.len() <= 256 {
+        let seed: Vec<u32> = if states.len() <= LANES {
             states.to_vec()
         } else {
-            let step = states.len() / 256;
-            (0..256).map(|k| states[k * step]).collect()
+            let step = states.len() / LANES;
+            (0..LANES).map(|k| states[k * step]).collect()
         };
         let chunk = AvxChunk::from_states(n, &seed, kind);
         let ckpt = SparseCkpt::new(chunk.block);
@@ -295,20 +378,20 @@ impl<const W: usize> HotBuffer<W> {
     unsafe fn passes(&self, n: usize, ops: &[Op], dirty: usize) -> bool {
         if !self.enabled { return true; }
         let w = self.ckpt.eval_from(self.chunk.block, ops, dirty);
-        let bad = check_bad(&w, n, self.chunk.check_kind, self.chunk.valid_mask);
-        _mm256_testz_si256(bad, bad) != 0
+        simd::is_zero(check_bad(&w, n, self.chunk.check_kind, self.chunk.valid_mask))
     }
 
     #[cfg_attr(not(target_feature = "avx2"), target_feature(enable = "avx2"))]
     #[inline]
     unsafe fn record_killer(&mut self, n: usize, x: u32, incumbent: &[Op]) {
         if !self.enabled { return; }
+        let mask = LANES - 1;
         for off in 1..=8 {
-            let idx = self.ring.wrapping_sub(off) & 255;
+            let idx = self.ring.wrapping_sub(off) & mask;
             if idx < self.chunk.count && self.chunk.raw[idx] == x { return; }
         }
-        self.chunk.set_lane(n, self.ring & 255, x);
-        self.ring = (self.ring + 1) & 255;
+        self.chunk.set_lane(n, self.ring & mask, x);
+        self.ring = (self.ring + 1) & mask;
         self.ckpt.sync(self.chunk.block, incumbent, 0);
     }
 }
@@ -322,26 +405,26 @@ pub struct AvxCore<const W: usize> {
     hot0: HotBuffer<W>,
     hot1: HotBuffer<W>,
     repair_c0: SparseCkpt<W>,
-    gls_weights: Vec<[u16; 256]>,
+    gls_weights: Vec<[u16; LANES]>,
     gls_active: bool,
 }
 
 impl<const W: usize> AvxCore<W> {
     pub fn new(n: usize, mode: Mode, s1: &[u32], s2: &[u32]) -> Self {
         let kind0 = match mode { Mode::Sort => 0, Mode::Median => 1 };
-        let mut chunks: Vec<AvxChunk<W>> = s1.chunks(256).map(|c| AvxChunk::from_states(n, c, kind0)).collect();
-        chunks.extend(s2.chunks(256).map(|c| AvxChunk::from_states(n, c, 2)));
+        let mut chunks: Vec<AvxChunk<W>> = s1.chunks(LANES).map(|c| AvxChunk::from_states(n, c, kind0)).collect();
+        chunks.extend(s2.chunks(LANES).map(|c| AvxChunk::from_states(n, c, 2)));
         let nch = chunks.len();
         let mid_ckpts = if nch <= 256 { chunks.iter().map(|c| c.block).collect() } else { Vec::new() };
         let c0 = chunks.first().map(|c| c.block).unwrap_or_else(|| unsafe {
-            WireBlock { w: [_mm256_setzero_si256(); W] }
+            WireBlock { w: [simd::zero(); W] }
         });
         Self {
             n,
             hot0: HotBuffer::new(n, s1, kind0),
             hot1: HotBuffer::new(n, s2, 2),
             repair_c0: SparseCkpt::new(c0),
-            gls_weights: vec![[100u16; 256]; nch],
+            gls_weights: vec![[100u16; LANES]; nch],
             gls_active: false,
             mid_pos: 0,
             mid_ckpts,
@@ -393,7 +476,7 @@ impl<const W: usize> AvxCore<W> {
             let mut w = if use_mid { self.mid_ckpts.get_unchecked(ci).w } else { ch.block.w };
             run_ops(&mut w, tail);
             let bad = check_bad(&w, self.n, ch.check_kind, ch.valid_mask);
-            if _mm256_testz_si256(bad, bad) == 0 {
+            if !simd::is_zero(bad) {
                 let (killer, kind) = (ch.raw[first_bad_lane(bad)], ch.check_kind);
                 if ci > 0 {
                     self.chunks.swap(ci, 0);
@@ -419,7 +502,7 @@ impl<const W: usize> AvxCore<W> {
                 let mut w = ch.block.w;
                 run_ops(&mut w, cand);
                 let bad = check_bad(&w, self.n, ch.check_kind, ch.valid_mask);
-                if _mm256_testz_si256(bad, bad) == 0 {
+                if !simd::is_zero(bad) {
                     return Some((ch.raw[first_bad_lane(bad)], ch.check_kind));
                 }
             }
@@ -434,8 +517,8 @@ impl<const W: usize> AvxCore<W> {
                 let mut w = ch.block.w;
                 run_ops(&mut w, cand);
                 let bad = check_bad(&w, self.n, ch.check_kind, ch.valid_mask);
-                if _mm256_testz_si256(bad, bad) == 0 {
-                    for (wi, mut m) in unpack_u64x4(bad).into_iter().enumerate() {
+                if !simd::is_zero(bad) {
+                    for (wi, mut m) in simd::unpack(bad).into_iter().enumerate() {
                         let base = wi << 6;
                         while m != 0 {
                             let b = m.trailing_zeros() as usize;
@@ -506,9 +589,9 @@ impl<const W: usize> AvxCore<W> {
                 let mut w = ch.block.w;
                 run_ops(&mut w, cur);
                 let bad = check_bad(&w, self.n, ch.check_kind, ch.valid_mask);
-                if _mm256_testz_si256(bad, bad) == 0 {
+                if !simd::is_zero(bad) {
                     let gw = self.gls_weights.get_unchecked_mut(ci);
-                    for (wi, mut m) in unpack_u64x4(bad).into_iter().enumerate() {
+                    for (wi, mut m) in simd::unpack(bad).into_iter().enumerate() {
                         let base = wi << 6;
                         while m != 0 {
                             let b = m.trailing_zeros() as usize;
