@@ -14,7 +14,8 @@ Stupidly fast. On a modest 4-core / 8-thread Intel i3-12100 Linux box, `sortforg
 | `Sort 20` (`hunt`) | **5.8M evals/s** | All-time record `(91,12)` in **1.3s** | `SorterHunter` hits `(93,12)` in 6.0s on 8t |
 | `Sort 22` (`hunt`) | **25.4M evals/s** | Matches `(106,13)` | 457M full checks in 18s |
 | `Sort 32` (`hunt`, pure $Q_5$ prefix) | **15.3M evals/s** | Non-Batcher `(185,15)` in **1.5s**, `(187,14)` in **2.1s** | 917M full checks in 60s |
-| `Sort 32` (`repair`, `L=184` + GLS) | **12.1M soft-evals/s** | `fails = 2 / 4,084` (99.95% valid) | `SorterHunter` cannot search invalid `L_best - 1` space |
+| `Sort 32` (`repair`, `L=184` + GLS) | **12.1M soft-evals/s** (8t AVX2) | `fails = 2 / 4,084` (99.95% valid) | `SorterHunter` cannot search invalid `L_best - 1` space |
+| `Sort 16 / 32` (`sortforge_gpu`, Tesla T4) | **24.8M/s** (`N=16`) / **11.5M/s** (`N=32`) | Solves `Sort 16 (60,10)` across **640 islands** | 1-warp-per-island CUDA kernel (4 KB SMEM, Pass-0 cutoff) |
 | `CaDiCaL Window / Depth SAT` (`snipe`) | **1-380ms** / window | 5-layer (24-30 CE) depth tails proven UNSAT in **0.6s-1.1s** | Exact CDCL synthesis in-process via FFI |
 
 All numbers measured on a single 4P/8T Intel i3-12100 (AVX2, 23 GiB RAM) with `-C target-cpu=native` and fat LTO.
@@ -64,7 +65,8 @@ Honest status on open world records: `sortforge` ties records across `N = 14..32
 
 `SorterHunter` runs scalar/64-bit loops with branchy comparator dispatch and single-threaded hill climbing. `sortforge` removes every layer of overhead:
 
-- **Branchless 4-byte `Op` AVX2 256-lane engine:** Every atomic op packs `(a, b)` into 4 aligned bytes. Single-CE ops encode `b == a` (idempotent NOP), so the inner loop executes pure branchless `vpand`/`vpor` across 256 inputs at once with zero branch mispredicts.
+- **Auto-selected AVX-512 (512-lane) / AVX2 (256-lane) engine:** Every atomic op packs `(a, b)` into 4 aligned bytes. Single-CE ops encode `b == a` (idempotent NOP), so the inner loop executes pure branchless `vpand`/`vpor` across 512 lanes (`__m512i` + hardware `vpopcntq` on Xeon/EPYC/Zen4+) or 256 lanes (`__m256i` on AVX2 CPUs) with zero branch mispredicts.
+- **1-warp-per-island CUDA GPU engine (`cuda/sortforge_gpu.cu`):** Runs 640-2,000+ simultaneous `Repair-SA + GLS` islands on NVIDIA GPUs (T4/L4/A100/H100) using only 4 KB of zero-bank-conflict shared memory per block, zero cross-warp `__syncthreads()`, and Pass-0 warp early cutoff, streaming `fails <= 4` hits to JSON for host CaDiCaL sniping.
 - **Monomorphized `AvxCore<const W: usize>` (`W = 16 / 24 / 32`):** Dispatched once at thread startup. `N <= 16` copies 512 B blocks instead of 1 KB, `N <= 24` copies 768 B, with zero enum dispatch in the hot loop.
 - **Register-direct lane extraction:** Uses `_mm256_extracti128_si256` + `_mm_extract_epi64` instead of spilling 256-bit registers to the stack, eliminating Intel's 12-cycle store-to-load forwarding stall on every `popcnt` and killer lookup.
 - **L1-hot 4-slot sparse checkpoints + instant fail-budget abort:** Both `hunt` (`HotBuffer`) and `repair` (Chunk 0) keep 4 incremental checkpoints in 2-4 KB of L1D cache. In `Repair-SA`, over-budget chunks bail out after a single 4-cycle `popcnt` without touching GLS weight tables or adjacent-inversion loops.
@@ -116,19 +118,27 @@ cargo build --release --no-default-features
 ./target/release/sortforge verify sort records/Sort_20_91_12.json
 python3 scripts/verify_sat.py sort records/Sort_32_185_15_Q5.json
 python3 scripts/verify_sat.py median records/Med_22_75_11.json
+# Optional: build CUDA GPU Repair-SA + GLS engine (requires nvcc)
+./scripts/build-gpu.sh
+./target/release/sortforge export-states sort 32 /tmp/n32.bin \
+  --seed records/Sort_32_185_15_Q5.json --prefix-len 80
+./target/sortforge_gpu /tmp/n32.bin 184 60.0 ./gpu_out --tag GPU_N32
 ```
 
 ## Layout
 
 ```text
-.cargo/config.toml        # -C target-cpu=native
+.cargo/config.toml        # -C target-cpu=native (auto-enables AVX-512 when available)
 build.rs                  # Static libcadical.a discovery (CADICAL_LIB_DIR / third_party / ../deps)
+cuda/
+  sortforge_gpu.cu        # 1-warp-per-island CUDA Repair-SA + GLS engine (4 KB SMEM, Pass-0 cutoff)
 records/                  # Independently CaDiCaL-UNSAT-verified flagship Sort & Median networks
 scripts/
   build-cadical.sh        # Shallow-clones and builds arminbiere/cadical locally
+  build-gpu.sh            # Compiles cuda/sortforge_gpu.cu with nvcc -O3 -arch=native
   verify_sat.py           # Clean-room Tseitin CNF + CaDiCaL formal UNSAT verifier (Sort & Median)
 src/
-  avx2_eval.rs            # Monomorphized AVX2 256-lane AvxCore<16/24/32>, sparse checkpoints, GLS
+  avx2_eval.rs            # Monomorphized AVX-512 (512-lane) / AVX2 (256-lane) AvxCore<16/24/32> + GLS
   evo.rs                  # Lock-free multi-island Pareto hunt + Hybrid Repair-SA/GLS/SAT engine
   main.rs                 # CLI (hunt, repair, snipe, verify, n32-prefixes)
   network.rs              # 4-byte Op, Lemire Rng, PrefixDepth, JSON I/O, independent u64 verifier
