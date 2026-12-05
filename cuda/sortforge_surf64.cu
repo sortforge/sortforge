@@ -243,7 +243,44 @@ __global__ void surf64_kernel(
             int applied = 0;
 
             int cur_ce_now = ops_ce_dev(cfg.pref_len, s_cur, cur_len);
-            int del_pct = (cur_ce_now > st->best_ce) ? 38 : 22;
+            int cur_d_now = (cfg.max_depth < 999) ? ops_depth_dev(cfg, s_cur, cur_len) : 0;
+            bool over_d = (cfg.max_depth < 999 && cur_d_now > cfg.max_depth);
+            int del_pct = over_d ? 5 : ((cur_ce_now > st->best_ce) ? 38 : 22);
+            // If over max_depth, identify critical-path ops touching max-depth wires!
+            int crit_idx[64];
+            int n_crit = 0;
+            if (over_d) {
+                uint8_t wl[MAX_N];
+                for (int w = 0; w < cfg.n; w++) wl[w] = cfg.pref_wl[w];
+                uint8_t op_ly[MAX_OPS];
+                for (int k = 0; k < clen; k++) {
+                    Op o = s_cand[k];
+                    uint8_t ly = (wl[o.ai] > wl[o.aj] ? wl[o.ai] : wl[o.aj]) + 1;
+                    wl[o.ai] = wl[o.aj] = ly;
+                    if (o.nce() == 2) {
+                        uint8_t ly2 = (wl[o.bi] > wl[o.bj] ? wl[o.bi] : wl[o.bj]) + 1;
+                        wl[o.bi] = wl[o.bj] = ly2;
+                        if (ly2 > ly) ly = ly2;
+                    }
+                    op_ly[k] = ly;
+                }
+                uint64_t crit_w = 0ULL;
+                for (int w = 0; w < cfg.n; w++) if (wl[w] >= cur_d_now) crit_w |= (1ULL << w);
+                for (int k = clen - 1; k >= 0; k--) {
+                    uint64_t m = s_cand[k].mask();
+                    if ((m & crit_w) != 0ULL && op_ly[k] + 2 >= cur_d_now) {
+                        if (n_crit < 64) crit_idx[n_crit++] = k;
+                        crit_w |= m;
+                    }
+                }
+            }
+            auto pick_a = [&]() -> int {
+                if (n_crit > 0 && rng_int(rng, 100) < 65) {
+                    int ci = crit_idx[rng_int(rng, n_crit)];
+                    if (ci < clen) return ci;
+                }
+                return rng_int(rng, clen);
+            };
             for (int mi = 0; mi < nmut; mi++) {
                 if (clen == 0) break;
                 int r = rng_int(rng, 100);
@@ -255,7 +292,7 @@ __global__ void surf64_kernel(
                     applied = 1;
                 } else if (r < 40 && clen >= 2) {
                     // Dependent swap
-                    int a = rng_int(rng, clen), b = rng_int(rng, clen);
+                    int a = pick_a(), b = rng_int(rng, clen);
                     if (a != b) {
                         if (a > b) { int t = a; a = b; b = t; }
                         if (s_cand[a].to_u32() != s_cand[b].to_u32()) {
@@ -313,8 +350,8 @@ __global__ void surf64_kernel(
                     Op q = catalog[rng_int(rng, cfg.catalog_len)];
                     if (q.to_u32() != s_cand[a].to_u32()) { s_cand[a] = q; applied = 1; }
                 } else if (clen >= 2) {
-                    // Slide op
-                    int a = rng_int(rng, clen), b = rng_int(rng, clen);
+                    // Slide op (critical-path biased when over_d!)
+                    int a = pick_a(), b = rng_int(rng, clen);
                     if (a != b) {
                         Op op = s_cand[a];
                         if (a < b) { for (int k = a; k < b; k++) s_cand[k] = s_cand[k + 1]; }
@@ -328,7 +365,8 @@ __global__ void surf64_kernel(
             if (!applied || clen == 0) {
                 skip = 1;
             } else if (cfg.max_depth < 999) {
-                if (ops_depth_dev(cfg, s_cand, clen) > cfg.max_depth + 1) skip = 1;
+                int nd = ops_depth_dev(cfg, s_cand, clen);
+                if (nd > cfg.max_depth + 1 || (over_d && nd > cur_d_now)) skip = 1;
             }
             cand_len = clen;
             st->steps_since_esc++;
@@ -347,7 +385,11 @@ __global__ void surf64_kernel(
                     st->accepts++;
                     int ce = ops_ce_dev(cfg.pref_len, s_cur, cur_len);
                     int cd = ops_depth_dev(cfg, s_cur, cur_len);
-                    if (ce < st->best_ce || (ce == st->best_ce && cd < st->best_depth)) {
+                    int cur_over = (cd > cfg.max_depth) ? 1 : 0;
+                    int best_over = (st->best_depth > cfg.max_depth) ? 1 : 0;
+                    bool better = (cur_over < best_over)
+                        || (cur_over == best_over && (ce < st->best_ce || (ce == st->best_ce && cd < st->best_depth)));
+                    if (better) {
                         st->best_ce = ce;
                         st->best_depth = cd;
                         st->best_len = cur_len;
