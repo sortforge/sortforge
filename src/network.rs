@@ -19,11 +19,6 @@ impl Rng {
     pub fn usize(&mut self, bound: usize) -> usize {
         ((self.next() as u128 * bound as u128) >> 64) as usize
     }
-
-    #[inline(always)]
-    pub fn f64(&mut self) -> f64 {
-        (self.next() >> 11) as f64 * (1.0 / (1u64 << 53) as f64)
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -39,9 +34,10 @@ impl CE {
         if a < b { Self { i: a as u8, j: b as u8 } } else { Self { i: b as u8, j: a as u8 } }
     }
 
-    /// Branchless compare-and-swap on a single u32 bitvector.
+    /// Branchless compare-and-swap on a single u64 bitvector (N <= 64).
+    #[allow(dead_code)]
     #[inline(always)]
-    pub const fn apply_u32(self, x: u32) -> u32 {
+    pub const fn apply_u64(self, x: u64) -> u64 {
         let swap = ((x >> self.i) & 1) & !((x >> self.j) & 1);
         x ^ (swap << self.i) ^ (swap << self.j)
     }
@@ -82,19 +78,13 @@ impl Op {
     }
 
     #[inline(always)]
-    pub const fn wire_mask(self) -> u32 {
-        (1u32 << self.a.i) | (1u32 << self.a.j) | (1u32 << self.b.i) | (1u32 << self.b.j)
+    pub const fn wire_mask_u64(self) -> u64 {
+        (1u64 << self.a.i) | (1u64 << self.a.j) | (1u64 << self.b.i) | (1u64 << self.b.j)
     }
 
     #[inline(always)]
     pub const fn to_u32(self) -> u32 {
         (self.a.i as u32) | ((self.a.j as u32) << 8) | ((self.b.i as u32) << 16) | ((self.b.j as u32) << 24)
-    }
-
-    #[inline(always)]
-    pub const fn apply_u32(self, x: u32) -> u32 {
-        let y = self.a.apply_u32(x);
-        if self.nce() == 2 { self.b.apply_u32(y) } else { y }
     }
 }
 
@@ -111,31 +101,32 @@ pub struct Network {
 }
 
 #[inline(always)]
-pub const fn sorted_target(n: usize, wt: usize) -> u32 {
+pub const fn sorted_target_u64(n: usize, wt: usize) -> u64 {
     if wt == 0 {
         0
     } else if wt >= n {
-        if n == 32 { !0u32 } else { (1u32 << n) - 1 }
+        if n >= 64 { !0u64 } else { (1u64 << n) - 1 }
     } else {
-        (((1u64 << wt) - 1) << (n - wt)) as u32
+        let ones = if wt >= 64 { !0u64 } else { (1u64 << wt) - 1 };
+        ones << (n - wt)
     }
 }
 
 #[inline(always)]
-pub const fn full_wire_mask(n: usize) -> u32 {
-    if n >= 32 { !0u32 } else { (1u32 << n) - 1 }
+pub const fn full_wire_mask_u64(n: usize) -> u64 {
+    if n >= 64 { !0u64 } else { (1u64 << n) - 1 }
 }
 
-/// Precomputed wire depths after a fixed prefix so inner-loop depth checks never re-walk it.
+/// Precomputed wire depths after a fixed prefix so inner-loop depth checks never re-walk it (N <= 64).
 #[derive(Clone, Copy)]
 pub struct PrefixDepth {
-    wl: [u8; 32],
+    wl: [u8; 64],
     base_d: u8,
 }
 
 impl PrefixDepth {
     pub fn from_prefix(prefix: &[CE]) -> Self {
-        let mut wl = [0u8; 32];
+        let mut wl = [0u8; 64];
         let mut base_d = 0u8;
         for &ce in prefix {
             let ly = wl[ce.i as usize].max(wl[ce.j as usize]) + 1;
@@ -187,7 +178,7 @@ pub fn critical_op_indices(prefix: &[CE], ops: &[Op]) -> Vec<usize> {
         op_ly[idx] = ly;
         max_d = max_d.max(ly);
     }
-    let mut latest = [max_d; 32];
+    let mut latest = [max_d; 64];
     let mut crit = Vec::new();
     for (idx, &op) in ops.iter().enumerate().rev() {
         let mut is_crit = false;
@@ -207,7 +198,7 @@ pub fn critical_op_indices(prefix: &[CE], ops: &[Op]) -> Vec<usize> {
 
 pub fn split_layers(nw: &[CE]) -> Vec<Vec<CE>> {
     let mut layers: Vec<Vec<CE>> = Vec::new();
-    let mut wl = [0usize; 32];
+    let mut wl = [0usize; 64];
     for &ce in nw {
         let ly = wl[ce.i as usize].max(wl[ce.j as usize]);
         if layers.len() <= ly { layers.resize_with(ly + 1, Vec::new); }
