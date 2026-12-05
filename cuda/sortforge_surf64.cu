@@ -243,10 +243,12 @@ __global__ void surf64_kernel(
             int nmut = (rng_int(rng, 100) < two_mut_pct) ? 2 : 1;
             int applied = 0;
 
+            int cur_ce_now = ops_ce_dev(cfg.pref_len, s_cur, cur_len);
+            int del_pct = (cur_ce_now > st->best_ce) ? 38 : 22;
             for (int mi = 0; mi < nmut; mi++) {
                 if (clen == 0) break;
                 int r = rng_int(rng, 100);
-                if (r < 20) {
+                if (r < del_pct) {
                     // Delete op (downhill!)
                     int a = rng_int(rng, clen);
                     for (int k = a; k < clen - 1; k++) s_cand[k] = s_cand[k + 1];
@@ -368,7 +370,7 @@ __global__ void surf64_kernel(
         if (lane == 0 && st->steps_since_esc >= escape_rate) {
             st->steps_since_esc = 0;
             int cur_ce = ops_ce_dev(cfg.pref_len, s_cur, cur_len);
-            if (cur_len > 0 && cur_len + 1 < MAX_OPS && cur_ce <= st->best_ce + 4) {
+            if (cur_len > 0 && cur_len + 1 < MAX_OPS && cur_ce <= st->best_ce + 2) {
                 int pos = rng_int(st->rng, cur_len);
                 Op dup = s_cur[pos];
                 // Check depth ceiling before inserting duplicate!

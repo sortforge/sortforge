@@ -258,7 +258,8 @@ pub fn build_valid_init_ops(n: usize, mode: Mode, sym: bool, oracle: &ValidOracl
     ops
 }
 
-/// Apply one valid-manifold mutation (zero wasted no-op swaps!).
+/// Apply one valid-manifold mutation (zero wasted no-op swaps!) with drain-to-best delete bias
+/// and critical-path Depth-Snap when `cur_d > max_depth`.
 fn mutate_valid(
     n: usize,
     sym: bool,
@@ -266,17 +267,18 @@ fn mutate_valid(
     alphabet: &[Op],
     prefix: &[CE],
     depth_bias: bool,
+    force_delete_pct: usize,
     rng: &mut Rng,
 ) -> bool {
     let len = ops.len();
     if len == 0 { return false; }
     let r = rng.usize(100);
-    if r < 18 {
-        // 1. Downhill Delete!
+    if r < force_delete_pct {
+        // 1. Downhill Delete! (higher probability when above best_l so we drain back to best_l!)
         let a = rng.usize(len);
         ops.remove(a);
         true
-    } else if r < 38 && len >= 2 {
+    } else if r < force_delete_pct + 18 && len >= 2 {
         // 2. Dependent Swap (SorterHunter mtype 2)
         let mut a = rng.usize(len);
         let mut b = rng.usize(len);
@@ -493,10 +495,14 @@ pub fn run_surf64(cfg: Surf64Config) -> Vec<(usize, usize, Vec<CE>)> {
 
                 cand.clear();
                 cand.extend_from_slice(&cur_ops);
+                let cur_l = count_ops_ce(prefix.len(), &cur_ops);
+                let cur_d = if max_depth < 999 { pdepth.ops_depth(&cur_ops) } else { 0 };
+                let snap_depth = depth_bias || (max_depth < 999 && cur_d > max_depth);
+                let del_pct = if cur_l > best_l_seen { 38 } else { 22 };
                 let nmut = if rng.usize(100) < allow_2mut_pct { 2 } else { 1 };
                 let mut ok_mut = false;
                 for _ in 0..nmut {
-                    if mutate_valid(n, sym, &mut cand, &alphabet, &prefix, depth_bias, &mut rng) {
+                    if mutate_valid(n, sym, &mut cand, &alphabet, &prefix, snap_depth, del_pct, &mut rng) {
                         ok_mut = true;
                     }
                 }
@@ -517,7 +523,7 @@ pub fn run_surf64(cfg: Surf64Config) -> Vec<(usize, usize, Vec<CE>)> {
                     let ol = count_ops_ce(prefix.len(), &cur_ops);
                     cur_ops.clear();
                     cur_ops.extend_from_slice(&cand);
-                    if nl < ol || (local_accepts & 255) == 0 {
+                    if nl < ol || (local_accepts & 127) == 0 {
                         oracle.strip_dead_ops(&mut cur_ops);
                     }
                     let final_l = count_ops_ce(prefix.len(), &cur_ops);
@@ -525,12 +531,13 @@ pub fn run_surf64(cfg: Surf64Config) -> Vec<(usize, usize, Vec<CE>)> {
                     record_pareto(&cur_ops);
                 }
 
-                // SorterHunter valid uphill escape: prefer duplicating a NON-CRITICAL op so depth stays <= max_depth!
+                // Balanced valid uphill escape: only trigger after `escape_rate` evals AND stay within best_l + 2
+                // so islands constantly revisit best_l and hammer best_l - 1 instead of drifting at best_l + 6!
                 if steps_since_esc >= escape_rate {
                     steps_since_esc = 0;
                     if !cur_ops.is_empty() {
                         let cur_l = count_ops_ce(prefix.len(), &cur_ops);
-                        if cur_l <= best_l_seen + 5 {
+                        if cur_l <= best_l_seen + 2 {
                             let crit = critical_op_indices(&prefix, &cur_ops);
                             let mut pos = rng.usize(cur_ops.len());
                             for _ in 0..8 {
@@ -544,6 +551,13 @@ pub fn run_surf64(cfg: Surf64Config) -> Vec<(usize, usize, Vec<CE>)> {
                                 pdepth.ops_depth(&tmp) <= max_depth + 1
                             } {
                                 cur_ops.insert(pos, dup);
+                            }
+                        } else if rng.usize(100) < 35 {
+                            // Snap back to an elite network from the shared Pareto pool!
+                            let guard = pareto_lock.lock().unwrap();
+                            if !guard.is_empty() {
+                                let pick = &guard[rng.usize(guard.len())];
+                                cur_ops = pick.2.clone();
                             }
                         }
                     }

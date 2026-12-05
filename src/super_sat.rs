@@ -418,16 +418,51 @@ mod inner {
         let is_tail = post_suffix.is_empty();
         let mut sat = Sat::new(cfg.timeout_ms, ext_stop);
 
+        // Precompute exact sound active-pair matrix for tail synthesis:
+        // If NO state `x` has both `i` and `j` inside its unsorted window `[ch_beg..ch_end)`,
+        // then comparator `(i, j)` is mathematically a no-op on EVERY state across ALL layers!
+        let mut pair_active = vec![vec![!is_tail; n]; n];
+        if is_tail {
+            for &(x, _) in states {
+                let (b, e) = state_window(n, x);
+                for i in b..e {
+                    for j in (i + 1)..e {
+                        pair_active[i][j] = true;
+                    }
+                }
+            }
+            if sym {
+                for i in 0..n {
+                    for j in (i + 1)..n {
+                        if pair_active[i][j] {
+                            pair_active[n - 1 - j][n - 1 - i] = true;
+                        }
+                    }
+                }
+            }
+        }
+
         // 1. Comparator variables g[k][i][j] (0 <= i < j < n) with reflection symmetry sharing
         let mut g = vec![vec![vec![FLit::False; n]; n]; d];
         let mut g_weighted_vars: Vec<i32> = Vec::new();
+        let mid = n >> 1;
         for k in 0..d {
             for i in 0..n {
                 for j in (i + 1)..n {
-                    // Last-two-layers structural pruning for Sort tail!
+                    if !pair_active[i][j] { continue; }
+                    // Last-two-layers structural pruning for Sort tail (Codish et al. 2019)!
                     if cfg.mode == Mode::Sort && is_tail && cfg.use_last2_lemmas {
                         if k == d - 1 && j >= i + 2 { continue; }
                         if d >= 2 && k == d - 2 && j >= i + 4 { continue; }
+                    }
+                    // Median Last-Layer Lemma: last-layer comparators MUST touch the median output wire(s)!
+                    if cfg.mode == Mode::Median && is_tail && k == d - 1 {
+                        let touches_mid = if (n & 1) == 1 {
+                            i == mid || j == mid
+                        } else {
+                            i == mid - 1 || i == mid || j == mid - 1 || j == mid
+                        };
+                        if !touches_mid { continue; }
                     }
                     if sym {
                         let isym = n - 1 - j;
@@ -441,7 +476,6 @@ mod inner {
                     g[k][i][j] = FLit::Lit(v);
                     g_weighted_vars.push(v);
                     if sym && i + j != n - 1 {
-                        // Mirror pair counts as 2 comparators!
                         g_weighted_vars.push(v);
                     }
                 }
