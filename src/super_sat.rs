@@ -442,13 +442,45 @@ mod inner {
             }
         }
 
-        // 1. Comparator variables g[k][i][j] (0 <= i < j < n) with reflection symmetry sharing
+        // 1. Comparator variables g[k][i][j] (0 <= i < j < n) with compile-time FLit::True pinning & symmetry
         let mut g = vec![vec![vec![FLit::False; n]; n]; d];
+        let mut pin_used = vec![0u64; d];
+        let mut pinned_ce_count = 0usize;
+        for &(k, ce) in pinned {
+            if k < d {
+                let (i, j) = (ce.i as usize, ce.j as usize);
+                if g[k][i][j] != FLit::True {
+                    g[k][i][j] = FLit::True;
+                    pin_used[k] |= (1u64 << i) | (1u64 << j);
+                    pinned_ce_count += 1;
+                    if sym {
+                        let isym = n - 1 - j;
+                        let jsym = n - 1 - i;
+                        if isym != i || jsym != j {
+                            g[k][isym][jsym] = FLit::True;
+                            pin_used[k] |= (1u64 << isym) | (1u64 << jsym);
+                            pinned_ce_count += 1;
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(mc) = cfg.max_ce {
+            if mc < pinned_ce_count {
+                return SuperSatResult {
+                    solved: false, proven_unsat: true, suffix: Vec::new(),
+                    total_l: 0, total_d: 0, cegis_rounds: 0,
+                    elapsed_ms: t0.elapsed().as_millis() as u64,
+                };
+            }
+        }
         let mut g_weighted_vars: Vec<i32> = Vec::new();
         let mid = n >> 1;
         for k in 0..d {
             for i in 0..n {
+                if ((pin_used[k] >> i) & 1) != 0 { continue; }
                 for j in (i + 1)..n {
+                    if ((pin_used[k] >> j) & 1) != 0 { continue; }
                     if !pair_active[i][j] { continue; }
                     // Last-two-layers structural pruning for Sort tail (Codish et al. 2019)!
                     if cfg.mode == Mode::Sort && is_tail && cfg.use_last2_lemmas {
@@ -479,13 +511,6 @@ mod inner {
                         g_weighted_vars.push(v);
                     }
                 }
-            }
-        }
-
-        // Apply any pinned comparators
-        for &(k, ce) in pinned {
-            if k < d {
-                sat.add_fclause(&[g[k][ce.i as usize][ce.j as usize]]);
             }
         }
 
@@ -586,8 +611,11 @@ mod inner {
 
         // 5. Optional cardinality counter (built once if max_ce is specified; or lazily after 1st SAT if minimize_size)
         let mut sinz_col: Option<Vec<i32>> = None;
-        if let Some(mc) = cfg.max_ce {
-            if mc < g_weighted_vars.len() {
+        if let Some(mc_total) = cfg.max_ce {
+            let mc = mc_total.saturating_sub(pinned_ce_count);
+            if mc == 0 {
+                for &v in &g_weighted_vars { sat.add_clause(&[-v]); }
+            } else if mc < g_weighted_vars.len() {
                 let col = sat.build_sinz_counter(&g_weighted_vars, mc + 1);
                 if mc < col.len() {
                     sat.add_clause(&[-col[mc]]);
@@ -661,16 +689,16 @@ mod inner {
             }
         };
 
-        // Helper: extract candidate network from SAT model
+        // Helper: extract candidate network from SAT model (including compile-time pinned FLit::True gates!)
         let extract_nw = |sat: &Sat| -> Vec<CE> {
             let mut nw = Vec::new();
             for k in 0..d {
                 for i in 0..n {
                     for j in (i + 1)..n {
-                        if let FLit::Lit(v) = g[k][i][j] {
-                            if sat.val_true(v) {
-                                nw.push(CE::new(i, j));
-                            }
+                        match g[k][i][j] {
+                            FLit::True => nw.push(CE::new(i, j)),
+                            FLit::Lit(v) if sat.val_true(v) => nw.push(CE::new(i, j)),
+                            _ => {}
                         }
                     }
                 }
@@ -756,22 +784,24 @@ mod inner {
             if improved {
                 best_suffix = Some(stripped);
             }
-            if !cfg.minimize_size || cur_len == 0 {
+            if !cfg.minimize_size || cur_len <= pinned_ce_count {
                 break;
             }
-            // Incrementally tighten AtMostK to cur_len - 1!
-            let next_k = cur_len - 1;
+            // Incrementally tighten AtMostK on FREE vars to (cur_len - 1 - pinned_ce_count)!
+            let next_total = cur_len - 1;
+            let next_free = next_total.saturating_sub(pinned_ce_count);
             if sinz_col.is_none() {
-                let col = sat.build_sinz_counter(&g_weighted_vars, cur_len);
+                let cap = cur_len.saturating_sub(pinned_ce_count);
+                let col = sat.build_sinz_counter(&g_weighted_vars, cap);
                 sinz_col = Some(col);
             }
             if let Some(ref col) = sinz_col {
-                if next_k < col.len() {
-                    sat.add_clause(&[-col[next_k]]);
+                if next_free < col.len() {
+                    sat.add_clause(&[-col[next_free]]);
                     sat.set_timeout_ms(cfg.per_min_step_ms);
                     println!(
                         "    [SUPER-SAT] Hit valid suffix L={} (rounds={}, {}ms) -> tightening <= {}...",
-                        cur_len, rounds, t0.elapsed().as_millis(), next_k
+                        cur_len, rounds, t0.elapsed().as_millis(), next_total
                     );
                 } else {
                     break;
@@ -983,4 +1013,174 @@ pub fn run_slab_lns(
         }
     }
     if best_l < cur_l || best_d < d_tot { Some(best_nw) } else { None }
+}
+
+/// Breakthrough #5 (v0.6): Partial-Cone / Wire-Subset / Partial-Layer Ruin-and-Recreate Super-SAT!
+/// Generalizes MimoAlexer PR #18 (`-4 CE` on Med 25!) across BOTH Median & Sort up to 8-layer windows!
+/// Keeps a skeleton of pinned gates (`FLit::True` compile-time folded -> 80% fewer SAT vars!) and lets
+/// CaDiCaL optimally re-synthesize all ruined gates across 6-8 layers at once, chaining every `-1 CE` win!
+#[allow(clippy::too_many_arguments)]
+pub fn run_ruin_sat(
+    n: usize,
+    mode: Mode,
+    sym: bool,
+    seed_nw: &[CE],
+    win_layers: usize,
+    rounds: usize,
+    per_round_ms: u64,
+    out_dir: PathBuf,
+    tag: String,
+    base_seed: u64,
+    base_prefix_states: impl Fn(&[CE]) -> (Vec<u64>, Vec<u64>),
+) -> Option<Vec<CE>> {
+    let _ = std::fs::create_dir_all(&out_dir);
+    let mut best_nw = seed_nw.to_vec();
+    let mut best_l = best_nw.len();
+    let mut best_d = compute_depth(&best_nw);
+    let orig_l = best_l;
+    let orig_d = best_d;
+    let mut rng = Rng(base_seed ^ 0x6a09e667f3bcc908);
+
+    println!(
+        "=== SORTFORGE v0.6 RUIN-SAT: {:?} N={} sym={} ({},{}) win={}L rounds={} ({}ms/round) ===",
+        mode, n, sym, orig_l, orig_d, win_layers, rounds, per_round_ms
+    );
+
+    let k0 = match mode { Mode::Sort => 0u8, Mode::Median => 1u8 };
+
+    for r in 0..rounds {
+        let layers = split_layers(&best_nw);
+        let d_tot = layers.len();
+        if win_layers >= d_tot { break; }
+        let start = d_tot - win_layers;
+        let pref: Vec<CE> = layers[..start].iter().flatten().copied().collect();
+        let tail_layers = &layers[start..];
+        let tail_ce_cnt: usize = tail_layers.iter().map(|ly| ly.len()).sum();
+        if tail_ce_cnt <= 2 { break; }
+
+        let (s1, s2) = base_prefix_states(&pref);
+        if s1.is_empty() && s2.is_empty() { continue; }
+        if s1.len() + s2.len() > 40_000 {
+            println!("  [RUIN-SAT] prefix |O|={} too large for win={}L", s1.len() + s2.len(), win_layers);
+            break;
+        }
+        let mut states: Vec<(u64, u8)> = Vec::with_capacity(s1.len() + s2.len());
+        for &x in &s1 { states.push((x, k0)); }
+        for &x in &s2 { states.push((x, 2)); }
+
+        // Rotate across 3 complementary partial-pinning strategies!
+        let mut pinned: Vec<(usize, CE)> = Vec::new();
+        let strat_name: &str;
+        match r % 3 {
+            0 => {
+                // Strategy A (MimoAlexer PR #18): Pin backward dependency cone of 2-4 anchor wires
+                // from layer (win_layers - 2) down to layer 0, freeing EVERYTHING outside the cone!
+                strat_name = "cone";
+                let anchor_ly = win_layers.saturating_sub(2).max(1);
+                let mut cone: u64 = 0;
+                let n_anc = 2 + rng.usize(3);
+                for _ in 0..n_anc {
+                    let w = rng.usize(n);
+                    cone |= 1u64 << w;
+                    if sym { cone |= 1u64 << (n - 1 - w); }
+                }
+                let mut rev_pins: Vec<(usize, CE)> = Vec::new();
+                for ly in (0..anchor_ly).rev() {
+                    for &ce in &tail_layers[ly] {
+                        let cm = (1u64 << ce.i) | (1u64 << ce.j);
+                        if (cm & cone) != 0 {
+                            rev_pins.push((ly, ce));
+                            cone |= cm;
+                        }
+                    }
+                }
+                pinned = rev_pins;
+            }
+            1 => {
+                // Strategy B (Hot Wire-Subset Ruin): Pick 8..11 hot wires (biased toward middle),
+                // PIN all gates in tail_layers whose endpoints are BOTH outside hot set!
+                strat_name = "wireset";
+                let sub_sz = (n / 3).clamp(8, 11);
+                let mut hot: u64 = 0;
+                let mid = n / 2;
+                hot |= 1u64 << mid;
+                if mid > 0 { hot |= 1u64 << (mid - 1); }
+                if sym { hot |= (1u64 << (n - 1 - mid)) | (1u64 << (n - mid).min(n - 1)); }
+                while (hot.count_ones() as usize) < sub_sz {
+                    let w = rng.usize(n);
+                    hot |= 1u64 << w;
+                    if sym { hot |= 1u64 << (n - 1 - w); }
+                }
+                for (ly, layer) in tail_layers.iter().enumerate() {
+                    if ly + 1 >= win_layers { continue; }
+                    for &ce in layer {
+                        let cm = (1u64 << ce.i) | (1u64 << ce.j);
+                        if (cm & hot) == 0 {
+                            pinned.push((ly, ce));
+                        }
+                    }
+                }
+            }
+            _ => {
+                // Strategy C (Early-Layer Partial Pin): Randomly pin 60-80% of gates in early layers
+                // 0..(win_layers - 3), leaving a crisp ~20-30 free gate SAT puzzle!
+                strat_name = "earlypin";
+                let early = win_layers.saturating_sub(3).max(1);
+                let pin_pct = 60 + rng.usize(22);
+                for ly in 0..early {
+                    for &ce in &tail_layers[ly] {
+                        if sym {
+                            let isym = n - 1 - ce.j as usize;
+                            let jsym = n - 1 - ce.i as usize;
+                            if isym < ce.i as usize || (isym == ce.i as usize && jsym < ce.j as usize) {
+                                continue;
+                            }
+                        }
+                        if rng.usize(100) < pin_pct {
+                            pinned.push((ly, ce));
+                        }
+                    }
+                }
+            }
+        }
+
+        let target_ce = tail_ce_cnt - 1;
+        let cfg = SuperSatConfig {
+            n, mode, sym,
+            d_layers: win_layers,
+            max_ce: Some(target_ce),
+            minimize_size: true,
+            use_last2_lemmas: true,
+            use_cegis: states.len() > 250,
+            timeout_ms: per_round_ms,
+            per_min_step_ms: (per_round_ms / 2).max(2000),
+            seed: base_seed.wrapping_add(r as u64 * 997),
+        };
+        let res = inner::solve_super_sat_inner(&cfg, &states, &[], &pinned, None);
+        if res.solved {
+            let mut full = pref;
+            full.extend_from_slice(&res.suffix);
+            let nl = full.len();
+            let nd = compute_depth(&full);
+            if nl < best_l || (nl == best_l && nd < best_d) {
+                best_l = nl;
+                best_d = nd;
+                best_nw = full;
+                let fname = format!("{}_RUIN_N{}_L{}_D{}.json", tag, n, nl, nd);
+                save_json(out_dir.join(&fname), n, &best_nw);
+                println!(
+                    "  [!!! RUIN-SAT HIT r={}/{} strat={} pinned={} !!!] ({},{}) -> ({},{}) ({}ms) saved {}",
+                    r + 1, rounds, strat_name, pinned.len(), orig_l, orig_d, nl, nd, res.elapsed_ms, fname
+                );
+            }
+        } else {
+            println!(
+                "  [RUIN-SAT r={}/{} strat={} pinned={} |O|={}] -> {} ({}ms)",
+                r + 1, rounds, strat_name, pinned.len(), states.len(),
+                if res.proven_unsat { "UNSAT" } else { "TIMEOUT" },
+                res.elapsed_ms
+            );
+        }
+    }
+    if best_l < orig_l || best_d < orig_d { Some(best_nw) } else { None }
 }

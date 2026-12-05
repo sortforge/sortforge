@@ -235,7 +235,6 @@ __global__ void surf64_kernel(
     for (int step = 0; step < steps_per_launch; step++) {
         int cand_len = cur_len;
         int skip = 0;
-        int is_delete = 0;
         if (lane == 0) {
             uint64_t &rng = st->rng;
             int clen = cur_len;
@@ -254,7 +253,6 @@ __global__ void surf64_kernel(
                     for (int k = a; k < clen - 1; k++) s_cand[k] = s_cand[k + 1];
                     clen--;
                     applied = 1;
-                    is_delete = 1;
                 } else if (r < 40 && clen >= 2) {
                     // Dependent swap
                     int a = rng_int(rng, clen), b = rng_int(rng, clen);
@@ -429,10 +427,12 @@ int main(int argc, char **argv) {
     int n_islands = 0;
     uint32_t escape_rate = 1000;
     int steps_per_batch = 25000;
+    int dump_top = 0;
     std::string tag = "SURF64";
     for (int i = 4; i < argc; i++) {
         std::string a = argv[i];
         if (a == "--max-depth" && i + 1 < argc) max_depth = atoi(argv[++i]);
+        else if (a == "--dump-top" && i + 1 < argc) dump_top = atoi(argv[++i]);
         else if (a == "--islands" && i + 1 < argc) n_islands = atoi(argv[++i]);
         else if (a == "--escape" && i + 1 < argc) escape_rate = (uint32_t)atoi(argv[++i]);
         else if (a == "--steps-per-batch" && i + 1 < argc) steps_per_batch = atoi(argv[++i]);
@@ -607,6 +607,22 @@ int main(int argc, char **argv) {
         printf("  [@%5.1fs] %.2fM steps (%.2fM/s) | accepts=%llu | best=(%d, %d)\n",
             dt, tot_steps / 1e6, tot_steps / dt / 1e6, (unsigned long long)tot_acc, g_best_ce, g_best_d);
         fflush(stdout);
+    }
+    if (dump_top > 0) {
+        std::vector<int> order(n_islands);
+        for (int b = 0; b < n_islands; b++) order[b] = b;
+        std::sort(order.begin(), order.end(), [&](int a, int b) {
+            if (h_islands[a].best_ce != h_islands[b].best_ce) return h_islands[a].best_ce < h_islands[b].best_ce;
+            return h_islands[a].best_depth < h_islands[b].best_depth;
+        });
+        int dumped = 0;
+        for (int b : order) {
+            if (dumped >= dump_top) break;
+            char buf[256];
+            snprintf(buf, sizeof(buf), "%s/cand_%02d_L%d_D%d.json", out_dir.c_str(), dumped, h_islands[b].best_ce, h_islands[b].best_depth);
+            save_json_host(buf, n, pref, h_islands[b].best, h_islands[b].best_len);
+            dumped++;
+        }
     }
     double dt = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     printf("=== SURF64 GPU DONE (%.2fs): %.2fM steps (%.2fM/s) | best=(%d, %d) ===\n",

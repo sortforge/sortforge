@@ -91,24 +91,50 @@ impl ClusterGroup64 {
         apply_ce_sorted(&mut self.clusters[ci], ce);
     }
 
-    /// Apply a sequence of CEs using SorterHunter's dependency-aware deferred cluster-joining
-    /// schedule to keep intermediate cluster sizes as small as possible!
+    /// Apply a sequence of CEs using dependency-aware minimum-product cluster joining:
+    /// 1) Greedily fire every dependency-ready same-cluster CE (zero growth, shrinks clusters).
+    /// 2) When only cross-cluster ready CEs remain, pick the one minimizing |c1| * |c2|!
     pub fn apply_prefix(&mut self, prefix: &[CE]) {
         let mut todo: Vec<CE> = prefix.to_vec();
         while !todo.is_empty() {
-            self.apply_ce(todo[0]);
-            let mut postponed = Vec::new();
+            // Pass 1: drain ALL dependency-ready same-cluster CEs
+            let mut progressed = true;
+            while progressed && !todo.is_empty() {
+                progressed = false;
+                let mut postponed = Vec::with_capacity(todo.len());
+                let mut visit_mask = 0u64;
+                for &el in &todo {
+                    let em = (1u64 << el.i) | (1u64 << el.j);
+                    if (visit_mask & em) == 0 && self.same_cluster(el) {
+                        self.apply_ce(el);
+                        progressed = true;
+                    } else {
+                        postponed.push(el);
+                    }
+                    visit_mask |= em;
+                }
+                todo = postponed;
+            }
+            if todo.is_empty() { break; }
+            // Pass 2: pick the dependency-ready cross-cluster CE with minimum product |c1| * |c2|!
             let mut visit_mask = 0u64;
-            for &el in &todo[1..] {
+            let mut best_idx = 0usize;
+            let mut best_prod = u128::MAX;
+            for (idx, &el) in todo.iter().enumerate() {
                 let em = (1u64 << el.i) | (1u64 << el.j);
-                if (visit_mask & em) == 0 && self.same_cluster(el) {
-                    self.apply_ce(el);
-                } else {
-                    postponed.push(el);
+                if (visit_mask & em) == 0 {
+                    let ci = self.owner[el.i as usize];
+                    let cj = self.owner[el.j as usize];
+                    let prod = (self.clusters[ci].len() as u128) * (self.clusters[cj].len() as u128);
+                    if prod < best_prod {
+                        best_prod = prod;
+                        best_idx = idx;
+                    }
                 }
                 visit_mask |= em;
             }
-            todo = postponed;
+            let chosen = todo.remove(best_idx);
+            self.apply_ce(chosen);
         }
     }
 
@@ -423,11 +449,12 @@ pub fn stack_symmetric_prefixes(n_out: usize, p_outer: &[CE], n_in: usize, p_inn
     out
 }
 
-/// Wang (2025) §3.2 incremental comparator-pair beam extension:
+/// Wang (2025) §3.2 incremental comparator-pair beam extension (Sort OR Median!):
 /// Extends every prefix in `beam` by `add_layers` new parallel layers, adding 1 symmetric CE pair
 /// at a time, pruning via Corollary 2 subsumption, and keeping the top `beam_width` smallest `|O|`.
 pub fn extend_prefix_beam(
     n: usize,
+    mode: Mode,
     init_prefixes: Vec<Vec<CE>>,
     add_layers: usize,
     beam_width: usize,
@@ -435,12 +462,19 @@ pub fn extend_prefix_beam(
     seed: u64,
 ) -> Vec<PrefixCandidate> {
     let mut rng = Rng(seed ^ 0x517cc1b727220a95);
+    let med_wt = if n % 2 == 1 { n / 2 } else { n / 2 - 1 };
     let mut beam: Vec<PrefixCandidate> = init_prefixes
         .into_iter()
         .filter_map(|ces| {
             let mut cg = ClusterGroup64::new(n);
             cg.apply_prefix(&ces);
-            PrefixCandidate::from_cg(n, ces, &cg, 0)
+            match mode {
+                Mode::Sort => PrefixCandidate::from_cg(n, ces, &cg, 0),
+                Mode::Median => {
+                    let outs = cg.materialize_weight(med_wt, 500_000)?;
+                    Some(PrefixCandidate::from_outputs(n, ces, outs, 0))
+                }
+            }
         })
         .collect();
     beam = prune_beam(n, beam, beam_width, sym, &mut rng);

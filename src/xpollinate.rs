@@ -71,10 +71,11 @@ pub fn median_backward_cone(n: usize, nw: &[CE]) -> Vec<CE> {
 }
 
 /// In-process CaDiCaL exact verifier for ANY N <= 64 (Sort or Median)!
-/// Returns `Some(true)` if UNSAT (mathematically proven valid across all 2^N inputs),
-/// `Some(false)` if a counterexample exists, or `None` if SAT feature is disabled / timed out.
+/// Returns `Some(Ok(()))` if UNSAT (mathematically proven valid across all 2^N inputs),
+/// `Some(Err(cex_u64))` if SAT with an exact failing binary input `cex_u64`,
+/// or `None` if SAT feature is disabled / timed out.
 #[cfg(feature = "sat")]
-pub fn verify_cadical_exact(n: usize, mode: Mode, nw: &[CE], timeout_ms: u64) -> Option<bool> {
+pub fn verify_cadical_cex(n: usize, mode: Mode, nw: &[CE], timeout_ms: u64) -> Option<Result<(), u64>> {
     use std::ffi::{c_int, c_void};
     use std::time::{Duration, Instant};
 
@@ -85,12 +86,23 @@ pub fn verify_cadical_exact(n: usize, mode: Mode, nw: &[CE], timeout_ms: u64) ->
         fn ccadical_release(ptr: *mut CCaDiCaL);
         fn ccadical_add(ptr: *mut CCaDiCaL, lit: c_int);
         fn ccadical_solve(ptr: *mut CCaDiCaL) -> c_int;
+        fn ccadical_val(ptr: *mut CCaDiCaL, lit: c_int) -> c_int;
         fn ccadical_set_terminate(ptr: *mut CCaDiCaL, state: *mut c_void, cb: extern "C" fn(*mut c_void) -> c_int);
     }
     extern "C" fn tcb(st: *mut c_void) -> c_int {
         let dl = unsafe { *(st as *const Instant) };
         if Instant::now() >= dl { 1 } else { 0 }
     }
+
+    let read_cex = |raw: *mut CCaDiCaL| -> u64 {
+        let mut x = 0u64;
+        for b in 0..n {
+            if unsafe { ccadical_val(raw, (b + 1) as c_int) } > 0 {
+                x |= 1u64 << b;
+            }
+        }
+        x
+    };
 
     let add_cl = |raw: *mut CCaDiCaL, lits: &[i32]| unsafe {
         for &l in lits { ccadical_add(raw, l); }
@@ -176,8 +188,13 @@ pub fn verify_cadical_exact(n: usize, mode: Mode, nw: &[CE], timeout_ms: u64) ->
             }
             add_cl(raw, &bad);
             let rc = unsafe { ccadical_solve(raw) };
+            let res = match rc {
+                20 => Some(Ok(())),
+                10 => Some(Err(read_cex(raw))),
+                _ => None,
+            };
             unsafe { ccadical_release(raw); }
-            match rc { 20 => Some(true), 10 => Some(false), _ => None }
+            res
         }
         Mode::Median => {
             let m = n / 2;
@@ -209,21 +226,26 @@ pub fn verify_cadical_exact(n: usize, mode: Mode, nw: &[CE], timeout_ms: u64) ->
                     }
                 }
                 let rc = unsafe { ccadical_solve(raw) };
+                let out = match rc {
+                    20 => None,
+                    10 => Some(Some(Err(read_cex(raw)))),
+                    _ => Some(None),
+                };
                 unsafe { ccadical_release(raw); }
-                match rc {
-                    20 => {}
-                    10 => return Some(false),
-                    _ => return None,
-                }
+                if let Some(r) = out { return r; }
             }
-            Some(true)
+            Some(Ok(()))
         }
     }
 }
 
 #[cfg(not(feature = "sat"))]
-pub fn verify_cadical_exact(_n: usize, _mode: Mode, _nw: &[CE], _timeout_ms: u64) -> Option<bool> {
+pub fn verify_cadical_cex(_n: usize, _mode: Mode, _nw: &[CE], _timeout_ms: u64) -> Option<Result<(), u64>> {
     None
+}
+
+pub fn verify_cadical_exact(n: usize, mode: Mode, nw: &[CE], timeout_ms: u64) -> Option<bool> {
+    verify_cadical_cex(n, mode, nw, timeout_ms).map(|r| r.is_ok())
 }
 
 /// Exhaustively strip every redundant comparator from `nw` using exact CaDiCaL UNSAT verification!

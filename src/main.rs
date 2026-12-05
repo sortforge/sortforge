@@ -1,14 +1,16 @@
+mod cegis_surf;
 mod network;
 mod prefix_beam;
 mod super_sat;
 mod surf64;
 mod xpollinate;
 
+use cegis_surf::{run_cegis_surf, CegisSurfConfig};
 use network::{compute_depth, load_json, nw_to_ops, save_json, split_layers, verify_independent, Mode, CE};
 use prefix_beam::{
     compute_prefix_outputs_u64, extend_prefix_beam, stack_symmetric_prefixes, van_voorhis_16_layer5,
 };
-use super_sat::{run_slab_lns, synthesize_from_prefix, SuperSatConfig};
+use super_sat::{run_ruin_sat, run_slab_lns, synthesize_from_prefix, SuperSatConfig};
 use surf64::{run_surf64, Surf64Config};
 use xpollinate::{best_wire_fix_reduction, sat_prune_redundant, verify_cadical_exact};
 use std::env;
@@ -29,12 +31,14 @@ fn thread_count() -> usize {
 fn main() {
     let args: Vec<String> = env::args().collect();
     if args.len() < 2 {
-        eprintln!("sortforge v0.4 — Valid-Manifold Surfing + Subsumption Prefix Beam + Wang/Codish Super-SAT (N <= 64)\n");
+        eprintln!("sortforge v0.6 — CEGIS-SURF64 + Partial-Cone Ruin-SAT + Subsumption Beam + Wang/Codish Super-SAT (N <= 64)\n");
         eprintln!("Usage:");
         eprintln!("  sortforge surf       <sort|median> <N> <sec> [--seed f] [--prefix-len P] [--sym 0|1] [--max-depth D] [--depth] [--escape R] [--threads T]");
+        eprintln!("  sortforge cegis-surf <sort|median> <N> <sec> --seed f [--pin-layers K] [--sym 0|1] [--max-depth D] [--escape R] [--cert-every C] [--export-bin f] [--threads T]");
         eprintln!("  sortforge super-sat  <sort|median> <N> <d_rem> <sec> --seed f --prefix-len P [--sym 0|1] [--max-ce K] [--min-size] [--cegis]");
+        eprintln!("  sortforge ruin-sat   <sort|median> <N> <win_layers> <rounds> <per_round_sec> --seed f [--sym 0|1] [--out dir] [--tag TAG]");
         eprintln!("  sortforge lns        <sort|median> <N> <slab_layers> <per_slab_sec> --seed f [--sym 0|1] [--depth]");
-        eprintln!("  sortforge beam       <N> <add_layers> <beam_w> [--seed f --prefix-len P | --stack16-12 | --stack16-14] [--sat-rem d_rem sec] [--min-size]");
+        eprintln!("  sortforge beam       <N> <add_layers> <beam_w> [--mode sort|median] [--seed f --prefix-len P | --stack16-12 | --stack16-14] [--sat-rem d_rem sec] [--min-size]");
         eprintln!("  sortforge xpollinate <sort|median> <file.json> [--out dir] [--tag TAG]");
         eprintln!("  sortforge export     <sort|median> <N> <out.bin> --seed f [--prefix-len P] [--sym 0|1]");
         eprintln!("  sortforge verify     <sort|median> <file.json>");
@@ -96,6 +100,81 @@ fn main() {
                 n, mode, sym, threads, seconds, prefix, states_primary: s1, states_secondary: s2,
                 seed_ops, max_depth, depth_bias, escape_rate, out_dir, tag, base_seed: rng,
             });
+        }
+        "cegis-surf" => {
+            let mode = parse_mode(&args[2]);
+            let n: usize = args[3].parse().unwrap();
+            let seconds: f64 = args[4].parse().unwrap();
+            let mut sym = false;
+            let mut threads = thread_count();
+            let mut seed_file = String::new();
+            let mut pin_layers = 0usize;
+            let mut max_depth = 0usize;
+            let mut escape_rate = 3000u64;
+            let mut cert_interval = 40usize;
+            let mut out_dir = PathBuf::from("forge_records");
+            let mut export_bin: Option<PathBuf> = None;
+            let mut tag = format!("CEGIS_{mode:?}");
+            let mut rng = 42u64;
+            let mut i = 5;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--sym" => { sym = args[i + 1] != "0"; i += 2; }
+                    "--threads" => { threads = args[i + 1].parse().unwrap(); i += 2; }
+                    "--seed" => { seed_file = args[i + 1].clone(); i += 2; }
+                    "--pin-layers" => { pin_layers = args[i + 1].parse().unwrap(); i += 2; }
+                    "--max-depth" => { max_depth = args[i + 1].parse().unwrap(); i += 2; }
+                    "--escape" => { escape_rate = args[i + 1].parse().unwrap(); i += 2; }
+                    "--cert-every" => { cert_interval = args[i + 1].parse().unwrap(); i += 2; }
+                    "--out" => { out_dir = PathBuf::from(&args[i + 1]); i += 2; }
+                    "--export-bin" => { export_bin = Some(PathBuf::from(&args[i + 1])); i += 2; }
+                    "--tag" => { tag = args[i + 1].clone(); i += 2; }
+                    "--rng" => { rng = args[i + 1].parse().unwrap(); i += 2; }
+                    o => panic!("unknown flag: {o}"),
+                }
+            }
+            if n % 2 == 1 { sym = false; }
+            let net = load_json(&seed_file);
+            assert_eq!(net.n, n, "seed N mismatch");
+            run_cegis_surf(CegisSurfConfig {
+                n, mode, sym, threads, seconds, seed_nw: net.nw, pin_layers, max_depth,
+                escape_rate, cert_interval, out_dir, export_bin, tag, base_seed: rng,
+            });
+        }
+        "ruin-sat" => {
+            let mode = parse_mode(&args[2]);
+            let n: usize = args[3].parse().unwrap();
+            let win_layers: usize = args[4].parse().unwrap();
+            let rounds: usize = args[5].parse().unwrap();
+            let per_round_sec: f64 = args[6].parse().unwrap();
+            let mut sym = false;
+            let mut seed_file = String::new();
+            let mut out_dir = PathBuf::from("forge_records");
+            let mut tag = format!("RUIN_{mode:?}");
+            let mut rng = 42u64;
+            let mut i = 7;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--sym" => { sym = args[i + 1] != "0"; i += 2; }
+                    "--seed" => { seed_file = args[i + 1].clone(); i += 2; }
+                    "--out" => { out_dir = PathBuf::from(&args[i + 1]); i += 2; }
+                    "--tag" => { tag = args[i + 1].clone(); i += 2; }
+                    "--rng" => { rng = args[i + 1].parse().unwrap(); i += 2; }
+                    o => panic!("unknown flag: {o}"),
+                }
+            }
+            if n % 2 == 1 { sym = false; }
+            let net = load_json(&seed_file);
+            assert_eq!(net.n, n);
+            let res = run_ruin_sat(
+                n, mode, sym, &net.nw, win_layers, rounds,
+                (per_round_sec * 1000.0) as u64, out_dir, tag, rng,
+                |pref| compute_prefix_outputs_u64(n, mode, sym, pref, 200_000).unwrap_or_default(),
+            );
+            if let Some(best) = res {
+                let ok = verify_cadical_exact(n, mode, &best, 30_000);
+                println!("  [RUIN-SAT FINAL VERIFY] L={} D={} exact={:?}", best.len(), compute_depth(&best), ok);
+            }
         }
         "super-sat" => {
             let mode = parse_mode(&args[2]);
@@ -188,6 +267,7 @@ fn main() {
             let n: usize = args[2].parse().unwrap();
             let add_layers: usize = args[3].parse().unwrap();
             let beam_w: usize = args[4].parse().unwrap();
+            let mut mode = Mode::Sort;
             let mut sym = n % 2 == 0;
             let mut seed_file: Option<String> = None;
             let mut plen = 0usize;
@@ -199,6 +279,7 @@ fn main() {
             let mut i = 5;
             while i < args.len() {
                 match args[i].as_str() {
+                    "--mode" => { mode = parse_mode(&args[i + 1]); i += 2; }
                     "--sym" => { sym = args[i + 1] != "0"; i += 2; }
                     "--seed" => { seed_file = Some(args[i + 1].clone()); i += 2; }
                     "--prefix-len" => { plen = args[i + 1].parse().unwrap(); i += 2; }
@@ -211,10 +292,11 @@ fn main() {
                     o => panic!("unknown flag: {o}"),
                 }
             }
+            if n % 2 == 1 { sym = false; }
             let init = if let Some((n_out, n_in)) = stack_mode {
                 assert_eq!(n_out + n_in, n);
                 let p16 = van_voorhis_16_layer5();
-                let inner_beam = extend_prefix_beam(n_in, vec![vec![]], 5, 32, true, 777);
+                let inner_beam = extend_prefix_beam(n_in, Mode::Sort, vec![vec![]], 5, 32, true, 777);
                 inner_beam.into_iter().take(8).map(|c| stack_symmetric_prefixes(n_out, &p16, n_in, &c.ces)).collect()
             } else if let Some(sf) = seed_file {
                 let net = load_json(&sf);
@@ -223,7 +305,7 @@ fn main() {
             } else {
                 vec![vec![]]
             };
-            let top = extend_prefix_beam(n, init, add_layers, beam_w, sym, 42);
+            let top = extend_prefix_beam(n, mode, init, add_layers, beam_w, sym, 42);
             let _ = std::fs::create_dir_all(&out_dir);
             for (idx, cand) in top.iter().take(24).enumerate() {
                 let pfile = out_dir.join(format!("{}_PREF_{:02}_N{}_L{}_D{}_O{}.json",
@@ -234,16 +316,16 @@ fn main() {
                 for (idx, cand) in top.iter().take(8).enumerate() {
                     println!("--- Beam #{} (pref_L={}, pref_D={}, |O|={}) -> Super-SAT d_rem={} ---",
                         idx, cand.ces.len(), compute_depth(&cand.ces), cand.outputs.len(), d_rem);
-                    let (s1, s2) = compute_prefix_outputs_u64(n, Mode::Sort, sym, &cand.ces, 500_000).unwrap();
+                    let (s1, s2) = compute_prefix_outputs_u64(n, mode, sym, &cand.ces, 500_000).unwrap();
                     let cfg = SuperSatConfig {
-                        n, mode: Mode::Sort, sym, d_layers: d_rem, max_ce: None,
+                        n, mode, sym, d_layers: d_rem, max_ce: None,
                         minimize_size: min_size, use_last2_lemmas: true, use_cegis: s1.len() > 600,
                         timeout_ms: (sat_sec * 1000.0) as u64,
                         per_min_step_ms: ((sat_sec * 500.0) as u64).max(2000),
                         seed: 100 + idx as u64,
                     };
                     if let Some(full) = synthesize_from_prefix(&cfg, &cand.ces, &s1, &s2, None) {
-                        let ok = verify_cadical_exact(n, Mode::Sort, &full, 30_000);
+                        let ok = verify_cadical_exact(n, mode, &full, 30_000);
                         println!("  [VERIFY] CaDiCaL exact: {:?}", ok);
                         if ok == Some(true) {
                             let fname = format!("{}_B{}_N{}_L{}_D{}.json", tag, idx, n, full.len(), compute_depth(&full));

@@ -186,6 +186,36 @@ impl ValidOracle64 {
         None
     }
 
+    /// Dynamically inject a new sniper witness vector `x` (CEGIS counterexample!) into the oracle.
+    /// Places it in the last partially-filled block of matching `kind`, or opens a new block,
+    /// then swaps it directly to the front (Block 1 or Block 0) so it kills broken mutants immediately!
+    pub fn add_witness(&mut self, x: u64, kind: u8) {
+        if let Some(blk) = self.blocks.iter_mut().rev().find(|b| b.kind == kind && b.valid_mask != !0u64) {
+            let lane = blk.valid_mask.count_ones() as usize;
+            let bit = 1u64 << lane;
+            let mut m = x;
+            while m != 0 {
+                let w = m.trailing_zeros() as usize;
+                blk.wires[w] |= bit;
+                m &= m - 1;
+            }
+            blk.valid_mask |= bit;
+            return;
+        }
+        let mut wires = [0u64; 64];
+        let mut m = x;
+        while m != 0 {
+            let w = m.trailing_zeros() as usize;
+            wires[w] |= 1u64;
+            m &= m - 1;
+        }
+        self.blocks.push(Block64 { wires, valid_mask: 1u64, kind });
+        let last = self.blocks.len() - 1;
+        if last > 1 {
+            self.blocks.swap(1, last);
+        }
+    }
+
     /// Strip EVERY redundant op from a valid `ops` sequence!
     pub fn strip_dead_ops(&mut self, ops: &mut Vec<Op>) -> usize {
         let mut removed = 0usize;
@@ -260,7 +290,7 @@ pub fn build_valid_init_ops(n: usize, mode: Mode, sym: bool, oracle: &ValidOracl
 
 /// Apply one valid-manifold mutation (zero wasted no-op swaps!) with drain-to-best delete bias
 /// and critical-path Depth-Snap when `cur_d > max_depth`.
-fn mutate_valid(
+pub(crate) fn mutate_valid(
     n: usize,
     sym: bool,
     ops: &mut Vec<Op>,
@@ -279,8 +309,13 @@ fn mutate_valid(
         ops.remove(a);
         true
     } else if r < force_delete_pct + 18 && len >= 2 {
-        // 2. Dependent Swap (SorterHunter mtype 2)
-        let mut a = rng.usize(len);
+        // 2. Dependent Swap (SorterHunter mtype 2; critical-path biased when depth_bias!)
+        let mut a = if depth_bias && rng.usize(100) < 65 {
+            let crit = critical_op_indices(prefix, ops);
+            if crit.is_empty() { rng.usize(len) } else { crit[rng.usize(crit.len())] }
+        } else {
+            rng.usize(len)
+        };
         let mut b = rng.usize(len);
         if a == b { return false; }
         if a > b { std::mem::swap(&mut a, &mut b); }
@@ -293,7 +328,7 @@ fn mutate_valid(
         true
     } else if r < 56 && len >= 2 {
         // 3. Swap Neighboring Intersecting (SorterHunter mtype 5)
-        let a = if depth_bias && rng.usize(100) < 50 {
+        let a = if depth_bias && rng.usize(100) < 70 {
             let crit = critical_op_indices(prefix, ops);
             if crit.is_empty() { rng.usize(len) } else { crit[rng.usize(crit.len())] }
         } else {
@@ -311,8 +346,13 @@ fn mutate_valid(
         }
         false
     } else if r < 72 {
-        // 4. Replace Half-Op (SorterHunter mtype 6)
-        let a = rng.usize(len);
+        // 4. Replace Half-Op (SorterHunter mtype 6; critical-path biased when depth_bias!)
+        let a = if depth_bias && rng.usize(100) < 60 {
+            let crit = critical_op_indices(prefix, ops);
+            if crit.is_empty() { rng.usize(len) } else { crit[rng.usize(crit.len())] }
+        } else {
+            rng.usize(len)
+        };
         let p = ops[a];
         let nw = rng.usize(n);
         let (ni, nj) = if (rng.next() & 1) == 0 { (nw, p.a.j as usize) } else { (p.a.i as usize, nw) };
