@@ -1,0 +1,6 @@
+/target
+/third_party
+/forge_records
+*.log
+*.drat
+.DS_Store
