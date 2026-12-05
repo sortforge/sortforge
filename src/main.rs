@@ -225,6 +225,11 @@ fn main() {
             };
             let top = extend_prefix_beam(n, init, add_layers, beam_w, sym, 42);
             let _ = std::fs::create_dir_all(&out_dir);
+            for (idx, cand) in top.iter().take(24).enumerate() {
+                let pfile = out_dir.join(format!("{}_PREF_{:02}_N{}_L{}_D{}_O{}.json",
+                    tag, idx, n, cand.ces.len(), compute_depth(&cand.ces), cand.outputs.len()));
+                save_json(pfile, n, &cand.ces);
+            }
             if let Some((d_rem, sat_sec)) = sat_rem {
                 for (idx, cand) in top.iter().take(8).enumerate() {
                     println!("--- Beam #{} (pref_L={}, pref_D={}, |O|={}) -> Super-SAT d_rem={} ---",
