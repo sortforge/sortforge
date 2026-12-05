@@ -100,6 +100,7 @@ struct GpuConfig {
     int sym;
     int target_l;
     int max_depth;
+    int depth_weight; // 0 = hard reject cd > max_depth; >0 = soft penalty per layer
     int pref_len;
     int n_words;
     int catalog_len;
@@ -318,7 +319,8 @@ __global__ void __launch_bounds__(WARP_SIZE, 8) repair_sa_gls_kernel(
             eval_network_warp(cfg, states_bp, valid_masks, check_kinds, gls_w, s_cur, cur_len, 0xffffffffu, smem, gf, ge, gwm);
             if (lane == 0) {
                 int cd = (cfg.max_depth < 999) ? ops_depth_dev(cfg, s_cur, cur_len) : 0;
-                uint64_t dp = (cfg.max_depth < 999 && cd > cfg.max_depth) ? (uint64_t)(cd - cfg.max_depth) * 400ULL : 0ULL;
+                uint64_t dp = (cfg.max_depth < 999 && cd > cfg.max_depth && cfg.depth_weight > 0)
+                    ? (uint64_t)(cd - cfg.max_depth) * (uint64_t)cfg.depth_weight : 0ULL;
                 st->cur_fail = gf; st->cur_e = ge + dp; st->cur_wm = gwm;
                 for (int i = 0; i < lahc_len; i++) if (st->lahc[i] < st->cur_e) st->lahc[i] = st->cur_e;
             }
@@ -422,6 +424,9 @@ __global__ void __launch_bounds__(WARP_SIZE, 8) repair_sa_gls_kernel(
             while (d < lim && s_cand[d].to_u32() == s_cur[d].to_u32()) d++;
             cand_len = clen;
             skip = (d == lim && clen == cur_len) ? 1 : 0;
+            if (!skip && cfg.max_depth < 999 && cfg.depth_weight == 0) {
+                if (ops_depth_dev(cfg, s_cand, clen) > cfg.max_depth) skip = 1;
+            }
             uint32_t base_f = st->cur_fail > st->best_fail ? st->cur_fail : st->best_fail;
             max_fail_allow = (base_f >= 999900u) ? 0xffffffffu : (base_f + 8u);
             st->stale++;
@@ -439,7 +444,8 @@ __global__ void __launch_bounds__(WARP_SIZE, 8) repair_sa_gls_kernel(
 
         if (lane == 0) {
             int cd = (cfg.max_depth < 999) ? ops_depth_dev(cfg, s_cand, cand_len) : 0;
-            uint64_t dp = (cfg.max_depth < 999 && cd > cfg.max_depth) ? (uint64_t)(cd - cfg.max_depth) * 400ULL : 0ULL;
+            uint64_t dp = (cfg.max_depth < 999 && cd > cfg.max_depth)
+                ? (uint64_t)(cd - cfg.max_depth) * (uint64_t)(cfg.depth_weight > 0 ? cfg.depth_weight : 5000) : 0ULL;
             uint64_t ne = ee + dp;
 
             if (ef == 0 && dp == 0) {
@@ -517,6 +523,9 @@ int main(int argc, char **argv) {
     std::string out_dir = argv[4];
     int n_islands = 0; // auto-size to 16 * SMs!
     int max_depth = 999;
+    int depth_weight = 1200; // 0 = hard cap
+    int max_near_save = 64;
+    int save_max_fail = 5;
     std::string tag = "GPU";
     uint64_t base_seed = 20261205ULL;
     int batch_steps = 25000;
@@ -525,6 +534,9 @@ int main(int argc, char **argv) {
         std::string a = argv[i];
         if (a == "--islands" && i + 1 < argc) n_islands = atoi(argv[++i]);
         else if (a == "--max-depth" && i + 1 < argc) max_depth = atoi(argv[++i]);
+        else if (a == "--depth-weight" && i + 1 < argc) depth_weight = atoi(argv[++i]);
+        else if (a == "--hard-depth") depth_weight = 0;
+        else if (a == "--save-max-fail" && i + 1 < argc) save_max_fail = atoi(argv[++i]);
         else if (a == "--tag" && i + 1 < argc) tag = argv[++i];
         else if (a == "--seed" && i + 1 < argc) base_seed = strtoull(argv[++i], nullptr, 10);
         else if (a == "--steps-per-batch" && i + 1 < argc) batch_steps = atoi(argv[++i]);
@@ -603,7 +615,7 @@ int main(int argc, char **argv) {
 
     GpuConfig cfg{};
     cfg.n = n; cfg.mode = mode; cfg.sym = sym;
-    cfg.target_l = target_l; cfg.max_depth = max_depth;
+    cfg.target_l = target_l; cfg.max_depth = max_depth; cfg.depth_weight = depth_weight;
     cfg.pref_len = pref_len; cfg.n_words = n_words;
     cfg.catalog_len = (int)catalog.size();
     for (auto &c : pref) {
@@ -689,7 +701,7 @@ int main(int argc, char **argv) {
         for (int b = 0; b < n_islands; b++) {
             tot_gls += h_islands[b].gls_bumps;
             if (h_islands[b].best_fail < batch_min) { batch_min = h_islands[b].best_fail; best_b = b; }
-            if (h_islands[b].best_fail > 0 && h_islands[b].best_fail <= 4 && saved_near < 16) {
+            if (h_islands[b].best_fail > 0 && (int)h_islands[b].best_fail <= save_max_fail && saved_near < max_near_save) {
                 uint64_t h = 0xcbf29ce484222325ULL;
                 for (int k = 0; k < h_islands[b].best_len; k++) h = (h ^ h_islands[b].best[k].to_u32()) * 0x100000001b3ULL;
                 if (saved_hashes.insert(h).second) {
@@ -698,6 +710,35 @@ int main(int argc, char **argv) {
                         out_dir.c_str(), tag.c_str(), n, target_l, h_islands[b].best_depth, h_islands[b].best_fail, saved_near++);
                     save_json_host(buf, n, pref, h_islands[b].best, h_islands[b].best_len);
                 }
+            }
+            // Auto-restart islands stuck > 200K steps into fresh random deletion canyons!
+            if (h_islands[b].stale > 200000u) {
+                uint64_t r = h_islands[b].rng ^ 0xa5a5a5a55a5a5a5aULL;
+                auto next_r = [&]() {
+                    r += 0x9e3779b97f4a7c15ULL;
+                    uint64_t z = (r ^ (r >> 30)) * 0xbf58476d1ce4e5b9ULL;
+                    z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
+                    return z ^ (z >> 31);
+                };
+                std::vector<Op> ops = seed_ops;
+                auto cur_l_fn = [&]() { int s = pref_len; for (auto &o : ops) s += o.nce(); return s; };
+                while (cur_l_fn() > target_l && !ops.empty()) {
+                    int drop = cur_l_fn() - target_l;
+                    int idx = (int)(next_r() % ops.size());
+                    if (ops[idx].nce() <= drop) ops.erase(ops.begin() + idx);
+                    else if (sym && drop == 1 && ops[idx].nce() == 2) { int w = (int)(next_r() % (n / 2)); ops[idx] = make_single(w, n - 1 - w); }
+                    else {
+                        ops.erase(ops.begin() + idx);
+                        if (cur_l_fn() < target_l) { int w = (int)(next_r() % (n / 2)); ops.push_back(make_single(w, n - 1 - w)); }
+                    }
+                }
+                h_islands[b].cur_len = (int)ops.size();
+                for (int i = 0; i < h_islands[b].cur_len; i++) h_islands[b].cur[i] = ops[i];
+                h_islands[b].cur_fail = 999999; h_islands[b].cur_e = 99999999ULL;
+                for (int i = 0; i < LAHC_LEN; i++) h_islands[b].lahc[i] = h_islands[b].cur_e;
+                h_islands[b].stale = 0; h_islands[b].gls_stale = 0; h_islands[b].rng = next_r();
+                CUDA_CHECK(cudaMemcpy(&d_islands[b], &h_islands[b], sizeof(IslandState), cudaMemcpyHostToDevice));
+                CUDA_CHECK(cudaMemcpy(&d_gls[(size_t)b * n_words], init_gls.data(), (size_t)n_words * sizeof(uint16_t), cudaMemcpyHostToDevice));
             }
         }
         if (batch_min < g_min_fail) g_min_fail = batch_min;
