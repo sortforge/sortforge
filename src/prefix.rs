@@ -120,6 +120,11 @@ pub fn compute_prefix_states(n: usize, mode: Mode, sym: bool, prefix: &[CE]) -> 
             let m = n / 2;
             let (w_lo, w_hi, need_hi) = if n % 2 == 1 { (m, m + 1, true) } else { (m - 1, m + 1, !sym) };
             let compress = |wt: usize| -> Vec<u32> {
+                if n > 20 {
+                    if let Some(fac) = compute_factorized_prefix_weight(n, prefix, wt) {
+                        return fac;
+                    }
+                }
                 let raw = gen_weight_slice(n, wt);
                 let mut fset = FastU32Set::new(raw.len() / 2 + 256);
                 let mut out = Vec::new();
@@ -228,6 +233,129 @@ pub fn compute_factorized_prefix_sort(n: usize, prefix: &[CE]) -> Vec<u32> {
         cur.retain_mut(|x| { *x = apply_prefix_u32(*x, &rem); fset.insert(*x) });
     }
     cur
+}
+
+/// Exact component-factorized Johnson weight-slice compressor for Median networks (N <= 32).
+/// Buckets each component's surviving states by popcount and prunes unreachable weights on merge.
+pub fn compute_factorized_prefix_weight(n: usize, prefix: &[CE], target_wt: usize) -> Option<Vec<u32>> {
+    fn find(par: &mut [usize], mut x: usize) -> usize {
+        while par[x] != x { par[x] = par[par[x]]; x = par[x]; }
+        x
+    }
+    let mut best_k = 0usize;
+    let mut best_comps: Vec<Vec<usize>> = (0..n).map(|i| vec![i]).collect();
+    for k in 1..=prefix.len() {
+        let mut par: Vec<usize> = (0..n).collect();
+        for &ce in &prefix[..k] {
+            let (a, b) = (find(&mut par, ce.i as usize), find(&mut par, ce.j as usize));
+            if a != b { par[a] = b; }
+        }
+        let mut map = BTreeMap::<usize, Vec<usize>>::new();
+        for i in 0..n { map.entry(find(&mut par, i)).or_default().push(i); }
+        if map.values().map(|v| v.len()).max().unwrap_or(0) <= 18 {
+            best_k = k;
+            best_comps = map.into_values().collect();
+        } else {
+            break;
+        }
+    }
+    if best_k == 0 { return None; }
+
+    let mut comps: Vec<(Vec<usize>, Vec<Vec<u32>>)> = best_comps
+        .into_iter()
+        .map(|wires| {
+            let cw = wires.len();
+            let mut idx_map = [255usize; 32];
+            for (li, &w) in wires.iter().enumerate() { idx_map[w] = li; }
+            let sub: Vec<CE> = prefix[..best_k]
+                .iter()
+                .filter(|ce| idx_map[ce.i as usize] != 255)
+                .map(|ce| CE::new(idx_map[ce.i as usize], idx_map[ce.j as usize]))
+                .collect();
+            let mut seen = vec![0u8; 1usize << cw];
+            let mut by_wt = vec![Vec::new(); cw + 1];
+            let max_w = target_wt.min(cw);
+            let min_w = target_wt.saturating_sub(n - cw);
+            for x in 0..(1u32 << cw) {
+                let wt = x.count_ones() as usize;
+                if wt < min_w || wt > max_w { continue; }
+                let y = apply_prefix_u32(x, &sub);
+                if seen[y as usize] == 0 {
+                    seen[y as usize] = 1;
+                    let mut mask = 0u32;
+                    for (li, &w) in wires.iter().enumerate() {
+                        if ((y >> li) & 1) != 0 { mask |= 1u32 << w; }
+                    }
+                    by_wt[wt].push(mask);
+                }
+            }
+            (wires, by_wt)
+        })
+        .collect();
+
+    let mut rem: Vec<CE> = prefix[best_k..].to_vec();
+    while comps.len() > 1 {
+        let chosen = rem
+            .first()
+            .and_then(|ce| {
+                let c0 = comps.iter().position(|(ws, _)| ws.contains(&(ce.i as usize)))?;
+                let c1 = comps.iter().position(|(ws, _)| ws.contains(&(ce.j as usize)))?;
+                (c0 != c1).then(|| if c0 < c1 { (c0, c1) } else { (c1, c0) })
+            })
+            .unwrap_or((0, 1));
+
+        let (ws1, b1) = comps.remove(chosen.1);
+        let (mut ws0, b0) = comps.remove(chosen.0);
+        ws0.extend(ws1);
+        let new_cw = ws0.len();
+        let rem_wires = n - new_cw;
+        let min_w = target_wt.saturating_sub(rem_wires);
+        let max_w = target_wt.min(new_cw);
+
+        let mut in_w = [false; 32];
+        for &w in &ws0 { in_w[w] = true; }
+        let (mut now, mut kept, mut blocked) = (Vec::new(), Vec::new(), [false; 32]);
+        for ce in rem {
+            let (u, v) = (ce.i as usize, ce.j as usize);
+            if in_w[u] && in_w[v] && !blocked[u] && !blocked[v] {
+                now.push(ce);
+            } else {
+                if in_w[u] || in_w[v] { blocked[u] = true; blocked[v] = true; }
+                kept.push(ce);
+            }
+        }
+        rem = kept;
+
+        let mut merged = vec![Vec::new(); new_cw + 1];
+        for w in min_w..=max_w {
+            let mut est = 0usize;
+            for w0 in 0..b0.len() {
+                if w >= w0 && w - w0 < b1.len() { est += b0[w0].len() * b1[w - w0].len(); }
+            }
+            if est == 0 { continue; }
+            if est > 50_000_000 { return None; }
+            let mut fset = FastU32Set::new(est + 1024);
+            let dst = &mut merged[w];
+            for w0 in 0..b0.len() {
+                if w < w0 || w - w0 >= b1.len() { continue; }
+                let (s0, s1) = (&b0[w0], &b1[w - w0]);
+                for &a in s0 {
+                    for &b in s1 {
+                        let y = apply_prefix_u32(a | b, &now);
+                        if fset.insert(y) { dst.push(y); }
+                    }
+                }
+            }
+        }
+        comps.push((ws0, merged));
+    }
+
+    let mut cur = comps.pop()?.1.swap_remove(target_wt);
+    if !rem.is_empty() {
+        let mut fset = FastU32Set::new(cur.len() + 1024);
+        cur.retain_mut(|x| { *x = apply_prefix_u32(*x, &rem); fset.insert(*x) });
+    }
+    Some(cur)
 }
 
 pub fn all_ops(n: usize, sym: bool) -> Vec<Op> {

@@ -576,7 +576,36 @@ fn run_snipe_w<const W: usize>(
         return solved.load(Ordering::Relaxed);
     }
 
-    struct WinJob { ws: usize, we: usize, slots: usize, ce: usize, wm: u32, desc: String }
+    /// Exact topological forward-cone extraction from `start_idx` seeded by `seed_mask`.
+    /// Non-intersecting ops commute before the cone with 100% identical semantics.
+    fn extract_forward_cone(ops: &[Op], start_idx: usize, seed_mask: u32) -> (Vec<Op>, usize, u32) {
+        let mut cone_mask = seed_mask;
+        let mut fixed = Vec::with_capacity(ops.len());
+        let mut cone = Vec::new();
+        fixed.extend_from_slice(&ops[..start_idx]);
+        for &op in &ops[start_idx..] {
+            let m = op.wire_mask();
+            if (m & cone_mask) != 0 {
+                cone_mask |= m;
+                cone.push(op);
+            } else {
+                fixed.push(op);
+            }
+        }
+        let ws = fixed.len();
+        fixed.extend_from_slice(&cone);
+        (fixed, ws, cone_mask)
+    }
+
+    struct WinJob {
+        ws: usize,
+        we: usize,
+        slots: usize,
+        ce: usize,
+        wm: u32,
+        ops_override: Option<Vec<Op>>,
+        desc: String,
+    }
     let mut jobs = Vec::new();
     let m = seed_ops.len();
     if !failing.is_empty() {
@@ -585,14 +614,37 @@ fn run_snipe_w<const W: usize>(
             let y = eval_ops_u32(x, seed_ops);
             fwm |= if mode == Mode::Sort { y ^ sorted_target(n, y.count_ones() as usize) } else { (1 << (n >> 1)) | (1 << ((n >> 1).saturating_sub(1))) };
         }
+        // 1. Multi-layer witness-cone jobs FIRST (highest leverage on F=1..5 near-records!)
+        let mut seen_cones = std::collections::HashSet::<(usize, u32)>::new();
+        let mut seed_masks = vec![close_sym_mask(n, sym, fwm)];
+        // Also widen fwm by +-1 adjacent wire
+        let wide = fwm | ((fwm << 1) & full_wire_mask(n)) | (fwm >> 1);
+        seed_masks.push(close_sym_mask(n, sym, wide));
+        for &sm in &seed_masks {
+            if sm == 0 { continue; }
+            for step_back in (4..=m.min(60)).step_by(3) {
+                let start = m - step_back;
+                let (reord, ws, cm) = extract_forward_cone(seed_ops, start, sm);
+                let clen = m - ws;
+                if clen < 3 || clen > 11 || cm.count_ones() > 16 { continue; }
+                let wm = close_sym_mask(n, sym, cm);
+                if wm.count_ones() > 16 || !seen_cones.insert((clen, wm)) { continue; }
+                let old_ce = count_ops_ce(0, &reord[ws..m]);
+                jobs.push(WinJob {
+                    ws, we: m, slots: clen, ce: old_ce, wm, ops_override: Some(reord),
+                    desc: format!("cone[@{} {}ops/{}CE ({}w)]", start, clen, old_ce, wm.count_ones()),
+                });
+            }
+        }
+        // 2. Contiguous tail windows
         for wlen in 3..=8.min(m) {
             let ws = m - wlen;
             let old_ce = count_ops_ce(0, &seed_ops[ws..m]);
             let (act, _) = compute_active_tail_wires(n, mode, s1, &seed_ops[..ws]);
             let wm = if mode == Mode::Sort && act != 0 { close_sym_mask(n, sym, act) } else { window_wire_neighborhood(n, sym, seed_ops, ws, m, fwm, 1) };
-            jobs.push(WinJob { ws, we: m, slots: wlen, ce: old_ce, wm, desc: format!("tail[{}..{}] {}ops/{}CE ({}w)", ws, m, wlen, old_ce, wm.count_ones()) });
+            jobs.push(WinJob { ws, we: m, slots: wlen, ce: old_ce, wm, ops_override: None, desc: format!("tail[{}..{}] {}ops/{}CE ({}w)", ws, m, wlen, old_ce, wm.count_ones()) });
             if sym && old_ce >= wlen + 1 {
-                jobs.push(WinJob { ws, we: m, slots: wlen + 1, ce: old_ce, wm, desc: format!("tail[{}..{}] {}ops/{}CE+1s ({}w)", ws, m, wlen + 1, old_ce, wm.count_ones()) });
+                jobs.push(WinJob { ws, we: m, slots: wlen + 1, ce: old_ce, wm, ops_override: None, desc: format!("tail[{}..{}] {}ops/{}CE+1s ({}w)", ws, m, wlen + 1, old_ce, wm.count_ones()) });
             }
         }
         for wlen in [4usize, 5, 6] {
@@ -603,7 +655,7 @@ fn run_snipe_w<const W: usize>(
                 let wm = window_wire_neighborhood(n, sym, seed_ops, ws, we, fwm, 0);
                 if wm.count_ones() <= 18 {
                     let old_ce = count_ops_ce(0, &seed_ops[ws..we]);
-                    jobs.push(WinJob { ws, we, slots: we - ws, ce: old_ce, wm, desc: format!("mid[{}..{}] {}ops/{}CE ({}w)", ws, we, we - ws, old_ce, wm.count_ones()) });
+                    jobs.push(WinJob { ws, we, slots: we - ws, ce: old_ce, wm, ops_override: None, desc: format!("mid[{}..{}] {}ops/{}CE ({}w)", ws, we, we - ws, old_ce, wm.count_ones()) });
                 }
                 if ws == 0 { break; }
                 ws = ws.saturating_sub((wlen / 2).max(1));
@@ -611,6 +663,30 @@ fn run_snipe_w<const W: usize>(
         }
     } else {
         let drop_ce = cur_l.saturating_sub(target_l).max(1);
+        // 1. Multi-layer forward-cone shrink jobs across the last 50% of tail
+        let mut seen_cones = std::collections::HashSet::<(usize, u32)>::new();
+        for step_back in (6..=m.min(48)).step_by(4) {
+            let start = m - step_back;
+            for w in 0..(n - 1) {
+                if sym && w >= n / 2 { continue; }
+                let sm = close_sym_mask(n, sym, (1u32 << w) | (1u32 << (w + 1)));
+                let (reord, ws, cm) = extract_forward_cone(seed_ops, start, sm);
+                let clen = m - ws;
+                let old_ce = count_ops_ce(0, &reord[ws..m]);
+                if clen < 4 || clen > 10 || old_ce <= drop_ce + 2 || old_ce > 12 { continue; }
+                let wm = close_sym_mask(n, sym, cm);
+                if wm.count_ones() > 14 || !seen_cones.insert((old_ce, wm)) { continue; }
+                let tgt = old_ce - drop_ce;
+                let sl = if sym { (tgt + 1) / 2 } else { tgt };
+                jobs.push(WinJob {
+                    ws, we: m, slots: sl, ce: tgt, wm, ops_override: Some(reord),
+                    desc: format!("cone[@{} {}->{}CE {}s ({}w)]", start, old_ce, tgt, sl, wm.count_ones()),
+                });
+                if jobs.len() >= 48 { break; }
+            }
+            if jobs.len() >= 48 { break; }
+        }
+        // 2. Contiguous tail shrink windows
         for wlen in 3..=10.min(m) {
             let ws = m - wlen;
             let old_ce = count_ops_ce(0, &seed_ops[ws..m]);
@@ -621,7 +697,7 @@ fn run_snipe_w<const W: usize>(
             let min_s = if sym { (tgt + 1) / 2 } else { tgt };
             let max_s = if sym { (min_s + 2).min(tgt) } else { tgt };
             for sl in min_s..=max_s {
-                jobs.push(WinJob { ws, we: m, slots: sl, ce: tgt, wm, desc: format!("tail[{}..{}] {}->{}CE {}s ({}w, {}u)", ws, m, old_ce, tgt, sl, wm.count_ones(), uns) });
+                jobs.push(WinJob { ws, we: m, slots: sl, ce: tgt, wm, ops_override: None, desc: format!("tail[{}..{}] {}->{}CE {}s ({}w, {}u)", ws, m, old_ce, tgt, sl, wm.count_ones(), uns) });
             }
         }
         for wlen in [4usize, 5, 6] {
@@ -634,7 +710,7 @@ fn run_snipe_w<const W: usize>(
                 if old_ce > drop_ce && wm.count_ones() <= 16 {
                     let tgt = old_ce - drop_ce;
                     let sl = if sym { (tgt + 1) / 2 } else { tgt };
-                    jobs.push(WinJob { ws, we, slots: sl, ce: tgt, wm, desc: format!("mid[{}..{}] {}->{}CE {}s ({}w)", ws, we, old_ce, tgt, sl, wm.count_ones()) });
+                    jobs.push(WinJob { ws, we, slots: sl, ce: tgt, wm, ops_override: None, desc: format!("mid[{}..{}] {}->{}CE {}s ({}w)", ws, we, old_ce, tgt, sl, wm.count_ones()) });
                 }
                 if ws == 0 { break; }
                 ws = ws.saturating_sub(2);
@@ -660,20 +736,21 @@ fn run_snipe_w<const W: usize>(
                 let ji = next_j.fetch_add(1, Ordering::Relaxed);
                 if ji >= jobs.len() { break; }
                 let job = &jobs[ji];
+                let base_ops: &[Op] = job.ops_override.as_deref().unwrap_or(&seed_a);
                 let mut wits = (*wits_a).clone();
                 if wits.len() < 16 && !s1_a.is_empty() {
                     let step = (s1_a.len() / 16).max(1);
                     for idx in (0..s1_a.len()).step_by(step) {
                         let x = s1_a[idx];
                         if wits.iter().any(|&(w, _)| w == x) { continue; }
-                        let y = eval_ops_u32(x, &seed_a[..job.ws]);
+                        let y = eval_ops_u32(x, &base_ops[..job.ws]);
                         if mode == Mode::Median || y != sorted_target(n, y.count_ones() as usize) {
                             wits.push((x, k0));
                             if wits.len() >= 16 { break; }
                         }
                     }
                 }
-                let res = snipe_window(n, sym, &eval, &seed_a, job.ws, job.we, job.slots, job.ce, job.wm, &wits, per_job_ms, Some(Arc::clone(&stop)));
+                let res = snipe_window(n, sym, &eval, base_ops, job.ws, job.we, job.slots, job.ce, job.wm, &wits, per_job_ms, Some(Arc::clone(&stop)));
                 let st = if res.solved { "SOLVED!!" } else if res.proven_unsat { "UNSAT" } else { "TIMEOUT" };
                 println!("  [T{} #{:02} {}] {} (rounds={}, {}ms)", tid, ji, job.desc, st, res.cegis_rounds, res.elapsed_ms);
                 if res.solved {

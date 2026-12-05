@@ -701,7 +701,7 @@ int main(int argc, char **argv) {
         for (int b = 0; b < n_islands; b++) {
             tot_gls += h_islands[b].gls_bumps;
             if (h_islands[b].best_fail < batch_min) { batch_min = h_islands[b].best_fail; best_b = b; }
-            if (h_islands[b].best_fail > 0 && (int)h_islands[b].best_fail <= save_max_fail && saved_near < max_near_save) {
+            if (h_islands[b].best_fail > 0 && (int)h_islands[b].best_fail <= save_max_fail && (saved_near < max_near_save || (h_islands[b].best_fail <= g_min_fail && saved_near < 128))) {
                 uint64_t h = 0xcbf29ce484222325ULL;
                 for (int k = 0; k < h_islands[b].best_len; k++) h = (h ^ h_islands[b].best[k].to_u32()) * 0x100000001b3ULL;
                 if (saved_hashes.insert(h).second) {
