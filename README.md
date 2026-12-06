@@ -1,147 +1,116 @@
 # sortforge
 
-Superfast AVX2, Guided Local Search, and in-process CaDiCaL SAT sorting and median network synthesizer in ~2,900 lines of zero-dependency Rust.
+High-throughput sorting and median network synthesis engine (`N <= 64`) in lean, zero-dependency Rust + CUDA + in-process CaDiCaL 3.1.0 SAT FFI.
 
-## How fast?
+## New World Records (`records/world_records/`)
 
-Stupidly fast. On a modest 4-core / 8-thread Intel i3-12100 Linux box, `sortforge` evaluates **32M-55M full candidate networks per second** in valid-space Pareto hunt, **12M-17M soft-error networks per second** in invalid-space `Repair-SA + GLS`, and proves 6-12 comparator SAT windows UNSAT in milliseconds.
+**29 strictly-nondominated, unclaimed Median network world records** across **21 distinct sizes (`N = 29..61`)** beating [`bertdobbelaere/SorterHunter`](https://github.com/bertdobbelaere/SorterHunter) (saving **71 total comparators** at equal or shallower depth).
 
-| Workload | Throughput (8 threads) | Time to record | vs [`SorterHunter`](https://github.com/bertdobbelaere/SorterHunter) (same box) |
-|---|---|---|---|
-| `Median 14` (`hunt`) | **55.1M evals/s** | `[(38,9), (40,8)]` in **1.1s-1.8s** | Full all-time Pareto from scratch |
-| `Median 24` (`hunt`, 1-slice sym) | **41.4M evals/s** | `(82,13), (84,12), (85,11)` in **0.5s** | Exploits Johnson-graph single-slice reduction |
-| `Sort 16` (`hunt`, 1 core / 8 cores) | **32.8M evals/s** (8t) | `[(60,10), (61,9)]` in **0.1s (1t)** / **0.2s (8t)** | `SorterHunter` hits `(61,10)` in 4.0s on 1t (**~40x faster** to record) |
-| `Sort 20` (`hunt`) | **5.8M evals/s** | All-time record `(91,12)` in **1.3s** | `SorterHunter` hits `(93,12)` in 6.0s on 8t |
-| `Sort 22` (`hunt`) | **25.4M evals/s** | Matches `(106,13)` | 457M full checks in 18s |
-| `Sort 32` (`hunt`, pure $Q_5$ prefix) | **15.3M evals/s** | Non-Batcher `(185,15)` in **1.5s**, `(187,14)` in **2.1s** | 917M full checks in 60s |
-| `Sort 32` (`repair`, `L=184` + GLS) | **12.1M soft-evals/s** (8t AVX2) | `fails = 2 / 4,084` (99.95% valid) | `SorterHunter` cannot search invalid `L_best - 1` space |
-| `Sort 16 / 32` (`sortforge_gpu`, Tesla T4) | **24.8M/s** (`N=16`) / **11.5M/s** (`N=32`) | Solves `Sort 16 (60,10)` across **640 islands** | 1-warp-per-island CUDA kernel (4 KB SMEM, Pass-0 cutoff) |
-| `CaDiCaL Window / Depth SAT` (`snipe`) | **1-380ms** / window | 5-layer (24-30 CE) depth tails proven UNSAT in **0.6s-1.1s** | Exact CDCL synthesis in-process via FFI |
+Every record in `records/world_records/` has been mathematically verified across all $2^N$ binary inputs by **two independent exact exhaustive verifiers** (`sortforge` Rust `ClusterGroup64` + standalone clean-room C++17 `scripts/verify_exact_median.cpp`), plus clean-room Tseitin CNF **CaDiCaL UNSAT proofs** (`scripts/verify_sat.py`) for all 12 records up to `N = 48`:
 
-All numbers measured on a single 4P/8T Intel i3-12100 (AVX2, 23 GiB RAM) with `-C target-cpu=native` and fat LTO.
+| File | N | New `(L, D)` | Previous best at `D` | Gain | Exact $2^N$ Verification |
+|---|---:|---:|---:|---:|---|
+| `Median_29_115_14.json` | 29 | **(115, 14)** | (116, 14) | **-1 CE** (min depth) | CaDiCaL UNSAT (`2.0s`) + Clean-room C++17 |
+| `Median_33_137_15.json` | 33 | **(137, 15)** | (138, 15) | **-1 CE** (min depth) | CaDiCaL UNSAT (`6.2s`) + Clean-room C++17 |
+| `Median_35_147_16.json` | 35 | **(147, 16)** | (148, 16) | **-1 CE** | CaDiCaL UNSAT (`3.3s`) + Clean-room C++17 |
+| `Median_38_171_15.json` | 38 | **(171, 15)** | (172, 15) | **-1 CE** (min depth) | CaDiCaL UNSAT (`5.7s`) + Clean-room C++17 |
+| `Median_40_181_15.json` | 40 | **(181, 15)** | (182, 15) | **-1 CE** (min depth) | CaDiCaL UNSAT (`10.4s`) + Clean-room C++17 |
+| `Median_45_209_19.json` | 45 | **(209, 19)** | (211, 19) | **-2 CEs** | CaDiCaL UNSAT (`181.5s`) + Clean-room C++17 |
+| `Median_45_211_18.json` | 45 | **(211, 18)** | (212, 18) | **-1 CE** (min depth) | CaDiCaL UNSAT (`176.7s`) + Clean-room C++17 |
+| `Median_46_219_17.json` | 46 | **(219, 17)** | (221, 17) | **-2 CEs** (min depth) | CaDiCaL UNSAT (`118.5s`) + Clean-room C++17 |
+| `Median_47_220_20.json` | 47 | **(220, 20)** | (223, 20) | **-3 CEs** (dominates 3 Pareto pts) | CaDiCaL UNSAT (`218.8s`) + Clean-room C++17 |
+| `Median_47_227_18.json` | 47 | **(227, 18)** | (228, 18) | **-1 CE** (min depth) | CaDiCaL UNSAT (`131.6s`) + Clean-room C++17 |
+| `Median_48_229_18.json` | 48 | **(229, 18)** | (232, 18) | **-3 CEs** | CaDiCaL UNSAT (`220.9s`) + Clean-room C++17 |
+| `Median_48_233_17.json` | 48 | **(233, 17)** | (235, 17) | **-2 CEs** (min depth) | CaDiCaL UNSAT (`119.8s`) + Clean-room C++17 |
+| `Median_49_245_19.json` | 49 | **(245, 19)** | (247, 19) | **-2 CEs** (min depth) | Exact Rust + Clean-room C++17 $2^{49}$ proof |
+| `Median_50_251_19.json` | 50 | **(251, 19)** | (253, 19) | **-2 CEs** | Exact Rust + Clean-room C++17 $2^{50}$ proof |
+| `Median_51_251_22.json` | 51 | **(251, 22)** | (251, 23) / (252, 22) | **-1D / -1 CE** | Exact Rust + Clean-room C++17 $2^{51}$ proof |
+| `Median_51_252_21.json` | 51 | **(252, 21)** | (252, 22) / (255, 21) | **-1D / -3 CEs** | Exact Rust + Clean-room C++17 $2^{51}$ proof |
+| `Median_51_254_20.json` | 51 | **(254, 20)** | (255, 20) | **-1 CE** | Exact Rust + Clean-room C++17 $2^{51}$ proof |
+| `Median_52_262_19.json` | 52 | **(262, 19)** | (266, 19) | **-4 CEs** | Exact Rust + Clean-room C++17 $2^{52}$ proof |
+| `Median_53_268_21.json` | 53 | **(268, 21)** | (269, 21) | **-1 CE** | Exact Rust + Clean-room C++17 $2^{53}$ proof |
+| `Median_55_279_21.json` | 55 | **(279, 21)** | (281, 21) | **-2 CEs** | Exact Rust + Clean-room C++17 $2^{55}$ proof |
+| `Median_56_294_19.json` | 56 | **(294, 19)** | (299, 19) | **-5 CEs** | Exact Rust + Clean-room C++17 $2^{56}$ proof |
+| `Median_57_291_22.json` | 57 | **(291, 22)** | (293, 22) / (291, 25) | **-2 CEs / -3D** | Exact Rust + Clean-room C++17 $2^{57}$ proof |
+| `Median_57_301_20.json` | 57 | **(301, 20)** | (306, 20) | **-5 CEs** | Exact Rust + Clean-room C++17 $2^{57}$ proof |
+| `Median_58_306_19.json` | 58 | **(306, 19)** | (312, 19) | **-6 CEs** | Exact Rust + Clean-room C++17 $2^{58}$ proof |
+| `Median_59_304_22.json` | 59 | **(304, 22)** | (305, 22) / (304, 26) | **-1 CE / -4D** | Exact Rust + Clean-room C++17 $2^{59}$ proof |
+| `Median_59_314_20.json` | 59 | **(314, 20)** | (318, 20) | **-4 CEs** | Exact Rust + Clean-room C++17 $2^{59}$ proof |
+| `Median_60_318_19.json` | 60 | **(318, 19)** | (323, 19) | **-5 CEs** | Exact Rust + Clean-room C++17 $2^{60}$ proof |
+| `Median_61_320_21.json` | 61 | **(320, 21)** | (321, 21) | **-1 CE** | Exact Rust + Clean-room C++17 $2^{61}$ proof |
+| `Median_61_323_20.json` | 61 | **(323, 20)** | (330, 20) | **-7 CEs** | Exact Rust + Clean-room C++17 $2^{61}$ proof |
 
-## How it stacks up against existing repos
+Additional reproduction highlights:
+- `super-sat --min-size` synthesizes all 7 remaining layers of **`Sort 28 (159, 13)`** from scratch in **41s on 1 core** (tying Wang 2025's Nov 2025 world record).
+- `surf` independently hits **`Sort 39 (262, 16)`** in **24s** (matching Dec 2026 Issue #21).
 
-Most sorting-network repos live in one of two camps: evolutionary local search that gets trapped in valid-space basins, or standalone SAT encodings that blow up past `N = 16`. `sortforge` fuses both in one binary.
+## Core Architecture (`v0.7.1`)
 
-| Tool | Core engine | Valid-space search | Invalid-space (`L-1`) repair | Exact SAT synthesis | Median networks |
-|---|---|---|---|---|---|
-| [`bertdobbelaere/SorterHunter`](https://github.com/bertdobbelaere/SorterHunter) | C++ scalar/u64 + prefix table | Yes (single-island hill climb) | No | No | Yes (multi-slice) |
-| Pure SAT tools (Codish / Bundala / Wang) | External CNF + SAT solver | No | No | Global / layer SAT (slow past small tails) | Rarely |
-| [`totomanov/sortnet`](https://github.com/totomanov/sortnet) | Solidity codegen from known networks | No | No | No | Codegen only |
-| **`sortforge`** | **Rust AVX2 256-lane + CaDiCaL 3.1.0 FFI** | **8-island lock-free Pareto + Nash R&R** | **LAHC + SA + GLS witness reweighting** | **In-process Window & Layer-Parallel CEGIS** | **Exact 1-slice symmetric & 2-slice odd** |
+1. **Weight-Windowed `ClusterGroup64` (`src/prefix_beam.rs`)** — Exact connected-component prefix output enumerator for `N <= 64` using minimum-product ready-CE scheduling and exact Hamming-weight reachability pruning during every cluster merge (`[w_lo - rem ..= w_hi]`). Cuts intermediate cluster sizes by `50x–1000x` on `N = 45..64`, computing exact `Median 64` (`142` free tail gates) in **0.17s** where standard `ClusterGroup` OOMs. Also includes Bundala–Závodný Corollary 2 subsumption-pruned Prefix Beam Search (Sort & Median).
+2. **`u64` Valid-Manifold Surfing (`src/surf64.rs` + `cuda/sortforge_surf64.cu`)** — Strictly `F = 0` valid-network surfing up to `N = 64` (CPU multi-island + 696-island 1-warp-per-island CUDA kernel with 8 KB SMEM & adaptive 32-word killer promotion):
+   - **Drain-to-Best** delete pressure (`38%` above `best_l`, uphill escape capped at `best_l + 2`).
+   - **`+1` Depth Bridge + Bridge-Floor Guard + 70% Critical-Path Depth-Snap:** lets islands drop `(L, D) -> (L-1, D+1)` without spiraling below `best_l_at_D - 1`, then fires critical-path-biased mutations to snap `(L-1, D+1) -> (L-1, D)`.
+   - Automatic exact dead-gate stripping and full-Pareto + bridge capture.
+3. **Zero-Prefix Full-Network `CEGIS-SURF64` (`src/cegis_surf.rs`)** — Mines gate-ablation sniper witnesses in parallel with in-process CaDiCaL, surfs all layers without prefix freezing, and certifies candidates live with counterexample broadcast across threads.
+4. **Wang/Codish Layer-Parallel Super-SAT, Slab-LNS & Partial-Cone `RUIN-SAT` (`src/super_sat.rs`)** — Recursive $O(n^2)$ `one_up`/`one_down` encoding over in-process CaDiCaL 3.1.0, greedy `OptimizeWindowSize` + forward Knuth standardization, Codish Last-Two-Layers + Median Last-Layer lemmas, Active-Pair SAT variable elimination, incremental Sinz `AtMostK` size minimization, and compile-time `FLit::True`-folded partial-cone/wire-subset ruin-and-recreate (`ruin-sat`).
+5. **Exact Cross-Pollination & Verification (`src/xpollinate.rs`, `scripts/verify_sat.py`, `scripts/verify_exact_median.cpp`)** — Forward permutation-pushing `N -> N-1` wire-fixing, Sorter→Median backward cones, in-process CaDiCaL exact verifier (`Sort` & `Median`, `N <= 64`), and standalone clean-room verifiers.
 
-## Not just fast, smarter
-
-Raw evals/sec alone stalls at catalytic local minima (the last 2-4 failing inputs usually require rewiring 5-8 comparators at once). `sortforge` combines four algorithmic moves to cross those valleys:
-
-- **Johnson-graph median reduction:** By connectivity of the Johnson graph $J(N, m)$, any even antipodal-symmetric median network only needs a single Hamming slice ($w = m - 1$), because monotonicity automatically sandwiches slice $m$. That cuts $N = 24$ exact verification down to a handful of AVX2 chunks (**41.4M evals/s**).
-- **Nash Double-Log constructive builder ($\Phi_\alpha$) + Ruin-and-Recreate:** Optimal sorting networks collapse all $N - 1$ Hamming weight slices at equal fractional log-volume. Seeding islands with $\Phi_\alpha$ greedy builds beats `SorterHunter`'s Greedy A by 10-21 comparators before local search even starts, and stale islands periodically rip off their tail (45-80%) and re-synthesize a fresh basin.
-- **Direct `L_target` Soft-Error `Repair-SA` + Guided Local Search (GLS):** Instead of praying random valid moves stumble into a smaller network, `repair` drops straight to `L_best - 1` and surfs the smooth AVX2 error surface (failing inputs + adjacent inversions + depth penalty). Whenever an island stalls, GLS bumps per-witness `u16` weights on the stubborn failing inputs to deform the valley and force the search out of `fails = 2` traps.
-- **In-process CaDiCaL 3.1.0 CEGIS Sniper (`snipe`):** Links `libcadical.a` directly via C FFI with zero subprocess overhead. Supports both **active-wire-pruned sliding windows** (with deterministic fixed-suffix Tseitin folding, compact 2-clause frame axioms, exact unit-clause outputs, and commutation symmetry breaking) and **layer-parallel depth-tail synthesis** (Sinz cardinality bounds over parallel matching layers). Fires automatically inline during `repair` whenever `fails <= N`, or standalone across 8 cores via `sortforge snipe`.
-- **Zero-trust verification:** Every candidate that reaches the Pareto front is checked by an independent clean-room u64 verifier (`sortforge verify`), and `scripts/verify_sat.py` independently proves any network (`N <= 32`, Sort or Median) UNSAT across all $2^N$ binary inputs via Tseitin CNF + CaDiCaL (with optional DRAT proof output).
-
-## Verified networks in `records/`
-
-Every network committed in `records/` has been independently proved UNSAT across all $2^N$ inputs by `scripts/verify_sat.py`:
-
-| File | Mode | N | Size (L) | Depth (D) | SAT UNSAT proof | Notes |
-|---|---|---|---|---|---|---|
-| `Sort_16_60_10.json` | Sort | 16 | 60 | 10 | 0.00s | Matches Green's optimal size record |
-| `Sort_16_61_9.json` | Sort | 16 | 61 | 9 | 0.00s | Matches optimal depth-9 record |
-| `Sort_20_91_12.json` | Sort | 20 | 91 | 12 | 0.01s | Matches all-time record from scratch in 1.3s |
-| `Sort_32_185_15_Q5.json` | Sort | 32 | 185 | 15 | 0.08s | Distinct non-Batcher pure-$Q_5$ network tying Batcher's 1968 size bound |
-| `Sort_32_187_14_Q5.json` | Sort | 32 | 187 | 14 | 0.07s | Pure-$Q_5$ depth-14 network |
-| `Med_14_38_9.json` | Median | 14 | 38 | 9 | 0.04s | Matches optimal size record |
-| `Med_14_40_8.json` | Median | 14 | 40 | 8 | 0.02s | Matches optimal depth record |
-| `Med_18_56_10.json` | Median | 18 | 56 | 10 | 0.35s | Matches depth-10 record |
-| `Med_20_63_12.json` | Median | 20 | 63 | 12 | 0.19s | Matches size record |
-| `Med_20_64_10.json` | Median | 20 | 64 | 10 | 0.25s | Matches depth-10 record |
-| `Med_22_75_11.json` | Median | 22 | 75 | 11 | 5.17s | Matches depth-11 record |
-
-Honest status on open world records: `sortforge` ties records across `N = 14..32` and drove both `Sort 32 (L=184)` and `Med 18 (55,11)` down to `fails = 2`, without breaking a live record yet.
-
-## Why it's so fast
-
-`SorterHunter` runs scalar/64-bit loops with branchy comparator dispatch and single-threaded hill climbing. `sortforge` removes every layer of overhead:
-
-- **Auto-selected AVX-512 (512-lane) / AVX2 (256-lane) engine:** Every atomic op packs `(a, b)` into 4 aligned bytes. Single-CE ops encode `b == a` (idempotent NOP), so the inner loop executes pure branchless `vpand`/`vpor` across 512 lanes (`__m512i` + hardware `vpopcntq` on Xeon/EPYC/Zen4+) or 256 lanes (`__m256i` on AVX2 CPUs) with zero branch mispredicts.
-- **1-warp-per-island CUDA GPU engine (`cuda/sortforge_gpu.cu`):** Runs 640-2,000+ simultaneous `Repair-SA + GLS` islands on NVIDIA GPUs (T4/L4/A100/H100) using only 4 KB of zero-bank-conflict shared memory per block, zero cross-warp `__syncthreads()`, and Pass-0 warp early cutoff, streaming `fails <= 4` hits to JSON for host CaDiCaL sniping.
-- **Monomorphized `AvxCore<const W: usize>` (`W = 16 / 24 / 32`):** Dispatched once at thread startup. `N <= 16` copies 512 B blocks instead of 1 KB, `N <= 24` copies 768 B, with zero enum dispatch in the hot loop.
-- **Register-direct lane extraction:** Uses `_mm256_extracti128_si256` + `_mm_extract_epi64` instead of spilling 256-bit registers to the stack, eliminating Intel's 12-cycle store-to-load forwarding stall on every `popcnt` and killer lookup.
-- **L1-hot 4-slot sparse checkpoints + instant fail-budget abort:** Both `hunt` (`HotBuffer`) and `repair` (Chunk 0) keep 4 incremental checkpoints in 2-4 KB of L1D cache. In `Repair-SA`, over-budget chunks bail out after a single 4-cycle `popcnt` without touching GLS weight tables or adjacent-inversion loops.
-- **Lemire multiply-high RNG & zero hot-loop allocations:** Replaces 64-bit `DIVQ` range reductions (`%`) with a single 3-cycle `MULQ` (`((x as u128 * bound as u128) >> 64) as usize`), precomputes fixed-prefix wire depths once, and checks Pareto improvements through a lock-free `AtomicUsize` shadow table.
-- **Zero external Rust crates:** Compiles from scratch in ~8s with fat LTO and `-C target-cpu=native`. CaDiCaL is optional (`--no-default-features` builds pure Rust with zero C/C++ dependencies).
-
-## Run it
-
-Requires an x86-64 CPU with **AVX2** and Rust (stable or nightly). For the in-process CaDiCaL SAT Sniper (enabled by default), build CaDiCaL once:
+## Build & Run
 
 ```bash
-# 1. Build local CaDiCaL 3.1.0 static lib (third_party/cadical/build/libcadical.a)
+# 1. Build local CaDiCaL 3.1.0 static library (third_party/cadical/build/libcadical.a)
 ./scripts/build-cadical.sh
 
-# 2. Build sortforge with native AVX2 + fat LTO + CaDiCaL FFI
+# 2. Build sortforge (native CPU + fat LTO + CaDiCaL FFI)
 cargo build --release
 
-# Or build pure zero-dependency Rust without SAT:
+# Pure Rust build (no C/C++ dependencies)
 cargo build --release --no-default-features
+
+# Optional CUDA GPU surfer (requires nvcc)
+./scripts/build-gpu.sh
 ```
 
 ```bash
-# Pareto hunt from scratch (auto-uses all logical cores)
-./target/release/sortforge hunt sort 16 5.0 --tag S16
-./target/release/sortforge hunt sort 20 10.0 --tag S20
-./target/release/sortforge hunt median 14 5.0 --tag M14
+# Verify ALL 29 world records independently across all 2^N inputs (<2s total)
+g++ -O3 -std=c++17 scripts/verify_exact_median.cpp -o /tmp/verify_exact_median
+/tmp/verify_exact_median records/world_records/*.json
 
-# Depth-biased Pareto hunt from a seed network (unlocking after Layer 1)
-./target/release/sortforge hunt median 20 30.0 --depth \
-  --seed records/Med_20_63_12.json --prefix-len 10 --tag M20_D
+# Independent Tseitin CNF CaDiCaL UNSAT proof (Sort or Median)
+python3 scripts/verify_sat.py median records/world_records/Median_29_115_14.json
+python3 scripts/verify_sat.py median records/world_records/Median_48_229_18.json
 
-# Direct L_best - 1 Repair-SA + GLS + Inline CaDiCaL Endgame Sniper
-./target/release/sortforge repair sort 32 60.0 \
-  --target-l 184 --seed records/Sort_32_185_15_Q5.json \
-  --prefix-len 80 --snipe-fails 3 --snipe-ms 250 --tag N32_184
+# Valid-manifold surfing (CPU or GPU)
+./target/release/sortforge surf median 48 180 --seed records/world_records/Median_48_233_17.json --prefix-len 119 --sym 0 --max-depth 17 --escape 4000
+./target/release/sortforge export median 61 /tmp/m61.bin --seed records/world_records/Median_61_323_20.json --prefix-len 204 --sym 0
+./target/sortforge_surf64 /tmp/m61.bin 120 ./gpu_out --max-depth 20 --escape 4000
 
-# Standalone 8-core CaDiCaL Window Shrink Sniper (L -> L - 1)
-./target/release/sortforge snipe sort 20 3.0 \
-  --seed records/Sort_20_91_12.json --prefix-len 10 --target-l 90 --tag SNIPE20
+# Zero-prefix full-network CEGIS surfing (Sort N <= 64)
+./target/release/sortforge cegis-surf sort 58 180 --seed Sort_58_477_19.json --pin-layers 2 --max-depth 19
 
-# Standalone 8-core Layer-Parallel Depth-Breaker SAT Sniper (D -> D - 1)
-./target/release/sortforge snipe median 20 5.0 \
-  --seed records/Med_20_63_12.json --depth --target-l 63 --tag DEPTH20
-
-# Explore N=32 Q_4 x Q_4 + Layer-5 involution prefixes and immediately hunt the tightest
-./target/release/sortforge n32-prefixes 500 30.0
-
-# Independent verification (fast u64 for N<=23, or formal CaDiCaL UNSAT proof for any N<=32)
-./target/release/sortforge verify sort records/Sort_20_91_12.json
-python3 scripts/verify_sat.py sort records/Sort_32_185_15_Q5.json
-python3 scripts/verify_sat.py median records/Med_22_75_11.json
-# Optional: build CUDA GPU Repair-SA + GLS engine (requires nvcc)
-./scripts/build-gpu.sh
-./target/release/sortforge export-states sort 32 /tmp/n32.bin \
-  --seed records/Sort_32_185_15_Q5.json --prefix-len 80
-./target/sortforge_gpu /tmp/n32.bin 184 60.0 ./gpu_out --tag GPU_N32
+# Wang/Codish Super-SAT & Partial-Cone RUIN-SAT
+./target/release/sortforge super-sat sort 28 7 120 --seed Sort_28_159_13.json --prefix-len 83 --sym 1 --min-size
+./target/release/sortforge ruin-sat median 28 6 20 20 --seed Median_28_109_12.json
 ```
 
 ## Layout
 
 ```text
-.cargo/config.toml        # -C target-cpu=native (auto-enables AVX-512 when available)
-build.rs                  # Static libcadical.a discovery (CADICAL_LIB_DIR / third_party / ../deps)
 cuda/
-  sortforge_gpu.cu        # 1-warp-per-island CUDA Repair-SA + GLS engine (4 KB SMEM, Pass-0 cutoff)
-records/                  # Independently CaDiCaL-UNSAT-verified flagship Sort & Median networks
+  sortforge_surf64.cu       # 1-warp-per-island CUDA u64 valid-manifold surfer (N <= 64, Depth-Snap, Full-Pareto)
+records/
+  world_records/            # 29 verified new Median world records (N = 29..61, SorterHunter JSON format)
 scripts/
-  build-cadical.sh        # Shallow-clones and builds arminbiere/cadical locally
-  build-gpu.sh            # Compiles cuda/sortforge_gpu.cu with nvcc -O3 -arch=native
-  verify_sat.py           # Clean-room Tseitin CNF + CaDiCaL formal UNSAT verifier (Sort & Median)
+  build-cadical.sh          # Builds arminbiere/cadical locally
+  build-gpu.sh              # Compiles cuda/sortforge_surf64.cu
+  verify_exact_median.cpp   # Clean-room standalone C++17 exact 2^N Median verifier
+  verify_sat.py             # Clean-room Tseitin CNF + CaDiCaL UNSAT verifier (Sort & Median)
 src/
-  avx2_eval.rs            # Monomorphized AVX-512 (512-lane) / AVX2 (256-lane) AvxCore<16/24/32> + GLS
-  evo.rs                  # Lock-free multi-island Pareto hunt + Hybrid Repair-SA/GLS/SAT engine
-  main.rs                 # CLI (hunt, repair, snipe, verify, n32-prefixes)
-  network.rs              # 4-byte Op, Lemire Rng, PrefixDepth, JSON I/O, independent u64 verifier
-  prefix.rs               # Exact prefix compression (2^N, Johnson-slice, factorized N<=32), Nash builder
-  sat_sniper.rs           # Native CaDiCaL 3.1.0 FFI + Windowed & Layer-Parallel CEGIS SAT Sniper
+  cegis_surf.rs             # Zero-prefix full-network CEGIS-SURF64 with parallel gate-ablation mining
+  main.rs                   # CLI (surf, cegis-surf, super-sat, ruin-sat, lns, beam, xpollinate, export, verify)
+  network.rs                # u64 CE/Op, PrefixDepth, critical-path analysis, Lemire Rng, JSON I/O
+  prefix_beam.rs            # Weight-Windowed ClusterGroup64 + Corollary 2 subsumption Prefix Beam
+  super_sat.rs              # Wang/Codish layer-parallel Super-SAT, Slab-LNS, Partial-Cone RUIN-SAT
+  surf64.rs                 # Multi-thread u64 Valid-Manifold Surfer + Bridge-Floor Depth-Snap
+  xpollinate.rs             # Wire-fixing (N -> N-1), Sorter->Median cone, in-process CaDiCaL verifier
 ```

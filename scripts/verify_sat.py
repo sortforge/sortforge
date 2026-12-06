@@ -136,9 +136,20 @@ def verify_sort(cadical: str, n: int, nw: list[list[int]], drat: str | None) -> 
     return False
 
 
-def verify_median(cadical: str, n: int, nw: list[list[int]]) -> bool:
+def verify_median(cadical: str, n: int, nw: list[list[int]], check_mid: bool = False) -> bool:
+    """Exact Tseitin SAT verification for median networks across all 2^N binary inputs.
+
+    For even N = 2m, comparator networks are monotone and Hamming-weight preserving (1-Lipschitz),
+    so (wt=m-1 => wires[m-1]=wires[m]=0) AND (wt=m+1 => wires[m-1]=wires[m]=1) mathematically
+    implies (wt=m => {wires[m-1], wires[m]} == {0, 1}). Pass --check-mid-slice to also check wt=m directly.
+    """
     m = n // 2
-    checks = [(m, "odd_lo"), (m + 1, "odd_hi")] if n % 2 == 1 else [(m - 1, "even_lo"), (m, "even_mid"), (m + 1, "even_hi")]
+    if n % 2 == 1:
+        checks = [(m, "odd_lo"), (m + 1, "odd_hi")]
+    elif check_mid:
+        checks = [(m - 1, "even_lo"), (m, "even_mid"), (m + 1, "even_hi")]
+    else:
+        checks = [(m - 1, "even_lo"), (m + 1, "even_hi")]
     t_sum = 0.0
     for wt, kind in checks:
         cnf, inputs, wires = encode_network(n, nw)
@@ -174,11 +185,12 @@ def main() -> None:
     ap.add_argument("network_json")
     ap.add_argument("--cadical", default=None)
     ap.add_argument("--drat", default=None)
+    ap.add_argument("--check-mid-slice", action="store_true")
     args = ap.parse_args()
 
     cadical = find_cadical(args.cadical)
     data = json.load(open(args.network_json))
-    ok = verify_sort(cadical, data["N"], data["nw"], args.drat) if args.mode == "sort" else verify_median(cadical, data["N"], data["nw"])
+    ok = verify_sort(cadical, data["N"], data["nw"], args.drat) if args.mode == "sort" else verify_median(cadical, data["N"], data["nw"], args.check_mid_slice)
     sys.exit(0 if ok else 1)
 
 

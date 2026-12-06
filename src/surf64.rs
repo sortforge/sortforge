@@ -537,8 +537,14 @@ pub fn run_surf64(cfg: Surf64Config) -> Vec<(usize, usize, Vec<CE>)> {
                 cand.extend_from_slice(&cur_ops);
                 let cur_l = count_ops_ce(prefix.len(), &cur_ops);
                 let cur_d = if max_depth < 999 { pdepth.ops_depth(&cur_ops) } else { 0 };
-                let snap_depth = depth_bias || (max_depth < 999 && cur_d > max_depth);
-                let del_pct = if cur_l > best_l_seen { 38 } else { 22 };
+                let over_d = max_depth < 999 && cur_d > max_depth;
+                let snap_depth = depth_bias || over_d;
+                let best_at_d = if max_depth < 64 {
+                    pareto_atomic[max_depth].load(Ordering::Relaxed).min(best_l_seen)
+                } else {
+                    best_l_seen
+                };
+                let del_pct = if over_d { 2 } else if cur_l > best_at_d { 38 } else { 22 };
                 let nmut = if rng.usize(100) < allow_2mut_pct { 2 } else { 1 };
                 let mut ok_mut = false;
                 for _ in 0..nmut {
@@ -548,10 +554,12 @@ pub fn run_surf64(cfg: Surf64Config) -> Vec<(usize, usize, Vec<CE>)> {
                 }
                 if !ok_mut || cand.is_empty() { continue; }
 
-                // Allow +1 depth bridge during surfing so islands can cross depth walls & take uphill escapes!
+                // Allow +1 depth bridge during surfing, but guard the bridge floor at (best_at_d - 1)
+                // so islands snap (L-1, D+1) -> (L-1, D) instead of spiraling down to (L-8, D+1)!
                 if max_depth < 999 {
                     let cd = pdepth.ops_depth(&cand);
                     if cd > max_depth + 1 { continue; }
+                    if cd > max_depth && count_ops_ce(prefix.len(), &cand) + 1 < best_at_d { continue; }
                 }
 
                 local_evals += 1;
@@ -563,11 +571,13 @@ pub fn run_surf64(cfg: Surf64Config) -> Vec<(usize, usize, Vec<CE>)> {
                     let ol = count_ops_ce(prefix.len(), &cur_ops);
                     cur_ops.clear();
                     cur_ops.extend_from_slice(&cand);
-                    if nl < ol || (local_accepts & 127) == 0 {
+                    let cur_d_after = if max_depth < 999 { pdepth.ops_depth(&cur_ops) } else { 0 };
+                    if (nl < ol || (local_accepts & 127) == 0) && cur_d_after <= max_depth {
                         oracle.strip_dead_ops(&mut cur_ops);
                     }
                     let final_l = count_ops_ce(prefix.len(), &cur_ops);
-                    if final_l < best_l_seen { best_l_seen = final_l; }
+                    let final_d = if max_depth < 999 { pdepth.ops_depth(&cur_ops) } else { 0 };
+                    if final_d <= max_depth && final_l < best_l_seen { best_l_seen = final_l; }
                     record_pareto(&cur_ops);
                 }
 

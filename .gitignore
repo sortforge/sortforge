@@ -1,6 +1,8 @@
 /target
 /third_party
 /forge_records
+__pycache__/
+*.pyc
 *.log
 *.drat
 .DS_Store
