@@ -1,75 +1,69 @@
 # sortforge
 
-A fast Rust + CUDA + CaDiCaL tool for synthesizing, optimizing, and verifying sorting and median comparator networks up to `N = 64`.
+A zero-dependency Rust + CUDA + CaDiCaL engine for synthesizing, formally proving optimal, and compiling **data-oblivious comparator networks** (`Sort`, `Median`, `Top-k`, `Halver`, `TrimmedMean`) up to `N = 64` — targeting **combinatorial optimality proofs**, **GPU warp kernels**, and **FHE / MPC circuits**.
 
-## How it works
+---
 
-By the 0-1 principle, a comparator network works on all inputs iff it works on all $2^N$ binary vectors. Directly testing $2^N$ is impossible past `N ~ 26`, so `sortforge` combines four complementary techniques:
+## What it does
 
-- **Prefix compression (`cluster.rs`):** Freezes the first part of a network and computes the exact set of binary states that survive it via connected-component merging. For median networks, it prunes unreachable Hamming weights during every merge, keeping exact state sets small even at `N = 64`.
-- **Valid-network surfing (`surf64.rs`, `cuda/sortforge_surf64.cu`):** Evolves the tail while staying strictly valid on every surviving state, evaluated 64-at-a-time in `u64` registers (or 1 warp per island on GPU). Failing states get promoted to the front of the test queue so invalid mutations abort immediately. Islands can temporarily cross a `+1` depth bridge to drop a comparator, then bias mutations onto the critical path to snap depth back down.
-- **Exact SAT tail synthesis (`super_sat.rs`):** Hands the surviving states to an in-process CaDiCaL solver using Wang/Codish layer-parallel encodings, wire-window minimization, and incremental cardinality tightening to synthesize optimal tails.
-- **Cross-pollination & verification (`xpollinate.rs`, `sat.rs`):** Squeezes extra networks from existing ones via SAT dead-gate pruning, `N -> N-1` wire-fixing, and sorter-to-median projection, and verifies full networks across all $2^N$ inputs via exact cluster enumeration or CaDiCaL UNSAT proofs.
+### 1. World-Record Network Discovery (`N ≤ 64`)
+Combines exact prefix-state compression, multi-core/CUDA valid-manifold surfing (`surf` / `cegis-surf`), layer-parallel SAT tail synthesis (`super-sat`), and wire-fixing cross-pollination (`xpollinate`). Verified world records (`Sort_58..61`, `Median_38..64`) and oblivious selection libraries live in [`records/`](records/).
 
-## Build
+### 2. Machine-Certified Optimality Proofs (`prove-depth`)
+Proves exact depth and size-at-depth optimality for median networks via exact 2-slice prefix subsumption, one-sided monotone SAT encodings, multi-layer backward-cone pruning, and adaptive back-to-front Cube-and-Conquer.
 
-Zero external Rust crates. CaDiCaL is optional (`--no-default-features` builds pure Rust).
+- **First new median optimality proofs since Smith (1996):** `DM(10) = 6`, `DM(11) = 8`, `DM(12) = 7`, and `M_6(10) = 24`.
+- **End-to-end verification:** Every SAT leaf exports paired `.cnf` + `.drat` proofs verified by an independent clean-room RUP/DRAT checker (`tools/check_drat.cpp`), and the universal reduction lemmas (monotonicity, `0↔1` duality, left-to-right tail standardization, sorted-vector pinning, dead-edge elimination) are formally checked in Lean 4 ([`proofs/MedianOptimality.lean`](proofs/MedianOptimality.lean), zero `sorry`).
+
+### 3. GPU Warp & FHE / MPC Circuit Synthesis (`xor-forge`, `fhe-gpu-suite`, `codegen`)
+Synthesizes and `2^N`-verifies hardware-native circuits that replace generic Bitonic Sort in production GPU and cryptographic workloads:
+
+- **CUDA GPUs (`__shfl_xor_sync` & register sort):** Pure-XOR warp-native `Top-k` networks (cutting warp shuffles by **27–57%** for `N = 16, 32, 64` MoE routing) and straight-line optimal descending `Sort<N>` register networks (cutting **21–25%** of register swaps vs. Bitonic).
+- **FHE (Zama `TFHE-rs` & OpenFHE CKKS) and MPC (`MP-SPDZ`):** Exact backward-cone Half-CE (`min`/`max`-only 1-CMUX) pruning and 2-rotation CKKS SIMD schedules. Measured on real encrypted `TFHE-rs` (`FheUint8`, `N = 16`, see [`benches/tfhe_bench/`](benches/tfhe_bench/)):
+  - Optimal `Sort(16)` vs. Bitonic: **1.33× faster** (drop-in)
+  - Half-CE `Median(16)`: **1.86× faster**
+  - Half-CE `TopK4(16)` / `TopK2(16)`: **2.11× / 3.60× faster**
+- **Self-verifying codegen:** Exported `TFHE-rs`, CUDA, C, PyTorch, OpenFHE CKKS, and MP-SPDZ outputs embed an exhaustive `2^N` Knuth 0-1 Principle proof test (`N ≤ 16`) so downstream reviewers get instant zero-trust equivalence checks in CI.
+
+---
+
+## Quick Start
 
 ```bash
-# Optional: build local CaDiCaL static library for SAT synthesis and verification
+# Optional: build local CaDiCaL static library (pure-Rust build works with --no-default-features)
 ./scripts/build-cadical.sh
 
 # Build sortforge
 cargo build --release
 
-# Optional: build CUDA surfer (requires nvcc)
-./scripts/build-gpu.sh
-```
-
-## Usage
-
-```bash
-# Local search on the tail of a seed network (CPU)
-./target/release/sortforge surf median 48 180 \
-  --seed records/world_records/Median_48_233_17.json \
-  --prefix-len 119 --sym 0 --max-depth 17 --escape 4000
-
-# Export prefix states for the CUDA surfer and run on GPU
-./target/release/sortforge export median 61 /tmp/m61.bin \
-  --seed records/world_records/Median_61_323_20.json --prefix-len 204 --sym 0
-./target/sortforge_surf64 /tmp/m61.bin 120 ./gpu_out --max-depth 20 --escape 4000
-
-# Exact SAT tail synthesis with incremental size minimization
-./target/release/sortforge super-sat sort 28 7 120 \
-  --seed Sort_28_159_13.json --prefix-len 83 --sym 1 --min-size
-
-# Prune dead gates, reduce N -> N-1 by wire-fixing, or project Sorter -> Median
-./target/release/sortforge xpollinate median records/world_records/Median_38_171_15.json
-
-# Exact 2^N verification
+# Verify any network on all 2^N inputs (exhaustive or CaDiCaL UNSAT)
 ./target/release/sortforge verify median records/world_records/Median_61_323_20.json
+
+# Reproduce a certified median depth optimality proof with paired CNF + DRAT output
+./target/release/sortforge prove-depth median 10 5 --drat-dir /tmp/dm10_certs
+
+# Generate & formally 2^N-verify the CUDA + OpenFHE CKKS + TFHE-rs Top-k suite
+./target/release/sortforge fhe-gpu-suite records/gpu_fhe
+
+# Emit production code with Half-CE pruning and built-in 0-1 Principle proof tests
+./target/release/sortforge codegen sort records/optimal_sort/Sort_16_61_9.json --target cuda-sort
+./target/release/sortforge codegen topk:8 records/oblivious/Top8_64_249_16.json --target tfhe
 ```
 
-Independent clean-room verifiers live in `scripts/` (`verify_exact_median.cpp` and `verify_sat.py`). Verified networks discovered with `sortforge` are archived in [`records/world_records/`](records/world_records/README.md).
+---
 
-## Layout
+## Repository Map
 
 ```text
-src/
-  cluster.rs               # Exact connected-component & weight-windowed prefix enumerator
-  main.rs                  # CLI (surf, super-sat, xpollinate, export, verify)
-  network.rs               # CE/Op primitives, depth & critical-path analysis, JSON/bin I/O
-  sat.rs                   # CaDiCaL C FFI, cardinality counters, exact Tseitin verifier
-  super_sat.rs             # Wang/Codish layer-parallel SAT tail synthesizer
-  surf64.rs                # Multi-threaded u64 valid-manifold surfer
-  xpollinate.rs            # Dead-gate pruning, N -> N-1 wire-fixing, Sorter -> Median cone
-cuda/
-  sortforge_surf64.cu      # 1-warp-per-island CUDA valid-manifold surfer
-scripts/
-  build-cadical.sh         # Builds arminbiere/cadical locally
-  build-gpu.sh             # Compiles the CUDA surfer
-  verify_exact_median.cpp  # Standalone C++17 exact 2^N median verifier
-  verify_sat.py            # Standalone Tseitin CNF + CaDiCaL verifier
+src/               Core Rust engine (surf, cegis-surf, super-sat, prove-depth, xor-forge, codegen, verify)
+cuda/              1-warp-per-island CUDA valid-manifold surfer
+proofs/            Lean 4 formalization of universal median reduction & standardization theorems
+tools/             Clean-room independent C++17 RUP/DRAT proof verifier
+benches/           Real encrypted Zama TFHE-rs wall-clock benchmark harness
 records/
-  world_records/           # Verified networks in SorterHunter JSON format
+  world_records/   New verified Sort & Median world records (SorterHunter JSON)
+  optimal_sort/    Verified optimal/best-known small-N sorting networks (N = 5..16, 32, 52, 64)
+  oblivious/       Verified Halver, Top-k, and TrimmedMean circuits (N = 16..64)
+  gpu_fhe/         2^N-verified CUDA (.cuh), OpenFHE CKKS (.hpp), and TFHE-rs (.rs) Top-k kernels
+scripts/           CaDiCaL/CUDA build scripts and standalone clean-room C++/Python verifiers
 ```
