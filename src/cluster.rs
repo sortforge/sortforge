@@ -50,7 +50,7 @@ fn apply_ce_sorted(patterns: &mut Vec<u64>, ce: CE) {
 /// Exact connected-component output tracker (`N <= 64`).
 /// Optional `wt_range = Some((w_lo, w_hi))` prunes unreachable Hamming weights on every merge.
 #[derive(Clone)]
-pub struct ClusterGroup64 {
+struct ClusterGroup64 {
     n: usize,
     clusters: Vec<Vec<u64>>,
     masks: Vec<u64>,

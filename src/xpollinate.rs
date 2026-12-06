@@ -8,7 +8,7 @@ use crate::sat::verify_cadical_exact;
 
 /// Fix `wire_idx = const_val` (`false = 0`, `true = 1`) and push the induced permutation forward
 /// so the resulting `(N - 1)`-wire network is 100% standard for all `2 * N` choices.
-pub fn fix_wire_reduce(
+fn fix_wire_reduce(
     n: usize,
     nw: &[CE],
     wire_idx: usize,
@@ -65,7 +65,7 @@ pub fn fix_wire_reduce(
 }
 
 /// Backward dependency cone of the middle median wire(s): `{n/2}` (odd) or `{n/2 - 1, n/2}` (even).
-pub fn median_backward_cone(n: usize, nw: &[CE]) -> Vec<CE> {
+fn median_backward_cone(n: usize, nw: &[CE]) -> Vec<CE> {
     let m = n / 2;
     let mut needed = if n % 2 == 1 {
         1u64 << m

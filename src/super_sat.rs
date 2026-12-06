@@ -65,7 +65,7 @@ fn total_window_sum(n: usize, outputs: &[u64]) -> usize {
 
 /// Wang (2025) `OptimizeWindowSize`: greedily permutes channels (preserving reflection symmetry
 /// when `sym=true`) to minimize sum of unsorted window widths across `outputs`.
-pub fn optimize_window_size(n: usize, outputs: &[u64], sym: bool, seed: u64) -> Vec<usize> {
+fn optimize_window_size(n: usize, outputs: &[u64], sym: bool, seed: u64) -> Vec<usize> {
     if outputs.is_empty() {
         return (0..n).collect();
     }
@@ -161,7 +161,7 @@ pub fn optimize_window_size(n: usize, outputs: &[u64], sym: bool, seed: u64) -> 
 
 /// Forward Knuth standardization: pushes `inv_perm` through `suffix` so `prefix ++ new_suffix`
 /// is 100% standard with identical size and depth.
-pub fn permute_suffix_standard(n: usize, prefix: &[CE], perm: &[usize], suffix: &[CE]) -> Vec<CE> {
+fn permute_suffix_standard(n: usize, prefix: &[CE], perm: &[usize], suffix: &[CE]) -> Vec<CE> {
     let mut inv = vec![0usize; n];
     for (i, &pi) in perm.iter().enumerate() {
         inv[pi] = i;

@@ -1,27 +1,29 @@
 mod cegis_surf;
 mod cluster;
-mod codegen;
 mod network;
+#[cfg(feature = "sat")]
 mod prove_median;
 mod sat;
 mod super_sat;
 mod surf64;
+#[cfg(feature = "sat")]
 mod xor_forge;
 mod xpollinate;
 
 use cegis_surf::{run_cegis_surf, CegisSurfConfig};
 use cluster::compute_prefix_outputs_u64;
-use codegen::{emit_code, prune_and_schedule};
 use network::{
     compute_depth, load_json, nw_to_ops, save_json, split_layers, write_gpu_bin, Mode, CE,
 };
-use prove_median::{run_prove_median_depth, run_test_double_del, ProveMedianConfig};
+#[cfg(feature = "sat")]
+use prove_median::{run_prove_median_depth, ProveMedianConfig};
 use sat::verify_cadical_exact;
 use std::env;
 use std::path::PathBuf;
 use super_sat::{synthesize_from_prefix, SuperSatConfig};
 use surf64::{run_surf64, Surf64Config};
-use xor_forge::{run_fhe_gpu_suite, run_xor_forge, XorTask};
+#[cfg(feature = "sat")]
+use xor_forge::{run_xor_forge, XorForgeConfig, XorTask};
 use xpollinate::{best_wire_fix_reduction, sat_prune_redundant};
 
 fn parse_mode(s: &str) -> Mode {
@@ -94,18 +96,18 @@ fn verify_exact_cg64(n: usize, mode: Mode, nw: &[CE]) -> Option<bool> {
 }
 
 fn print_usage() {
-    eprintln!("sortforge — sorting and median comparator network synthesizer (N <= 64)\n");
+    eprintln!("sortforge — comparator network synthesizer, prover, and verifier\n");
     eprintln!("Usage:");
-    eprintln!("  sortforge surf       <sort|median> <N> <sec> [--seed f] [--prefix-len P] [--sym 0|1] [--max-depth D] [--depth] [--escape R] [--threads T]");
-    eprintln!("  sortforge cegis-surf sort <N> <sec> --seed f [--prefix-len P] [--sym 0|1] [--max-depth D] [--bridge B] [--depth] [--escape R] [--threads T]");
-    eprintln!("  sortforge super-sat  <sort|median> <N> <d_rem> <sec> --seed f --prefix-len P [--sym 0|1] [--max-ce K] [--min-size] [--cegis]");
-    eprintln!("  sortforge prove-depth median <N> <D> [--timeout S] [--threads T] [--cegis] [--out dir] [--tag TAG]");
-    eprintln!("  sortforge xpollinate <sort|median> <file.json> [--out dir] [--tag TAG]");
+    eprintln!("  sortforge surf         <sort|median|topk:K|trimmed:T> <N> <sec> [--seed f] [--prefix-len P] [--sym 0|1] [--max-depth D] [--depth] [--escape R] [--threads T]");
+    eprintln!("  sortforge cegis-surf   sort <N> <sec> --seed f [--prefix-len P] [--sym 0|1] [--max-depth D] [--bridge B] [--depth] [--escape R] [--threads T]");
+    eprintln!("  sortforge super-sat    <sort|median> <N> <d_rem> <sec> --seed f --prefix-len P [--sym 0|1] [--max-ce K] [--min-size] [--cegis]");
+    eprintln!("  sortforge prove-depth  median <N> <D> [--max-ce L] [--timeout S] [--threads T] [--drat-dir dir] [--resume file] [--shard-mod R M] [--out dir] [--tag TAG]");
+    eprintln!("  sortforge xor-forge    <sort|median|topk:K|sorted-topk:K|trimmed:T> <N> <D> [--pow2] [--masks m1,m2,...] [--scan T] [--timeout S] [--out dir]");
+    eprintln!("  sortforge xpollinate   <sort|median> <file.json> [--out dir] [--tag TAG]");
     eprintln!(
-        "  sortforge export     <sort|median> <N> <out.bin> --seed f [--prefix-len P] [--sym 0|1]"
+        "  sortforge export       <sort|median> <N> <out.bin> --seed f [--prefix-len P] [--sym 0|1]"
     );
-    eprintln!("  sortforge verify     <sort|median|topk:K|trimmed:T> <file.json>");
-    eprintln!("  sortforge codegen    <sort|median|topk:K|trimmed:T> <file.json> --target <c|pytorch|mpspdz|tfhe> [--trials T]");
+    eprintln!("  sortforge verify       <sort|median|topk:K|trimmed:T> <file.json>");
 }
 
 fn cmd_surf(args: &[String]) {
@@ -469,41 +471,6 @@ fn cmd_verify(args: &[String]) {
     }
 }
 
-fn cmd_codegen(args: &[String]) {
-    let mode = parse_mode(&args[2]);
-    let net = load_json(&args[3]);
-    let mut target = "c".to_string();
-    let mut trials = 250usize;
-    let mut i = 4;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--target" => {
-                target = args[i + 1].clone();
-                i += 2;
-            }
-            "--trials" => {
-                trials = args[i + 1].parse().unwrap();
-                i += 2;
-            }
-            flag => panic!("unknown flag: {flag}"),
-        }
-    }
-    let sched = prune_and_schedule(net.n, mode, &net.nw, trials);
-    eprintln!(
-        "codegen {:?} N={}: orig_CE={} pruned_CE={} min_max_ops={} peak_live={}->{} spill(>15)={}->{}",
-        mode,
-        net.n,
-        sched.orig_ce,
-        sched.gates.len(),
-        sched.min_max_ops,
-        sched.peak_live_orig,
-        sched.peak_live_opt,
-        sched.spill_orig,
-        sched.spill_opt
-    );
-    print!("{}", emit_code(&sched, &net.nw, &target));
-}
-
 fn cmd_cegis_surf(args: &[String]) {
     let mode = parse_mode(&args[2]);
     assert_eq!(mode, Mode::Sort, "cegis-surf currently supports Mode::Sort");
@@ -601,17 +568,16 @@ fn cmd_cegis_surf(args: &[String]) {
     });
 }
 
+#[cfg(feature = "sat")]
 fn cmd_prove_depth(args: &[String]) {
     let mode = parse_mode(&args[2]);
     assert_eq!(mode, Mode::Median, "prove-depth currently supports median");
     let n: usize = args[3].parse().unwrap();
     let target_depth: usize = args[4].parse().unwrap();
 
-    let mut prefix_layers = 2usize;
     let mut max_ce: Option<usize> = None;
     let mut per_prefix_timeout_sec = 60.0f64;
     let mut threads = thread_count();
-    let mut use_cegis = false;
     let mut out_dir = PathBuf::from("med_proofs");
     let mut drat_dir: Option<PathBuf> = None;
     let mut resume_file: Option<PathBuf> = None;
@@ -621,10 +587,6 @@ fn cmd_prove_depth(args: &[String]) {
     let mut i = 5;
     while i < args.len() {
         match args[i].as_str() {
-            "--prefix-layers" => {
-                prefix_layers = args[i + 1].parse().unwrap();
-                i += 2;
-            }
             "--max-ce" => {
                 max_ce = Some(args[i + 1].parse().unwrap());
                 i += 2;
@@ -636,10 +598,6 @@ fn cmd_prove_depth(args: &[String]) {
             "--threads" => {
                 threads = args[i + 1].parse().unwrap();
                 i += 2;
-            }
-            "--cegis" => {
-                use_cegis = true;
-                i += 1;
             }
             "--out" => {
                 out_dir = PathBuf::from(&args[i + 1]);
@@ -671,7 +629,6 @@ fn cmd_prove_depth(args: &[String]) {
         n,
         target_depth,
         max_ce,
-        prefix_layers,
         per_prefix_timeout_sec,
         threads,
         out_dir,
@@ -679,8 +636,70 @@ fn cmd_prove_depth(args: &[String]) {
         resume_file,
         shard_mod,
         tag,
-        use_cegis,
     });
+}
+
+#[cfg(not(feature = "sat"))]
+fn cmd_prove_depth(_args: &[String]) {
+    panic!("prove-depth requires building with the default `sat` feature");
+}
+
+#[cfg(feature = "sat")]
+fn cmd_xor_forge(args: &[String]) {
+    let task = XorTask::parse(&args[2]);
+    let n: usize = args[3].parse().unwrap();
+    let depth: usize = args[4].parse().unwrap();
+    let mut pow2_only = false;
+    let mut fixed_masks: Option<Vec<usize>> = None;
+    let mut scan_trials = 0usize;
+    let mut timeout_sec = 60.0f64;
+    let mut out_dir = PathBuf::from("xor_kernels");
+    let mut i = 5;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--pow2" => {
+                pow2_only = true;
+                i += 1;
+            }
+            "--masks" => {
+                fixed_masks = Some(
+                    args[i + 1]
+                        .split(',')
+                        .map(|x| x.parse::<usize>().unwrap())
+                        .collect(),
+                );
+                i += 2;
+            }
+            "--scan" => {
+                scan_trials = args[i + 1].parse().unwrap();
+                i += 2;
+            }
+            "--timeout" => {
+                timeout_sec = args[i + 1].parse().unwrap();
+                i += 2;
+            }
+            "--out" => {
+                out_dir = PathBuf::from(&args[i + 1]);
+                i += 2;
+            }
+            flag => panic!("unknown xor-forge flag: {flag}"),
+        }
+    }
+    run_xor_forge(XorForgeConfig {
+        n,
+        task,
+        depth,
+        pow2_only,
+        fixed_masks,
+        scan_trials,
+        timeout_sec,
+        out_dir,
+    });
+}
+
+#[cfg(not(feature = "sat"))]
+fn cmd_xor_forge(_args: &[String]) {
+    panic!("xor-forge requires building with the default `sat` feature");
 }
 
 fn main() {
@@ -694,54 +713,10 @@ fn main() {
         "cegis-surf" => cmd_cegis_surf(&args),
         "super-sat" => cmd_super_sat(&args),
         "prove-depth" => cmd_prove_depth(&args),
-        "fhe-gpu-suite" => {
-            let out_dir = args
-                .get(2)
-                .map(PathBuf::from)
-                .unwrap_or_else(|| PathBuf::from("records/gpu_fhe"));
-            run_fhe_gpu_suite(&out_dir);
-        }
-        "xor-forge" => {
-            let task = XorTask::parse(&args[2]);
-            let n: usize = args[3].parse().unwrap();
-            let depth: usize = args[4].parse().unwrap();
-            let mut pow2 = false;
-            let mut fixed_masks: Option<Vec<usize>> = None;
-            let mut scan_trials = 0usize;
-            let mut timeout = 60.0f64;
-            let mut out_dir = PathBuf::from("xor_kernels");
-            let mut i = 5;
-            while i < args.len() {
-                match args[i].as_str() {
-                    "--pow2" => { pow2 = true; i += 1; }
-                    "--masks" => {
-                        fixed_masks = Some(
-                            args[i + 1]
-                                .split(',')
-                                .map(|x| x.parse::<usize>().unwrap())
-                                .collect(),
-                        );
-                        i += 2;
-                    }
-                    "--scan" => { scan_trials = args[i + 1].parse().unwrap(); i += 2; }
-                    "--timeout" => { timeout = args[i + 1].parse().unwrap(); i += 2; }
-                    "--out" => { out_dir = PathBuf::from(&args[i + 1]); i += 2; }
-                    flag => panic!("unknown xor-forge flag: {flag}"),
-                }
-            }
-            run_xor_forge(n, task, depth, pow2, fixed_masks.as_deref(), scan_trials, timeout, &out_dir);
-        }
-        "test-del" => {
-            let n: usize = args[2].parse().unwrap();
-            let len: usize = args[3].parse().unwrap();
-            let max_del: usize = args[4].parse().unwrap();
-            let timeout: f64 = args.get(5).map(|s| s.parse().unwrap()).unwrap_or(60.0);
-            run_test_double_del(n, len, max_del, timeout);
-        }
+        "xor-forge" => cmd_xor_forge(&args),
         "xpollinate" => cmd_xpollinate(&args),
         "export" => cmd_export(&args),
         "verify" => cmd_verify(&args),
-        "codegen" => cmd_codegen(&args),
         other => panic!("unknown subcommand: {other}"),
     }
 }

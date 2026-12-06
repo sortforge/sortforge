@@ -30,11 +30,3 @@ Target applications: TFHE (`tfhe-rs`), MPC (`MP-SPDZ`, garbled circuits), oblivi
 | `Halver(64)` ($U_{32}(64)$) | 64 | **(340, 25)** | **(370, 20)** | (521, 20) | (671, 21) | **-35% CEs** |
 | `Trimmed(64, 16)` (IQM) | 64 | **(367, 24)** | **(398, 19)** | (521, 20) | (671, 21) | **-30% CEs / -1 depth** |
 
-## Codegen Example
-
-Generate half-gate-pruned, min-liveness register-scheduled C, PyTorch, MP-SPDZ, or `tfhe-rs` code directly from any circuit:
-
-```bash
-./target/release/sortforge codegen trimmed:8 records/oblivious/Trimmed8_64_300_16.json --target tfhe
-./target/release/sortforge codegen topk:8    records/oblivious/Top8_64_249_16.json     --target mpspdz
-```

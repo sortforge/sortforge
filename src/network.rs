@@ -47,7 +47,7 @@ impl CE {
         }
     }
 
-    /// Branchless compare-and-swap on a single `u64` bitvector (`N <= 64`).
+    /// Branchless compare-and-swap on a single `u64` bitvector.
     #[cfg(feature = "sat")]
     #[inline(always)]
     pub const fn apply_u64(self, x: u64) -> u64 {

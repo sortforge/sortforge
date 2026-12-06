@@ -89,9 +89,9 @@ impl Block64 {
         }
         let lane = self.count;
         let bit = 1u64 << lane;
-        for w in 0..n {
+        for (w, wire) in self.wires.iter_mut().enumerate().take(n) {
             if ((pat >> w) & 1) != 0 {
-                self.wires[w] |= bit;
+                *wire |= bit;
             }
         }
         self.valid_mask |= bit;
@@ -271,6 +271,7 @@ fn pick_op(prefix: &[CE], ops: &[Op], depth_bias: bool, crit_pct: usize, rng: &m
     rng.usize(ops.len())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn mutate_sort(
     n: usize,
     sym: bool,

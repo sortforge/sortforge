@@ -25,7 +25,7 @@ struct Block64 {
 /// Block 0 holds the 64 hottest failing vectors (promoted via ladder tournament)
 /// so invalid mutations abort quickly without scanning bulk blocks.
 #[derive(Clone)]
-pub struct ValidOracle64 {
+struct ValidOracle64 {
     n: usize,
     param: usize, // k for TopK(k), t for Trimmed(t)
     blocks: Vec<Block64>,

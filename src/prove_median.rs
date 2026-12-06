@@ -14,7 +14,7 @@
 //!    100%-sound Median backward-cone pruning on the final two layers.
 
 use crate::cluster::compute_prefix_outputs_u64;
-use crate::network::{compute_depth, eval_ces_u64, full_wire_mask_u64, save_json, Mode, CE};
+use crate::network::{compute_depth, full_wire_mask_u64, save_json, Mode, CE};
 use crate::sat::{verify_cadical_exact, FLit, Sat};
 use crate::super_sat::state_window;
 use std::collections::{HashSet, VecDeque};
@@ -65,11 +65,11 @@ impl PrefixRec {
                 lo_col[m.trailing_zeros() as usize] += 1;
                 m &= m - 1;
             }
-            for u in 0..n {
+            for (u, row) in lo_pats.iter_mut().enumerate().take(n) {
                 let bu = ((x >> u) & 1) as u8;
-                for v in (u + 1)..n {
+                for (v, cell) in row.iter_mut().enumerate().take(n).skip(u + 1) {
                     let bv = ((x >> v) & 1) as u8;
-                    lo_pats[u][v] |= 1u8 << ((bu << 1) | bv);
+                    *cell |= 1u8 << ((bu << 1) | bv);
                 }
             }
         }
@@ -80,11 +80,11 @@ impl PrefixRec {
                 hi_col[m.trailing_zeros() as usize] += 1;
                 m &= m - 1;
             }
-            for u in 0..n {
+            for (u, row) in hi_pats.iter_mut().enumerate().take(n) {
                 let bu = ((x >> u) & 1) as u8;
-                for v in (u + 1)..n {
+                for (v, cell) in row.iter_mut().enumerate().take(n).skip(u + 1) {
                     let bv = ((x >> v) & 1) as u8;
-                    hi_pats[u][v] |= 1u8 << ((bu << 1) | bv);
+                    *cell |= 1u8 << ((bu << 1) | bv);
                 }
             }
         }
@@ -148,21 +148,6 @@ fn apply_perm_u64(n: usize, x: u64, perm: &[usize]) -> u64 {
 #[inline(always)]
 fn comp_u64(n: usize, x: u64) -> u64 {
     (!x) & full_wire_mask_u64(n)
-}
-
-/// Apply a single layer of comparators to a deduplicated slice of bitvectors.
-fn apply_layer_vecs(vecs: &[u64], layer: &[CE]) -> Vec<u64> {
-    let mut out = Vec::with_capacity(vecs.len());
-    for &x in vecs {
-        let mut y = x;
-        for &ce in layer {
-            y = ce.apply_u64(y);
-        }
-        out.push(y);
-    }
-    out.sort_unstable();
-    out.dedup();
-    out
 }
 
 /// Exact backtracking check: does there exist `pi in S_N` such that
@@ -348,107 +333,93 @@ fn subsumes(n: usize, a: &PrefixRec, b: &PrefixRec) -> bool {
 /// singletons (`>= 2r`) are skipped because they can be pushed left into Layer 1 (`r+1`)
 /// with identical size and depth (100% lossless!).
 fn generate_layer2_matchings_r(n: usize, r: usize) -> Vec<Vec<CE>> {
-    let l1: Vec<CE> = (0..r).map(|i| CE::new(2 * i, 2 * i + 1)).collect();
-    let mut results = Vec::new();
-    let mut cur = Vec::new();
-    let w_limit = if r == n / 2 { n } else { 2 * r };
-
-    fn rec(
-        u: usize,
+    struct L2Gen<'a> {
         n: usize,
         r: usize,
         w_limit: usize,
-        used_wires: u64,
-        touched_pairs: u64,
-        l1: &[CE],
-        cur: &mut Vec<CE>,
-        results: &mut Vec<Vec<CE>>,
-    ) {
-        let mut w = u;
-        while w < w_limit && ((used_wires >> w) & 1) != 0 {
-            w += 1;
-        }
-        if w >= w_limit {
-            let mut full = l1.to_vec();
-            full.extend_from_slice(cur);
-            results.push(full);
-            return;
-        }
+        l1: &'a [CE],
+        cur: Vec<CE>,
+        results: Vec<Vec<CE>>,
+    }
 
-        let pw = w / 2;
-        let w_is_pair = pw < r;
-
-        rec(
-            w + 1,
-            n,
-            r,
-            w_limit,
-            used_wires,
-            touched_pairs,
-            l1,
-            cur,
-            results,
-        );
-
-        let mut used_fresh_pair_lo = false;
-        let mut used_fresh_pair_hi = false;
-        let mut used_fresh_single = false;
-        for v in (w + 1)..n {
-            if ((used_wires >> v) & 1) != 0 {
-                continue;
+    impl L2Gen<'_> {
+        fn rec(&mut self, u: usize, used_wires: u64, touched_pairs: u64) {
+            let mut w = u;
+            while w < self.w_limit && ((used_wires >> w) & 1) != 0 {
+                w += 1;
             }
-            let pv = v / 2;
-            if w_is_pair && pv == pw {
-                continue;
+            if w >= self.w_limit {
+                let mut full = self.l1.to_vec();
+                full.extend_from_slice(&self.cur);
+                self.results.push(full);
+                return;
             }
-            let v_is_pair = pv < r;
-            if v_is_pair {
-                let v_fresh = ((touched_pairs >> pv) & 1) == 0;
-                if v_fresh {
-                    if (v & 1) == 0 {
-                        if used_fresh_pair_lo {
-                            continue;
-                        }
-                        used_fresh_pair_lo = true;
-                    } else {
-                        if used_fresh_pair_hi {
-                            continue;
-                        }
-                        used_fresh_pair_hi = true;
-                    }
-                }
-            } else {
-                // All unused Layer-1 singletons (`>= 2*r`) are mutually isomorphic!
-                if used_fresh_single {
+
+            let pw = w / 2;
+            let w_is_pair = pw < self.r;
+
+            self.rec(w + 1, used_wires, touched_pairs);
+
+            let mut used_fresh_pair_lo = false;
+            let mut used_fresh_pair_hi = false;
+            let mut used_fresh_single = false;
+            for v in (w + 1)..self.n {
+                if ((used_wires >> v) & 1) != 0 {
                     continue;
                 }
-                used_fresh_single = true;
+                let pv = v / 2;
+                if w_is_pair && pv == pw {
+                    continue;
+                }
+                let v_is_pair = pv < self.r;
+                if v_is_pair {
+                    let v_fresh = ((touched_pairs >> pv) & 1) == 0;
+                    if v_fresh {
+                        if (v & 1) == 0 {
+                            if used_fresh_pair_lo {
+                                continue;
+                            }
+                            used_fresh_pair_lo = true;
+                        } else {
+                            if used_fresh_pair_hi {
+                                continue;
+                            }
+                            used_fresh_pair_hi = true;
+                        }
+                    }
+                } else {
+                    // All unused Layer-1 singletons (`>= 2*r`) are mutually isomorphic!
+                    if used_fresh_single {
+                        continue;
+                    }
+                    used_fresh_single = true;
+                }
+                let mut next_tp = touched_pairs;
+                if w_is_pair {
+                    next_tp |= 1u64 << pw;
+                }
+                if v_is_pair {
+                    next_tp |= 1u64 << pv;
+                }
+                self.cur.push(CE::new(w, v));
+                self.rec(w + 1, used_wires | (1u64 << w) | (1u64 << v), next_tp);
+                self.cur.pop();
             }
-            let mut next_tp = touched_pairs;
-            if w_is_pair {
-                next_tp |= 1u64 << pw;
-            }
-            if v_is_pair {
-                next_tp |= 1u64 << pv;
-            }
-            cur.push(CE::new(w, v));
-            rec(
-                w + 1,
-                n,
-                r,
-                w_limit,
-                used_wires | (1u64 << w) | (1u64 << v),
-                next_tp,
-                l1,
-                cur,
-                results,
-            );
-            cur.pop();
         }
     }
 
-    rec(0, n, r, w_limit, 0, 0, &l1, &mut cur, &mut results);
-    results
+    let l1: Vec<CE> = (0..r).map(|i| CE::new(2 * i, 2 * i + 1)).collect();
+    let w_limit = if r == n / 2 { n } else { 2 * r };
+    let mut gen = L2Gen {
+        n,
+        r,
+        w_limit,
+        l1: &l1,
+        cur: Vec::new(),
+        results: Vec::new(),
+    };
+    gen.rec(0, 0, 0);
+    gen.results
 }
 
 fn generate_layer2_matchings(n: usize, allow_non_maximal_l1: bool) -> Vec<Vec<CE>> {
@@ -463,75 +434,6 @@ fn generate_layer2_matchings(n: usize, allow_non_maximal_l1: bool) -> Vec<Vec<CE
     all
 }
 
-/// Expand a single surviving prefix by ALL standard next-layer matchings using comparators that
-/// actually flip at least one vector in `O_lo U O_hi` (100% lossless!).
-fn expand_one_layer(n: usize, parent: &PrefixRec, size_bounded: bool) -> Vec<PrefixRec> {
-    // Active standard pairs `(u, v)` (`u < v`): bit 2 = pattern (1, 0) appears on (u, v) in o_lo or o_hi!
-    let mut active_adj = [0u64; 20];
-    for u in 0..n {
-        for v in (u + 1)..n {
-            if ((parent.lo_pats[u][v] | parent.hi_pats[u][v]) & 4) != 0 {
-                active_adj[u] |= 1u64 << v;
-            }
-        }
-    }
-
-    let mut children = Vec::new();
-    let mut cur = Vec::new();
-
-    fn rec(
-        u: usize,
-        n: usize,
-        used: u64,
-        active_adj: &[u64; 20],
-        parent: &PrefixRec,
-        cur: &mut Vec<CE>,
-        children: &mut Vec<PrefixRec>,
-    ) {
-        let mut w = u;
-        while w < n && ((used >> w) & 1) != 0 {
-            w += 1;
-        }
-        if w >= n {
-            if cur.is_empty() {
-                // Empty next layer is trivially subsumed by any non-empty or parent with fewer layers;
-                // keep it anyway for 100% formal completeness — subsumption will prune it automatically!
-                children.push(parent.clone());
-                return;
-            }
-            let o_lo = apply_layer_vecs(&parent.o_lo, cur);
-            let o_hi = apply_layer_vecs(&parent.o_hi, cur);
-            let mut nw = parent.nw.clone();
-            nw.extend_from_slice(cur);
-            children.push(PrefixRec::new(n, nw, o_lo, o_hi));
-            return;
-        }
-        // Option 1: leave wire w unmatched
-        rec(w + 1, n, used, active_adj, parent, cur, children);
-        // Option 2: match w with an active unused partner v > w
-        let mut m = active_adj[w] & !used;
-        while m != 0 {
-            let v = m.trailing_zeros() as usize;
-            m &= m - 1;
-            cur.push(CE::new(w, v));
-            rec(
-                w + 1,
-                n,
-                used | (1u64 << w) | (1u64 << v),
-                active_adj,
-                parent,
-                cur,
-                children,
-            );
-            cur.pop();
-        }
-    }
-
-    rec(0, n, 0, &active_adj, parent, &mut cur, &mut children);
-    // Immediate local subsumption per parent before global merge (huge memory/time win!)
-    prune_frontier(n, children, size_bounded)
-}
-
 /// Parallel chunked pre-prune + exact global minimal non-subsumed frontier (100% lossless
 /// because 2-slice direct+dual subsumption (with optional `|A| <= |B|` size guard) is transitive).
 fn prune_frontier_parallel(
@@ -544,7 +446,7 @@ fn prune_frontier_parallel(
         return prune_frontier(n, recs, size_bounded);
     }
     recs.sort_by_key(|r| r.nw_key());
-    let chunk_size = (recs.len() + threads - 1) / threads;
+    let chunk_size = recs.len().div_ceil(threads);
     let chunks: Vec<Vec<PrefixRec>> = recs.chunks(chunk_size).map(|c| c.to_vec()).collect();
     let merged = Arc::new(Mutex::new(Vec::<PrefixRec>::new()));
     std::thread::scope(|s| {
@@ -631,7 +533,6 @@ fn solve_median_prefix_exact(
     max_ce: Option<usize>,
     cube: &CubeSpec,
     timeout_ms: u64,
-    use_cegis: bool,
     drat_path: Option<&std::path::Path>,
 ) -> Option<Option<Vec<CE>>> {
     let o_lo = &rec.o_lo;
@@ -947,77 +848,34 @@ fn solve_median_prefix_exact(
         }
     };
 
-    let cegis = use_cegis && states.len() > 64;
-    if !cegis {
-        for &(x, ck) in &states {
-            add_vector(&mut sat, x, ck);
-        }
-    } else {
-        let mut idxs: Vec<usize> = (0..states.len()).collect();
-        idxs.sort_by_key(|&idx| {
-            let (b, e) = state_window(n, states[idx].0);
-            std::cmp::Reverse(e.saturating_sub(b))
-        });
-        for &idx in idxs.iter().take(48) {
-            add_vector(&mut sat, states[idx].0, states[idx].1);
-        }
+    for &(x, ck) in &states {
+        add_vector(&mut sat, x, ck);
     }
 
-    loop {
-        match sat.solve() {
-            20 => {
-                sat.close_drat_proof();
-                return Some(None);
-            }
-            10 => {}
-            _ => {
-                sat.close_drat_proof();
-                return None;
-            }
+    match sat.solve() {
+        20 => {
+            sat.close_drat_proof();
+            Some(None)
         }
-        let mut cand = Vec::new();
-        for gk in &g {
-            for (i, row) in gk.iter().enumerate() {
-                for (j, &lit) in row.iter().enumerate().skip(i + 1) {
-                    match lit {
-                        FLit::True => cand.push(CE::new(i, j)),
-                        FLit::Lit(v) if sat.val_true(v) => cand.push(CE::new(i, j)),
-                        _ => {}
+        10 => {
+            let mut cand = Vec::new();
+            for gk in &g {
+                for (i, row) in gk.iter().enumerate() {
+                    for (j, &lit) in row.iter().enumerate().skip(i + 1) {
+                        match lit {
+                            FLit::True => cand.push(CE::new(i, j)),
+                            FLit::Lit(v) if sat.val_true(v) => cand.push(CE::new(i, j)),
+                            _ => {}
+                        }
                     }
                 }
             }
-        }
-        if !cegis {
             sat.close_drat_proof();
-            return Some(Some(cand));
+            Some(Some(cand))
         }
-        let mut bad = Vec::new();
-        for &(x, ck) in &states {
-            let y = eval_ces_u64(x, &cand);
-            let ok = if ck == 1 {
-                if (n & 1) == 1 {
-                    ((y >> mid) & 1) == 0
-                } else {
-                    (((y >> (mid - 1)) | (y >> mid)) & 1) == 0
-                }
-            } else if (n & 1) == 1 {
-                ((y >> mid) & 1) == 1
-            } else {
-                (((y >> (mid - 1)) & (y >> mid)) & 1) == 1
-            };
-            if !ok {
-                bad.push((x, ck));
-                if bad.len() >= 24 {
-                    break;
-                }
-            }
-        }
-        if bad.is_empty() {
+        _ => {
             sat.close_drat_proof();
-            return Some(Some(cand));
-        }
-        for (bx, bck) in bad {
-            add_vector(&mut sat, bx, bck);
+            None
         }
     }
 }
@@ -1026,15 +884,13 @@ pub struct ProveMedianConfig {
     pub n: usize,
     pub target_depth: usize,
     pub max_ce: Option<usize>,
-    pub prefix_layers: usize, // 2 or 3
     pub per_prefix_timeout_sec: f64,
     pub threads: usize,
     pub out_dir: PathBuf,
     pub drat_dir: Option<PathBuf>,
     pub resume_file: Option<PathBuf>,
-    pub shard_mod: Option<(usize, usize)>, // (rem, mod) for multi-host exact sharding
+    pub shard_mod: Option<(usize, usize)>,
     pub tag: String,
-    pub use_cegis: bool,
 }
 
 pub fn run_prove_median_depth(cfg: ProveMedianConfig) {
@@ -1043,19 +899,12 @@ pub fn run_prove_median_depth(cfg: ProveMedianConfig) {
     if let Some(ref dd) = cfg.drat_dir {
         let _ = std::fs::create_dir_all(dd);
     }
-    assert!(
-        cfg.prefix_layers == 2 || cfg.prefix_layers == 3,
-        "prefix_layers must be 2 or 3"
-    );
-    assert!(
-        cfg.target_depth > cfg.prefix_layers,
-        "target_depth must exceed prefix_layers"
-    );
+    assert!(cfg.target_depth > 2, "target_depth must exceed 2");
     let size_bounded = cfg.max_ce.is_some();
 
     println!(
-        "=== prove-depth Median(N={}, D={}, max_ce={:?}) | prefix_layers={} | threads={} ===",
-        cfg.n, cfg.target_depth, cfg.max_ce, cfg.prefix_layers, cfg.threads
+        "=== prove-depth Median(N={}, D={}, max_ce={:?}) | threads={} ===",
+        cfg.n, cfg.target_depth, cfg.max_ce, cfg.threads
     );
     let raw_l2 = generate_layer2_matchings(cfg.n, size_bounded);
     println!(
@@ -1088,54 +937,22 @@ pub fn run_prove_median_depth(cfg: ProveMedianConfig) {
             });
         }
     });
-    let all_l2 = Arc::try_unwrap(recs_lock).ok().unwrap().into_inner().unwrap();
-    let l2_frontier = prune_frontier_parallel(cfg.n, all_l2, cfg.threads, size_bounded);
+    let all_l2 = Arc::try_unwrap(recs_lock)
+        .ok()
+        .unwrap()
+        .into_inner()
+        .unwrap();
+    let frontier = prune_frontier_parallel(cfg.n, all_l2, cfg.threads, size_bounded);
     println!(
         "  [2] Exact Layer-2 subsumption: {} -> {} surviving prefixes ({:.2}s)",
         raw_l2.len(),
-        l2_frontier.len(),
+        frontier.len(),
         t0.elapsed().as_secs_f64()
     );
 
-    let frontier = if cfg.prefix_layers == 2 {
-        l2_frontier
-    } else {
-        // Expand every surviving Layer-2 prefix by ALL non-redundant Layer-3 matchings in parallel!
-        let next_p = Arc::new(AtomicUsize::new(0));
-        let l3_lock = Arc::new(Mutex::new(Vec::<PrefixRec>::new()));
-        let raw_l3_count = Arc::new(AtomicUsize::new(0));
-        std::thread::scope(|s| {
-            for _ in 0..cfg.threads {
-                let l2_ref = &l2_frontier;
-                let next_p = Arc::clone(&next_p);
-                let l3_lock = Arc::clone(&l3_lock);
-                let raw_l3_count = Arc::clone(&raw_l3_count);
-                s.spawn(move || loop {
-                    let idx = next_p.fetch_add(1, Ordering::Relaxed);
-                    if idx >= l2_ref.len() {
-                        break;
-                    }
-                    let ch = expand_one_layer(cfg.n, &l2_ref[idx], size_bounded);
-                    raw_l3_count.fetch_add(ch.len(), Ordering::Relaxed);
-                    l3_lock.lock().unwrap().extend(ch);
-                });
-            }
-        });
-        let all_l3 = Arc::try_unwrap(l3_lock).ok().unwrap().into_inner().unwrap();
-        let before_global = all_l3.len();
-        let f3 = prune_frontier_parallel(cfg.n, all_l3, cfg.threads, size_bounded);
-        println!(
-            "  [3] Exact Layer-3 expansion + global subsumption: {} -> {} surviving prefixes ({:.2}s)",
-            before_global,
-            f3.len(),
-            t0.elapsed().as_secs_f64()
-        );
-        f3
-    };
-
     let min_st = frontier.iter().map(|r| r.total_states()).min().unwrap_or(0);
     let max_st = frontier.iter().map(|r| r.total_states()).max().unwrap_or(0);
-    let d_rem = cfg.target_depth - cfg.prefix_layers;
+    let d_rem = cfg.target_depth - 2;
     let total = frontier.len();
     let mut fhash: u64 = 14695981039346656037;
     for r in &frontier {
@@ -1178,10 +995,7 @@ pub fn run_prove_median_depth(cfg: ProveMedianConfig) {
     let mut shard_total = 0usize;
     let prefix_rem: Vec<AtomicUsize> = (0..total)
         .map(|idx| {
-            let in_shard = cfg
-                .shard_mod
-                .map(|(rem, m)| idx % m == rem)
-                .unwrap_or(true);
+            let in_shard = cfg.shard_mod.map(|(rem, m)| idx % m == rem).unwrap_or(true);
             if !in_shard || resumed_done.contains(&idx) {
                 AtomicUsize::new(0)
             } else {
@@ -1190,10 +1004,7 @@ pub fn run_prove_median_depth(cfg: ProveMedianConfig) {
         })
         .collect();
     for idx in 0..total {
-        let in_shard = cfg
-            .shard_mod
-            .map(|(rem, m)| idx % m == rem)
-            .unwrap_or(true);
+        let in_shard = cfg.shard_mod.map(|(rem, m)| idx % m == rem).unwrap_or(true);
         if !in_shard {
             continue;
         }
@@ -1245,7 +1056,10 @@ pub fn run_prove_median_depth(cfg: ProveMedianConfig) {
             return None;
         }
         let is_decided = |k: usize, w: usize| -> bool {
-            item.cube.unmatched.iter().any(|&(lk, lw)| lk == k && lw == w)
+            item.cube
+                .unmatched
+                .iter()
+                .any(|&(lk, lw)| lk == k && lw == w)
                 || item
                     .cube
                     .forced
@@ -1370,7 +1184,6 @@ pub fn run_prove_median_depth(cfg: ProveMedianConfig) {
                         tail_max_ce,
                         &item.cube,
                         cube_timeout_ms,
-                        cfg.use_cegis,
                         drat_path.as_deref(),
                     )
                 };
@@ -1591,211 +1404,5 @@ pub fn run_prove_median_depth(cfg: ProveMedianConfig) {
                 elapsed, u, tot, to
             );
         }
-    }
-}
-
-/// Exact SAT test of the Double-Deletion Conjecture:
-/// Does ANY standard `Median(n)` network of exact size `len` exist with `max_{u!=v} del(u, v) <= max_del`?
-pub fn run_test_double_del(n: usize, len: usize, max_del: usize, timeout_sec: f64) {
-    let t0 = Instant::now();
-    let mid = n >> 1;
-    let mut sat = Sat::new((timeout_sec * 1000.0) as u64);
-
-    // Step t chooses exactly one comparator (a, b) with 0 <= a < b < n
-    let mut pairs = Vec::new();
-    for a in 0..n {
-        for b in (a + 1)..n {
-            pairs.push((a, b));
-        }
-    }
-    let m = pairs.len();
-    let mut c = vec![vec![0i32; m]; len];
-    for t in 0..len {
-        for p in 0..m {
-            c[t][p] = sat.new_var();
-        }
-        // At least one
-        sat.add_clause(&c[t]);
-        // At most one
-        for p1 in 0..m {
-            for p2 in (p1 + 1)..m {
-                sat.add_clause(&[-c[t][p1], -c[t][p2]]);
-            }
-        }
-    }
-
-    // Track -inf path z[u][t][w] and +inf path o[u][t][w]
-    let mut hit0 = vec![vec![0i32; len]; n];
-    let mut hit1 = vec![vec![0i32; len]; n];
-    for u in 0..n {
-        let mut z = vec![vec![FLit::False; n]; len + 1];
-        let mut o = vec![vec![FLit::False; n]; len + 1];
-        z[0][u] = FLit::True;
-        o[0][u] = FLit::True;
-        for t in 0..len {
-            let h0 = sat.new_var();
-            let h1 = sat.new_var();
-            hit0[u][t] = h0;
-            hit1[u][t] = h1;
-            for w in 0..n {
-                z[t + 1][w] = FLit::Lit(sat.new_var());
-                o[t + 1][w] = FLit::Lit(sat.new_var());
-            }
-            // Exact one-hot on z[t+1] and o[t+1]
-            let z_lits: Vec<i32> = (0..n).map(|w| match z[t + 1][w] { FLit::Lit(v) => v, _ => unreachable!() }).collect();
-            let o_lits: Vec<i32> = (0..n).map(|w| match o[t + 1][w] { FLit::Lit(v) => v, _ => unreachable!() }).collect();
-            for w1 in 0..n {
-                for w2 in (w1 + 1)..n {
-                    sat.add_clause(&[-z_lits[w1], -z_lits[w2]]);
-                    sat.add_clause(&[-o_lits[w1], -o_lits[w2]]);
-                }
-            }
-            for (p, &(a, b)) in pairs.iter().enumerate() {
-                let cp = FLit::Lit(c[t][p]);
-                // -inf transitions
-                if z[t][a] != FLit::False {
-                    sat.add_fclause(&[cp.neg(), z[t][a].neg(), z[t + 1][a]]);
-                    sat.add_fclause(&[cp.neg(), z[t][a].neg(), FLit::Lit(h0)]);
-                }
-                if z[t][b] != FLit::False {
-                    sat.add_fclause(&[cp.neg(), z[t][b].neg(), z[t + 1][a]]);
-                    sat.add_fclause(&[cp.neg(), z[t][b].neg(), FLit::Lit(h0)]);
-                }
-                for w in 0..n {
-                    if w != a && w != b && z[t][w] != FLit::False {
-                        sat.add_fclause(&[cp.neg(), z[t][w].neg(), z[t + 1][w]]);
-                    }
-                }
-                // +inf transitions
-                if o[t][a] != FLit::False {
-                    sat.add_fclause(&[cp.neg(), o[t][a].neg(), o[t + 1][b]]);
-                    sat.add_fclause(&[cp.neg(), o[t][a].neg(), FLit::Lit(h1)]);
-                }
-                if o[t][b] != FLit::False {
-                    sat.add_fclause(&[cp.neg(), o[t][b].neg(), o[t + 1][b]]);
-                    sat.add_fclause(&[cp.neg(), o[t][b].neg(), FLit::Lit(h1)]);
-                }
-                for w in 0..n {
-                    if w != a && w != b && o[t][w] != FLit::False {
-                        sat.add_fclause(&[cp.neg(), o[t][w].neg(), o[t + 1][w]]);
-                    }
-                }
-            }
-        }
-    }
-
-    // Enforce del(u, v) <= max_del for EVERY ordered pair u != v
-    for u in 0..n {
-        for v in 0..n {
-            if u == v {
-                continue;
-            }
-            let mut del_vars = Vec::with_capacity(len);
-            for t in 0..len {
-                let d = sat.new_var();
-                sat.add_clause(&[-hit0[u][t], d]);
-                sat.add_clause(&[-hit1[v][t], d]);
-                del_vars.push(d);
-            }
-            if max_del < len {
-                let col = sat.build_sinz_counter(&del_vars, max_del + 1);
-                if max_del < col.len() {
-                    sat.add_clause(&[-col[max_del]]);
-                }
-            }
-        }
-    }
-
-    // Encode exact Median(n) correctness on ALL W_lo and W_hi inputs
-    let (w_lo, w_hi) = if (n & 1) == 1 {
-        (mid, mid + 1)
-    } else {
-        (mid - 1, mid + 1)
-    };
-    let mut vecs: Vec<(u64, u8)> = Vec::new();
-    for x in 0u64..(1u64 << n) {
-        let pc = x.count_ones() as usize;
-        if pc == w_lo {
-            vecs.push((x, 1));
-        } else if pc == w_hi {
-            vecs.push((x, 2));
-        }
-    }
-    for &(x, ck) in &vecs {
-        let mut v = vec![vec![FLit::False; n]; len + 1];
-        for i in 0..n {
-            v[0][i] = if ((x >> i) & 1) != 0 { FLit::True } else { FLit::False };
-        }
-        for t in 1..=len {
-            for i in 0..n {
-                v[t][i] = FLit::Lit(sat.new_var());
-            }
-        }
-        for t in 0..len {
-            for (p, &(a, b)) in pairs.iter().enumerate() {
-                let cp = FLit::Lit(c[t][p]);
-                if ck == 1 {
-                    // 1-propagation only
-                    sat.add_fclause(&[cp.neg(), v[t][a].neg(), v[t][b].neg(), v[t + 1][a]]);
-                    sat.add_fclause(&[cp.neg(), v[t][a].neg(), v[t + 1][b]]);
-                    sat.add_fclause(&[cp.neg(), v[t][b].neg(), v[t + 1][b]]);
-                    for w in 0..n {
-                        if w != a && w != b {
-                            sat.add_fclause(&[cp.neg(), v[t][w].neg(), v[t + 1][w]]);
-                        }
-                    }
-                } else {
-                    // 0-propagation only
-                    sat.add_fclause(&[cp.neg(), v[t][a], v[t + 1][a].neg()]);
-                    sat.add_fclause(&[cp.neg(), v[t][b], v[t + 1][a].neg()]);
-                    sat.add_fclause(&[cp.neg(), v[t][a], v[t][b], v[t + 1][b].neg()]);
-                    for w in 0..n {
-                        if w != a && w != b {
-                            sat.add_fclause(&[cp.neg(), v[t][w], v[t + 1][w].neg()]);
-                        }
-                    }
-                }
-            }
-        }
-        if ck == 1 {
-            if (n & 1) == 1 {
-                sat.add_fclause(&[v[len][mid].neg()]);
-            } else {
-                sat.add_fclause(&[v[len][mid - 1].neg()]);
-                sat.add_fclause(&[v[len][mid].neg()]);
-            }
-        } else if (n & 1) == 1 {
-            sat.add_fclause(&[v[len][mid]]);
-        } else {
-            sat.add_fclause(&[v[len][mid - 1]]);
-            sat.add_fclause(&[v[len][mid]]);
-        }
-    }
-
-    let res = sat.solve();
-    let elapsed = t0.elapsed().as_secs_f64();
-    match res {
-        20 => println!(
-            "=== test-del Median(N={n}, L={len}, max_del<={max_del}): UNSAT ({elapsed:.2}s) ==="
-        ),
-        10 => {
-            let mut nw = Vec::with_capacity(len);
-            for t in 0..len {
-                for (p, &(a, b)) in pairs.iter().enumerate() {
-                    if sat.val_true(c[t][p]) {
-                        nw.push(CE::new(a, b));
-                        break;
-                    }
-                }
-            }
-            let ok = verify_cadical_exact(n, Mode::Median, &nw, 10_000);
-            println!(
-                "=== test-del Median(N={n}, L={len}, max_del<={max_del}): SAT! verified={ok:?} ({elapsed:.2}s) ==="
-            );
-            println!("  NW: {:?}", nw.iter().map(|e| (e.i, e.j)).collect::<Vec<_>>());
-        }
-        _ => println!(
-            "=== test-del Median(N={n}, L={len}, max_del<={max_del}): TIMEOUT ({elapsed:.2}s) ==="
-        ),
     }
 }

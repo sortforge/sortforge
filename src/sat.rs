@@ -32,10 +32,7 @@ mod imp {
             name: *const std::ffi::c_char,
         ) -> c_int;
         fn ccadical_close_proof(ptr: *mut CCaDiCaL);
-        fn fopen(
-            path: *const std::ffi::c_char,
-            mode: *const std::ffi::c_char,
-        ) -> *mut c_void;
+        fn fopen(path: *const std::ffi::c_char, mode: *const std::ffi::c_char) -> *mut c_void;
         fn fclose(file: *mut c_void) -> c_int;
     }
 
