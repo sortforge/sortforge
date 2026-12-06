@@ -740,6 +740,33 @@ fn solve_median_prefix_exact(
         }
     }
 
+    // 100%-lossless tail canonicalization (Bundala-Zavodny / Codish et al.) internal to tail layers 0..d_rem:
+    // 1) No consecutive duplicate comparator (i, j) in layers k and k+1 (strictly redundant).
+    // 2) ASAP left-shift: if (i, j) is in layer k+1, at least one of i or j must be used in layer k.
+    // Preserves exact semantics, size, depth <= d_rem, and self-dual standardization without touching prefix A.
+    if d_rem >= 2 {
+        let mut used = vec![vec![FLit::False; n]; d_rem - 1];
+        for k in 0..(d_rem - 1) {
+            for i in 0..n {
+                used[k][i] = or_flit(&mut sat, one_down[k][i][n - 1], one_up[k][0][i]);
+            }
+        }
+        for k in 0..(d_rem - 1) {
+            for i in 0..n {
+                for j in (i + 1)..n {
+                    let g_next = g[k + 1][i][j];
+                    if g_next != FLit::False {
+                        let g_cur = g[k][i][j];
+                        if g_cur != FLit::False {
+                            sat.add_fclause(&[g_cur.neg(), g_next.neg()]);
+                        }
+                        sat.add_fclause(&[g_next.neg(), used[k][i], used[k][j]]);
+                    }
+                }
+            }
+        }
+    }
+
     if let Some(mc) = max_ce {
         if forced_cnt > mc {
             sat.add_clause(&[]);
@@ -760,13 +787,72 @@ fn solve_median_prefix_exact(
         }
     }
 
+    // Exact backward constant folding through forced/unblocked edges:
+    // - For O_lo (ck == 1): if wire w must be 0 at layer k+1 and (a,w) is forced (a<w),
+    //   both a and w must be 0 at layer k; if w has no allowed (w,j) (j>w), w must be 0 at k.
+    // - For O_hi (ck == 2): symmetric for 1-values.
+    let mut must_zero = vec![vec![false; n]; d_rem + 1];
+    let mut must_one = vec![vec![false; n]; d_rem + 1];
+    if (n & 1) == 1 {
+        must_zero[d_rem][mid] = true;
+        must_one[d_rem][mid] = true;
+    } else {
+        must_zero[d_rem][mid - 1] = true;
+        must_zero[d_rem][mid] = true;
+        must_one[d_rem][mid - 1] = true;
+        must_one[d_rem][mid] = true;
+    }
+    for k in (0..d_rem).rev() {
+        for w in 0..n {
+            if must_zero[k + 1][w] {
+                if let Some(a) = (0..w).find(|&a| g[k][a][w] == FLit::True) {
+                    must_zero[k][a] = true;
+                    must_zero[k][w] = true;
+                } else if ((w + 1)..n).all(|j| g[k][w][j] == FLit::False) {
+                    must_zero[k][w] = true;
+                }
+            }
+            if must_one[k + 1][w] {
+                if let Some(b) = ((w + 1)..n).find(|&b| g[k][w][b] == FLit::True) {
+                    must_one[k][w] = true;
+                    must_one[k][b] = true;
+                } else if (0..w).all(|j| g[k][j][w] == FLit::False) {
+                    must_one[k][w] = true;
+                }
+            }
+        }
+    }
+
     // 100%-equisatisfiable One-Sided Monotone Encoding + Static Dead-Wire Skipping + Constant Output Folding:
     // - For ck == 1 (O_lo, target y_m = 0): 1-propagation ONLY (val <= v), v[d_rem][m] = False.
     // - For ck == 2 (O_hi, target y_m = 1): 0-propagation ONLY (val >= v), v[d_rem][m] = True.
-    let add_vector = |sat: &mut Sat, x: u64, ck: u8| {
+    let add_vector = |sat: &mut Sat, x: u64, ck: u8| -> bool {
         let (ch_beg, ch_end) = state_window(n, x);
         if ch_beg >= ch_end {
-            return;
+            return true;
+        }
+        if ck == 1 {
+            for (i, &mz) in must_zero[0].iter().enumerate().take(n) {
+                if mz && ((x >> i) & 1) != 0 {
+                    return false;
+                }
+            }
+            for row in &must_zero {
+                if row[ch_end..n].iter().any(|&mz| mz) {
+                    return false;
+                }
+            }
+        } else {
+            for (i, &mo) in must_one[0].iter().enumerate().take(n) {
+                if mo && ((x >> i) & 1) == 0 {
+                    return false;
+                }
+            }
+            for row in &must_one {
+                if row[0..ch_beg].iter().any(|&mo| mo) {
+                    return false;
+                }
+            }
         }
         let mut v = vec![vec![FLit::False; n]; d_rem + 1];
         for (k, vk) in v.iter_mut().enumerate() {
@@ -781,6 +867,10 @@ fn solve_median_prefix_exact(
                     } else {
                         FLit::False
                     }
+                } else if ck == 1 && must_zero[k][i] {
+                    FLit::False
+                } else if ck == 2 && must_one[k][i] {
+                    FLit::True
                 } else if !static_live[k][i] {
                     FLit::False // unused dead wire
                 } else if k == d_rem {
@@ -846,10 +936,16 @@ fn solve_median_prefix_exact(
                 }
             }
         }
+        true
     };
 
     for &(x, ck) in &states {
-        add_vector(&mut sat, x, ck);
+        if !add_vector(&mut sat, x, ck) {
+            sat.add_clause(&[]);
+            let res = sat.solve();
+            sat.close_drat_proof();
+            return if res == 20 { Some(None) } else { None };
+        }
     }
 
     match sat.solve() {
@@ -981,6 +1077,28 @@ pub fn run_prove_median_depth(cfg: ProveMedianConfig) {
         in_flight: usize,
     }
 
+    let mid = cfg.n >> 1;
+    let is_self_dual: Vec<bool> = if (cfg.n & 1) == 1 {
+        frontier
+            .iter()
+            .map(|r| find_subsumption_perm(cfg.n, r, r, true).is_some())
+            .collect()
+    } else {
+        vec![false; total]
+    };
+    let n_self_dual = is_self_dual.iter().filter(|&&b| b).count();
+    let presplit_odd_last = (cfg.n & 1) == 1 && d_rem >= 6;
+    if (cfg.n & 1) == 1 {
+        println!(
+            "  [SYM] Odd-N self-dual prefixes: {n_self_dual}/{total} (2x last-layer symmetry cut){}",
+            if presplit_odd_last {
+                " | pre-splitting final layer"
+            } else {
+                ""
+            }
+        );
+    }
+
     let mut resumed_done: HashSet<usize> = HashSet::new();
     if let Some(ref rf) = cfg.resume_file {
         if let Ok(text) = std::fs::read_to_string(rf) {
@@ -993,31 +1111,58 @@ pub fn run_prove_median_depth(cfg: ProveMedianConfig) {
     }
     let mut init_q = VecDeque::with_capacity(total);
     let mut shard_total = 0usize;
-    let prefix_rem: Vec<AtomicUsize> = (0..total)
-        .map(|idx| {
-            let in_shard = cfg.shard_mod.map(|(rem, m)| idx % m == rem).unwrap_or(true);
-            if !in_shard || resumed_done.contains(&idx) {
-                AtomicUsize::new(0)
-            } else {
-                AtomicUsize::new(1)
-            }
-        })
-        .collect();
-    for idx in 0..total {
+    let mut prefix_rem_counts = vec![0usize; total];
+    for (idx, rem_cnt) in prefix_rem_counts.iter_mut().enumerate() {
         let in_shard = cfg.shard_mod.map(|(rem, m)| idx % m == rem).unwrap_or(true);
         if !in_shard {
             continue;
         }
         shard_total += 1;
-        if !resumed_done.contains(&idx) {
+        if resumed_done.contains(&idx) {
+            continue;
+        }
+        if presplit_odd_last {
+            let bk = d_rem - 1;
+            let mut c0 = CubeSpec::default();
+            c0.unmatched.push((bk, mid));
+            init_q.push_back(WorkItem {
+                prefix_idx: idx,
+                cube_id: format!("L{bk}w{mid}_none"),
+                cube: c0,
+                split_depth: 1,
+            });
+            let v_hi = if is_self_dual[idx] { mid } else { cfg.n };
+            let mut cnt = 1usize;
+            for v in 0..v_hi {
+                if v == mid {
+                    continue;
+                }
+                let (a, b) = if mid < v { (mid, v) } else { (v, mid) };
+                let mut cv = CubeSpec::default();
+                cv.forced.push((bk, a, b));
+                init_q.push_back(WorkItem {
+                    prefix_idx: idx,
+                    cube_id: format!("L{bk}e{a}_{b}"),
+                    cube: cv,
+                    split_depth: 1,
+                });
+                cnt += 1;
+            }
+            *rem_cnt = cnt;
+        } else {
             init_q.push_back(WorkItem {
                 prefix_idx: idx,
                 cube_id: String::new(),
                 cube: CubeSpec::default(),
                 split_depth: 0,
             });
+            *rem_cnt = 1;
         }
     }
+    let prefix_rem: Vec<AtomicUsize> = prefix_rem_counts
+        .into_iter()
+        .map(AtomicUsize::new)
+        .collect();
     if let Some((rem, m)) = cfg.shard_mod {
         println!(
             "  [SHARD] Running shard {rem}/{m}: {shard_total}/{total} prefixes ({} remaining).",
@@ -1048,7 +1193,6 @@ pub fn run_prove_median_depth(cfg: ProveMedianConfig) {
     let sat_witness: Arc<Mutex<Option<Vec<CE>>>> = Arc::new(Mutex::new(None));
     let resume_lock = Arc::new(Mutex::new(()));
     let timeout_ms = (cfg.per_prefix_timeout_sec * 1000.0) as u64;
-    let mid = cfg.n >> 1;
 
     // Pick next exhaustive branching (layer_k, wire_w) for back-to-front Cube-and-Conquer
     let choose_branch = |item: &WorkItem, rec: &PrefixRec| -> Option<(usize, usize)> {
@@ -1117,6 +1261,7 @@ pub fn run_prove_median_depth(cfg: ProveMedianConfig) {
     std::thread::scope(|s| {
         for tid in 0..cfg.threads {
             let f_ref = &frontier;
+            let self_dual_ref = &is_self_dual;
             let drat_dir_ref = &cfg.drat_dir;
             let resume_ref = &cfg.resume_file;
             let prefix_rem_ref = &prefix_rem;
@@ -1168,11 +1313,20 @@ pub fn run_prove_median_depth(cfg: ProveMedianConfig) {
                     Some(mc) => Some(mc - rec.nw.len()),
                     None => None,
                 };
-                let cube_timeout_ms = match item.split_depth {
-                    0 => timeout_ms,
-                    1 => timeout_ms.saturating_mul(2),
-                    2 => timeout_ms.saturating_mul(15),
-                    _ => timeout_ms.saturating_mul(40),
+                let cube_timeout_ms = if presplit_odd_last {
+                    match item.split_depth {
+                        0 | 1 => timeout_ms,
+                        2 => timeout_ms.saturating_mul(2),
+                        3 => timeout_ms.saturating_mul(15),
+                        _ => timeout_ms.saturating_mul(40),
+                    }
+                } else {
+                    match item.split_depth {
+                        0 => timeout_ms,
+                        1 => timeout_ms.saturating_mul(2),
+                        2 => timeout_ms.saturating_mul(15),
+                        _ => timeout_ms.saturating_mul(40),
+                    }
                 };
                 let res = if tail_max_ce == Some(usize::MAX) {
                     Some(None)
@@ -1282,7 +1436,15 @@ pub fn run_prove_median_depth(cfg: ProveMedianConfig) {
                                 split_depth: item.split_depth + 1,
                             });
                             // Children v: wire bw matched with v in layer bk
-                            for v in 0..cfg.n {
+                            // For self-dual odd-N prefixes on an untouched root, (mid, v) with v > mid
+                            // is 100% dual-isomorphic to (u, mid) with u < mid via Tail Standardization.
+                            let half_dual_last = bk == d_rem - 1
+                                && bw == mid
+                                && self_dual_ref[idx]
+                                && item.cube.forced.is_empty()
+                                && item.cube.unmatched.is_empty();
+                            let v_hi = if half_dual_last { mid } else { cfg.n };
+                            for v in 0..v_hi {
                                 if v == bw {
                                     continue;
                                 }
