@@ -34,7 +34,17 @@ pub struct CE {
 impl CE {
     #[inline(always)]
     pub const fn new(a: usize, b: usize) -> Self {
-        if a < b { Self { i: a as u8, j: b as u8 } } else { Self { i: b as u8, j: a as u8 } }
+        if a < b {
+            Self {
+                i: a as u8,
+                j: b as u8,
+            }
+        } else {
+            Self {
+                i: b as u8,
+                j: a as u8,
+            }
+        }
     }
 
     /// Branchless compare-and-swap on a single `u64` bitvector (`N <= 64`).
@@ -57,7 +67,11 @@ pub struct Op {
 impl Op {
     #[inline(always)]
     pub const fn nce(self) -> usize {
-        if self.a.i == self.b.i && self.a.j == self.b.j { 1 } else { 2 }
+        if self.a.i == self.b.i && self.a.j == self.b.j {
+            1
+        } else {
+            2
+        }
     }
 
     #[inline(always)]
@@ -142,7 +156,11 @@ pub const fn sorted_target_u64(n: usize, wt: usize) -> u64 {
 
 #[inline(always)]
 pub const fn full_wire_mask_u64(n: usize) -> u64 {
-    if n >= 64 { !0u64 } else { (1u64 << n) - 1 }
+    if n >= 64 {
+        !0u64
+    } else {
+        (1u64 << n) - 1
+    }
 }
 
 /// Precomputed wire depths after a fixed prefix so inner-loop depth checks never re-walk it.
@@ -212,14 +230,20 @@ pub fn critical_op_indices(prefix: &[CE], ops: &[Op]) -> Vec<usize> {
         let mut is_crit = false;
         let mut touch = |ce: CE| {
             let req = latest[ce.i as usize].min(latest[ce.j as usize]);
-            if op_ly[idx] >= req { is_crit = true; }
+            if op_ly[idx] >= req {
+                is_crit = true;
+            }
             let prev = req.saturating_sub(1);
             latest[ce.i as usize] = prev;
             latest[ce.j as usize] = prev;
         };
-        if op.a != op.b { touch(op.b); }
+        if op.a != op.b {
+            touch(op.b);
+        }
         touch(op.a);
-        if is_crit { crit.push(idx); }
+        if is_crit {
+            crit.push(idx);
+        }
     }
     crit
 }
@@ -229,7 +253,9 @@ pub fn split_layers(nw: &[CE]) -> Vec<Vec<CE>> {
     let mut wl = [0usize; 64];
     for &ce in nw {
         let ly = wl[ce.i as usize].max(wl[ce.j as usize]);
-        if layers.len() <= ly { layers.resize_with(ly + 1, Vec::new); }
+        if layers.len() <= ly {
+            layers.resize_with(ly + 1, Vec::new);
+        }
         layers[ly].push(ce);
         wl[ce.i as usize] = ly + 1;
         wl[ce.j as usize] = ly + 1;
@@ -242,7 +268,9 @@ pub fn flatten_ops(prefix: &[CE], ops: &[Op]) -> Vec<CE> {
     out.extend_from_slice(prefix);
     for &op in ops {
         out.push(op.a);
-        if op.a != op.b { out.push(op.b); }
+        if op.a != op.b {
+            out.push(op.b);
+        }
     }
     out
 }
@@ -254,13 +282,18 @@ pub fn count_ops_ce(prefix_len: usize, ops: &[Op]) -> usize {
 
 pub fn nw_to_ops(n: usize, nw: &[CE], sym: bool) -> Vec<Op> {
     if !sym {
-        return nw.iter().map(|&c| Op::single(c.i as usize, c.j as usize)).collect();
+        return nw
+            .iter()
+            .map(|&c| Op::single(c.i as usize, c.j as usize))
+            .collect();
     }
     let mut ops = Vec::new();
     for ly in split_layers(nw) {
         let mut used = vec![false; ly.len()];
         for a in 0..ly.len() {
-            if used[a] { continue; }
+            if used[a] {
+                continue;
+            }
             used[a] = true;
             let ce = ly[a];
             let mce = CE::new(n - 1 - ce.j as usize, n - 1 - ce.i as usize);
@@ -280,7 +313,12 @@ pub fn load_json<P: AsRef<Path>>(path: P) -> Network {
     let n = s
         .find("\"N\"")
         .and_then(|p| s[p + 3..].find(':').map(|c| &s[p + 4 + c..]))
-        .map(|r| r.trim_start().chars().take_while(|c| c.is_ascii_digit()).collect::<String>())
+        .map(|r| {
+            r.trim_start()
+                .chars()
+                .take_while(|c| c.is_ascii_digit())
+                .collect::<String>()
+        })
         .and_then(|d| d.parse().ok())
         .expect("missing N in JSON");
     let nw_pos = s.find("\"nw\"").expect("missing nw in JSON");
@@ -290,13 +328,24 @@ pub fn load_json<P: AsRef<Path>>(path: P) -> Network {
         match ch {
             '[' => depth += 1,
             ']' => {
-                if !cur.is_empty() { nums.push(cur.parse().unwrap()); cur.clear(); }
-                if depth == 2 && nums.len() == 2 { nw.push(CE::new(nums[0], nums[1])); nums.clear(); }
+                if !cur.is_empty() {
+                    nums.push(cur.parse().unwrap());
+                    cur.clear();
+                }
+                if depth == 2 && nums.len() == 2 {
+                    nw.push(CE::new(nums[0], nums[1]));
+                    nums.clear();
+                }
                 depth -= 1;
-                if depth == 0 { break; }
+                if depth == 0 {
+                    break;
+                }
             }
             '0'..='9' => cur.push(ch),
-            _ if !cur.is_empty() => { nums.push(cur.parse().unwrap()); cur.clear(); }
+            _ if !cur.is_empty() => {
+                nums.push(cur.parse().unwrap());
+                cur.clear();
+            }
             _ => {}
         }
     }
@@ -307,7 +356,10 @@ pub fn save_json<P: AsRef<Path>>(path: P, n: usize, nw: &[CE]) {
     let body: Vec<String> = nw.iter().map(|c| format!("[{}, {}]", c.i, c.j)).collect();
     let out = format!(
         "{{\"N\": {}, \"L\": {}, \"D\": {}, \"nw\": [{}]}}\n",
-        n, nw.len(), compute_depth(nw), body.join(", ")
+        n,
+        nw.len(),
+        compute_depth(nw),
+        body.join(", ")
     );
     fs::write(path, out).expect("failed to write network JSON");
 }
@@ -323,7 +375,8 @@ pub fn write_gpu_bin<P: AsRef<Path>>(
     states: (&[u64], &[u64]),
 ) -> usize {
     let (s1, s2) = states;
-    let mut buf = Vec::with_capacity(32 + 4 * (prefix.len() + seed_ops.len()) + 8 * (s1.len() + s2.len()));
+    let mut buf =
+        Vec::with_capacity(32 + 4 * (prefix.len() + seed_ops.len()) + 8 * (s1.len() + s2.len()));
     let push_u32 = |b: &mut Vec<u8>, v: u32| b.extend_from_slice(&v.to_le_bytes());
     push_u32(&mut buf, 0x53464732);
     push_u32(&mut buf, n as u32);
@@ -333,10 +386,18 @@ pub fn write_gpu_bin<P: AsRef<Path>>(
     push_u32(&mut buf, seed_ops.len() as u32);
     push_u32(&mut buf, s1.len() as u32);
     push_u32(&mut buf, s2.len() as u32);
-    for &ce in prefix { push_u32(&mut buf, (ce.i as u32) | ((ce.j as u32) << 8)); }
-    for &op in seed_ops { push_u32(&mut buf, op.to_u32()); }
-    for &x in s1 { buf.extend_from_slice(&x.to_le_bytes()); }
-    for &x in s2 { buf.extend_from_slice(&x.to_le_bytes()); }
+    for &ce in prefix {
+        push_u32(&mut buf, (ce.i as u32) | ((ce.j as u32) << 8));
+    }
+    for &op in seed_ops {
+        push_u32(&mut buf, op.to_u32());
+    }
+    for &x in s1 {
+        buf.extend_from_slice(&x.to_le_bytes());
+    }
+    for &x in s2 {
+        buf.extend_from_slice(&x.to_le_bytes());
+    }
     fs::write(path, &buf).expect("failed to write GPU state binary");
     buf.len()
 }

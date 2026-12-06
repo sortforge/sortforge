@@ -1,8 +1,8 @@
 // sortforge_surf64.cu — 1-Warp-Per-Island u64 Valid-Manifold Surfing GPU Engine (N <= 64)
 // Strictly stays on the F=0 valid network manifold (`L <-> L+k`), combining:
 // - Up to 64 channels (u64 bitvectors, Sort & Median)
-// - Per-island adaptive 32-word killer witness front (Pass-0 checks 1,024 hottest vectors;
-//   __any_sync aborts 99.95% of invalid mutants in ONE warp pass without touching bulk words!)
+// - Per-island adaptive 32-word killer witness front (Pass-0 checks 1,024 hot vectors
+//   and uses __any_sync to abort invalid mutants in one warp pass without touching bulk words)
 // - SorterHunter valid-manifold mutations + 2-op neutral bridges + valid duplicate-CE uphill escapes
 // - Optional hard `--max-depth D` ceiling enforced BEFORE warp eval
 // - Multi-island Pareto frontier harvesting (`best_L` at every depth `D`)!
@@ -371,7 +371,7 @@ __global__ void surf64_kernel(
             } else if (cfg.max_depth < 999) {
                 int nd = ops_depth_dev(cfg, s_cand, clen);
                 if (nd > cfg.max_depth + 1 || (over_d && nd > cur_d_now)) skip = 1;
-                // Bridge-Floor guard (v0.8): never spiral below best_ce - 1 at D+1!
+                // Keep +1D bridge moves within best_ce - 1 so islands snap back to max_depth
                 else if (nd > cfg.max_depth && ops_ce_dev(cfg.pref_len, s_cand, clen) + 1 < st->best_ce) skip = 1;
             }
             cand_len = clen;
@@ -596,7 +596,7 @@ int main(int argc, char **argv) {
     CUDA_CHECK(cudaMemcpy(d_cat, catalog.data(), catalog.size() * sizeof(Op), cudaMemcpyHostToDevice));
     CUDA_CHECK(cudaMemcpy(d_islands, h_islands.data(), (size_t)n_islands * sizeof(IslandSurfState), cudaMemcpyHostToDevice));
 
-    printf("=== SORTFORGE v0.8 CUDA SURF64 (%s, %d SMs): N=%d mode=%s sym=%d seed=(%d,%d) maxD=%d |O|=%d (%d words) islands=%d time=%.1fs ===\n",
+    printf("surf64-gpu (%s, %d SMs): N=%d mode=%s sym=%d seed=(%d,%d) maxD=%d |O|=%d (%d words) islands=%d time=%.1fs\n",
         prop.name, prop.multiProcessorCount, n, mode == 0 ? "Sort" : "Median", sym, init_ce, (int)init_d, max_depth, s1_len + s2_len, n_words, n_islands, seconds);
     fflush(stdout);
 
@@ -632,9 +632,9 @@ int main(int argc, char **argv) {
             char buf[256];
             snprintf(buf, sizeof(buf), "%s/%s_GPUSURF_N%d_L%d_D%d.json", out_dir.c_str(), tag.c_str(), n, ce, cd);
             save_json_host(buf, n, pref, ops, len);
-            printf("  ****** [@%5.1fs] GPU SURF64 NEW %sPARETO (%d, %d) on island %d -> %s ******\n",
+            printf("  [@%5.1fs] new %spareto (%d, %d) on island %d -> %s\n",
                 std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(),
-                is_bridge ? "BRIDGE " : "", ce, cd, b, buf);
+                is_bridge ? "bridge " : "", ce, cd, b, buf);
             fflush(stdout);
         };
         for (int b = 0; b < n_islands; b++) {

@@ -4,16 +4,31 @@
 //! - Codish last-two-layers (Sort) & Median last-layer structural lemmas + Active-Pair pruning
 //! - Incremental Sinz `AtMostK` size minimization with full learned-clause reuse & optional CEGIS.
 
-use crate::network::{compute_depth, full_wire_mask_u64, rev_comp_u64, sorted_target_u64, Mode, Rng, CE};
+use crate::network::{
+    compute_depth, full_wire_mask_u64, rev_comp_u64, sorted_target_u64, Mode, Rng, CE,
+};
 
 /// Unsorted window `[begin, end)` for bitvector `x` on `n` wires (leading 0s / trailing 1s stripped).
 #[inline(always)]
 pub fn state_window(n: usize, x: u64) -> (usize, usize) {
-    let lead0 = if x == 0 { n } else { x.trailing_zeros() as usize }.min(n);
+    let lead0 = if x == 0 {
+        n
+    } else {
+        x.trailing_zeros() as usize
+    }
+    .min(n);
     let inv = (!x) & full_wire_mask_u64(n);
-    let trail1 = if inv == 0 { n } else { n.saturating_sub(64 - inv.leading_zeros() as usize) };
+    let trail1 = if inv == 0 {
+        n
+    } else {
+        n.saturating_sub(64 - inv.leading_zeros() as usize)
+    };
     let end = n.saturating_sub(trail1);
-    if lead0 >= end { (n, n) } else { (lead0, end) }
+    if lead0 >= end {
+        (n, n)
+    } else {
+        (lead0, end)
+    }
 }
 
 fn permute_u64(x: u64, perm: &[usize]) -> u64 {
@@ -51,7 +66,9 @@ fn total_window_sum(n: usize, outputs: &[u64]) -> usize {
 /// Wang (2025) `OptimizeWindowSize`: greedily permutes channels (preserving reflection symmetry
 /// when `sym=true`) to minimize sum of unsorted window widths across `outputs`.
 pub fn optimize_window_size(n: usize, outputs: &[u64], sym: bool, seed: u64) -> Vec<usize> {
-    if outputs.is_empty() { return (0..n).collect(); }
+    if outputs.is_empty() {
+        return (0..n).collect();
+    }
     let mut rng = Rng(seed ^ 0x9e3779b97f4a7c15);
     let mut col_sums = vec![0usize; n];
     for &x in outputs {
@@ -67,7 +84,11 @@ pub fn optimize_window_size(n: usize, outputs: &[u64], sym: bool, seed: u64) -> 
         let mut pairs: Vec<(usize, usize, usize)> = (0..n / 2)
             .map(|i| {
                 let j = n - 1 - i;
-                if col_sums[i] <= col_sums[j] { (col_sums[i], i, j) } else { (col_sums[j], j, i) }
+                if col_sums[i] <= col_sums[j] {
+                    (col_sums[i], i, j)
+                } else {
+                    (col_sums[j], j, i)
+                }
             })
             .collect();
         pairs.sort_by_key(|&(s, _, _)| s);
@@ -95,22 +116,35 @@ pub fn optimize_window_size(n: usize, outputs: &[u64], sym: bool, seed: u64) -> 
         }
         'outer: for &si in &slots {
             for &sj in &slots {
-                if si >= sj { continue; }
-                let mirror = (sym && n % 2 == 0 && si + sj != n - 1).then_some((n - 1 - si, n - 1 - sj));
+                if si >= sj {
+                    continue;
+                }
+                let mirror =
+                    (sym && n % 2 == 0 && si + sj != n - 1).then_some((n - 1 - si, n - 1 - sj));
                 let mut new_sum = 0usize;
                 for &x in &cur {
                     let (b, e) = state_window(n, swap_slots(x, si, sj, mirror));
                     new_sum += e.saturating_sub(b);
-                    if new_sum >= best_sum { break; }
+                    if new_sum >= best_sum {
+                        break;
+                    }
                 }
                 if new_sum < best_sum {
                     best_sum = new_sum;
-                    for x in &mut cur { *x = swap_slots(*x, si, sj, mirror); }
+                    for x in &mut cur {
+                        *x = swap_slots(*x, si, sj, mirror);
+                    }
                     for p in &mut perm {
-                        if *p == si { *p = sj; }
-                        else if *p == sj { *p = si; }
-                        else if let Some((msi, msj)) = mirror {
-                            if *p == msi { *p = msj; } else if *p == msj { *p = msi; }
+                        if *p == si {
+                            *p = sj;
+                        } else if *p == sj {
+                            *p = si;
+                        } else if let Some((msi, msj)) = mirror {
+                            if *p == msi {
+                                *p = msj;
+                            } else if *p == msj {
+                                *p = msi;
+                            }
                         }
                     }
                     improved = true;
@@ -118,7 +152,9 @@ pub fn optimize_window_size(n: usize, outputs: &[u64], sym: bool, seed: u64) -> 
                 }
             }
         }
-        if !improved { break; }
+        if !improved {
+            break;
+        }
     }
     perm
 }
@@ -127,7 +163,9 @@ pub fn optimize_window_size(n: usize, outputs: &[u64], sym: bool, seed: u64) -> 
 /// is 100% standard with identical size and depth.
 pub fn permute_suffix_standard(n: usize, prefix: &[CE], perm: &[usize], suffix: &[CE]) -> Vec<CE> {
     let mut inv = vec![0usize; n];
-    for (i, &pi) in perm.iter().enumerate() { inv[pi] = i; }
+    for (i, &pi) in perm.iter().enumerate() {
+        inv[pi] = i;
+    }
     let mut out = Vec::with_capacity(prefix.len() + suffix.len());
     out.extend_from_slice(prefix);
     for &ce in suffix {
@@ -137,9 +175,15 @@ pub fn permute_suffix_standard(n: usize, prefix: &[CE], perm: &[usize], suffix: 
             std::mem::swap(&mut ni, &mut nj);
             inv.swap(i, j);
         }
-        out.push(CE { i: ni as u8, j: nj as u8 });
+        out.push(CE {
+            i: ni as u8,
+            j: nj as u8,
+        });
     }
-    debug_assert!(inv.iter().enumerate().all(|(i, &v)| i == v), "non-identity final permutation");
+    debug_assert!(
+        inv.iter().enumerate().all(|(i, &v)| i == v),
+        "non-identity final permutation"
+    );
     out
 }
 
@@ -173,7 +217,9 @@ mod inner {
     use std::time::Instant;
 
     fn strip_redundant_ces(nw: &[CE], inputs: &[u64]) -> Vec<CE> {
-        if inputs.is_empty() { return nw.to_vec(); }
+        if inputs.is_empty() {
+            return nw.to_vec();
+        }
         let mut cur = inputs.to_vec();
         let mut kept = Vec::with_capacity(nw.len());
         for &ce in nw {
@@ -186,7 +232,9 @@ mod inner {
                     swapped = true;
                 }
             }
-            if swapped { kept.push(ce); }
+            if swapped {
+                kept.push(ce);
+            }
         }
         kept
     }
@@ -223,7 +271,9 @@ mod inner {
         if sym {
             for i in 0..n {
                 for j in (i + 1)..n {
-                    if pair_active[i][j] { pair_active[n - 1 - j][n - 1 - i] = true; }
+                    if pair_active[i][j] {
+                        pair_active[n - 1 - j][n - 1 - i] = true;
+                    }
                 }
             }
         }
@@ -235,17 +285,25 @@ mod inner {
         for (k, gk) in g.iter_mut().enumerate() {
             for i in 0..n {
                 for j in (i + 1)..n {
-                    if !pair_active[i][j] { continue; }
+                    if !pair_active[i][j] {
+                        continue;
+                    }
                     if cfg.mode == Mode::Sort {
-                        if k == d - 1 && j >= i + 2 { continue; }
-                        if d >= 2 && k == d - 2 && j >= i + 4 { continue; }
+                        if k == d - 1 && j >= i + 2 {
+                            continue;
+                        }
+                        if d >= 2 && k == d - 2 && j >= i + 4 {
+                            continue;
+                        }
                     } else if k == d - 1 {
                         let touches_mid = if (n & 1) == 1 {
                             i == mid || j == mid
                         } else {
                             i == mid - 1 || i == mid || j == mid - 1 || j == mid
                         };
-                        if !touches_mid { continue; }
+                        if !touches_mid {
+                            continue;
+                        }
                     }
                     if sym {
                         let (isym, jsym) = (n - 1 - j, n - 1 - i);
@@ -257,7 +315,9 @@ mod inner {
                     let v = sat.new_var();
                     gk[i][j] = FLit::Lit(v);
                     g_weighted_vars.push(v);
-                    if sym && i + j != n - 1 { g_weighted_vars.push(v); }
+                    if sym && i + j != n - 1 {
+                        g_weighted_vars.push(v);
+                    }
                 }
             }
         }
@@ -316,9 +376,13 @@ mod inner {
             if !cfg.minimize_size && cfg.max_ce.is_none() {
                 for i in 0..(n - 1) {
                     let mut cl = Vec::with_capacity(3);
-                    if i > 0 { cl.push(g[d - 1][i - 1][i]); }
+                    if i > 0 {
+                        cl.push(g[d - 1][i - 1][i]);
+                    }
                     cl.push(g[d - 1][i][i + 1]);
-                    if i + 2 < n { cl.push(g[d - 1][i + 1][i + 2]); }
+                    if i + 2 < n {
+                        cl.push(g[d - 1][i + 1][i + 2]);
+                    }
                     sat.add_fclause(&cl);
                 }
             }
@@ -328,17 +392,23 @@ mod inner {
         let mut sinz_col = None;
         if let Some(mc) = cfg.max_ce {
             if mc == 0 {
-                for &v in &g_weighted_vars { sat.add_clause(&[-v]); }
+                for &v in &g_weighted_vars {
+                    sat.add_clause(&[-v]);
+                }
             } else if mc < g_weighted_vars.len() {
                 let col = sat.build_sinz_counter(&g_weighted_vars, mc + 1);
-                if mc < col.len() { sat.add_clause(&[-col[mc]]); }
+                if mc < col.len() {
+                    sat.add_clause(&[-col[mc]]);
+                }
                 sinz_col = Some(col);
             }
         }
 
         let add_vector = |sat: &mut Sat, x: u64, ck: u8| {
             let (ch_beg, ch_end) = state_window(n, x);
-            if ch_beg >= ch_end { return; }
+            if ch_beg >= ch_end {
+                return;
+            }
             let mut v = vec![vec![FLit::False; n]; d + 1];
             for (k, vk) in v.iter_mut().enumerate() {
                 for (i, cell) in vk.iter_mut().enumerate() {
@@ -347,7 +417,11 @@ mod inner {
                     } else if i >= ch_end {
                         FLit::True
                     } else if k == 0 {
-                        if ((x >> i) & 1) != 0 { FLit::True } else { FLit::False }
+                        if ((x >> i) & 1) != 0 {
+                            FLit::True
+                        } else {
+                            FLit::False
+                        }
                     } else {
                         FLit::Lit(sat.new_var())
                     };
@@ -378,12 +452,20 @@ mod inner {
                     }
                 }
                 1 => {
-                    if (n & 1) == 1 { sat.add_fclause(&[out[mid].neg()]); }
-                    else { sat.add_fclause(&[out[mid - 1].neg()]); sat.add_fclause(&[out[mid].neg()]); }
+                    if (n & 1) == 1 {
+                        sat.add_fclause(&[out[mid].neg()]);
+                    } else {
+                        sat.add_fclause(&[out[mid - 1].neg()]);
+                        sat.add_fclause(&[out[mid].neg()]);
+                    }
                 }
                 _ => {
-                    if (n & 1) == 1 { sat.add_fclause(&[out[mid]]); }
-                    else { sat.add_fclause(&[out[mid - 1]]); sat.add_fclause(&[out[mid]]); }
+                    if (n & 1) == 1 {
+                        sat.add_fclause(&[out[mid]]);
+                    } else {
+                        sat.add_fclause(&[out[mid - 1]]);
+                        sat.add_fclause(&[out[mid]]);
+                    }
                 }
             }
         };
@@ -394,7 +476,9 @@ mod inner {
                 for (i, row) in gk.iter().enumerate() {
                     for (j, &lit) in row.iter().enumerate().skip(i + 1) {
                         if let FLit::Lit(v) = lit {
-                            if sat.val_true(v) { nw.push(CE::new(i, j)); }
+                            if sat.val_true(v) {
+                                nw.push(CE::new(i, j));
+                            }
                         }
                     }
                 }
@@ -408,12 +492,26 @@ mod inner {
                 let y = eval_ces_u64(x, cand);
                 let ok = match ck {
                     0 => y == sorted_target_u64(n, y.count_ones() as usize),
-                    1 => if (n & 1) == 1 { ((y >> mid) & 1) == 0 } else { (((y >> (mid - 1)) | (y >> mid)) & 1) == 0 },
-                    _ => if (n & 1) == 1 { ((y >> mid) & 1) == 1 } else { (((y >> (mid - 1)) & (y >> mid)) & 1) == 1 },
+                    1 => {
+                        if (n & 1) == 1 {
+                            ((y >> mid) & 1) == 0
+                        } else {
+                            (((y >> (mid - 1)) | (y >> mid)) & 1) == 0
+                        }
+                    }
+                    _ => {
+                        if (n & 1) == 1 {
+                            ((y >> mid) & 1) == 1
+                        } else {
+                            (((y >> (mid - 1)) & (y >> mid)) & 1) == 1
+                        }
+                    }
                 };
                 if !ok {
                     bad.push((x, ck));
-                    if bad.len() >= max_cegs { break; }
+                    if bad.len() >= max_cegs {
+                        break;
+                    }
                 }
             }
             bad
@@ -421,7 +519,9 @@ mod inner {
 
         let cegis = cfg.use_cegis && states.len() > 64;
         if !cegis {
-            for &(x, ck) in states { add_vector(&mut sat, x, ck); }
+            for &(x, ck) in states {
+                add_vector(&mut sat, x, ck);
+            }
         } else {
             let mut idxs: Vec<usize> = (0..states.len()).collect();
             idxs.sort_by_key(|&idx| {
@@ -437,7 +537,12 @@ mod inner {
         loop {
             rounds += 1;
             match sat.solve() {
-                20 => { if best_suffix.is_none() { proven_unsat = true; } break; }
+                20 => {
+                    if best_suffix.is_none() {
+                        proven_unsat = true;
+                    }
+                    break;
+                }
                 10 => {}
                 _ => break,
             }
@@ -445,37 +550,62 @@ mod inner {
             if cegis {
                 let bad = find_cegs(&cand, 24);
                 if !bad.is_empty() {
-                    for (bx, bck) in bad { add_vector(&mut sat, bx, bck); }
+                    for (bx, bck) in bad {
+                        add_vector(&mut sat, bx, bck);
+                    }
                     continue;
                 }
             }
-            let mut raw_inputs = Vec::with_capacity(if sym { states.len() * 2 } else { states.len() });
+            let mut raw_inputs =
+                Vec::with_capacity(if sym { states.len() * 2 } else { states.len() });
             for &(x, _) in states {
                 raw_inputs.push(x);
-                if sym { raw_inputs.push(rev_comp_u64(n, x)); }
+                if sym {
+                    raw_inputs.push(rev_comp_u64(n, x));
+                }
             }
             let stripped = strip_redundant_ces(&cand, &raw_inputs);
             let cur_len = stripped.len();
             if best_suffix.as_ref().is_none_or(|b| cur_len < b.len()) {
                 best_suffix = Some(stripped);
             }
-            if !cfg.minimize_size || cur_len == 0 { break; }
+            if !cfg.minimize_size || cur_len == 0 {
+                break;
+            }
 
             let next_max = cur_len - 1;
-            let col = sinz_col.get_or_insert_with(|| sat.build_sinz_counter(&g_weighted_vars, cur_len));
-            if next_max >= col.len() { break; }
+            let col =
+                sinz_col.get_or_insert_with(|| sat.build_sinz_counter(&g_weighted_vars, cur_len));
+            if next_max >= col.len() {
+                break;
+            }
             sat.add_clause(&[-col[next_max]]);
             sat.set_timeout_ms(cfg.per_min_step_ms);
             println!(
                 "    [SUPER-SAT] Hit valid suffix L={} (rounds={}, {}ms) -> tightening <= {}...",
-                cur_len, rounds, t0.elapsed().as_millis(), next_max
+                cur_len,
+                rounds,
+                t0.elapsed().as_millis(),
+                next_max
             );
         }
 
         let elapsed_ms = t0.elapsed().as_millis() as u64;
         match best_suffix {
-            Some(suffix) => SolveOutcome { solved: true, proven_unsat: false, suffix, rounds, elapsed_ms },
-            None => SolveOutcome { solved: false, proven_unsat, suffix: Vec::new(), rounds, elapsed_ms },
+            Some(suffix) => SolveOutcome {
+                solved: true,
+                proven_unsat: false,
+                suffix,
+                rounds,
+                elapsed_ms,
+            },
+            None => SolveOutcome {
+                solved: false,
+                proven_unsat,
+                suffix: Vec::new(),
+                rounds,
+                elapsed_ms,
+            },
         }
     }
 }
@@ -484,8 +614,20 @@ mod inner {
 mod inner {
     use super::*;
     pub(super) fn solve_tail(cfg: &SuperSatConfig, _states: &[(u64, u8)]) -> SolveOutcome {
-        let _ = (cfg.max_ce, cfg.minimize_size, cfg.use_cegis, cfg.timeout_ms, cfg.per_min_step_ms);
-        SolveOutcome { solved: false, proven_unsat: false, suffix: Vec::new(), rounds: 0, elapsed_ms: 0 }
+        let _ = (
+            cfg.max_ce,
+            cfg.minimize_size,
+            cfg.use_cegis,
+            cfg.timeout_ms,
+            cfg.per_min_step_ms,
+        );
+        SolveOutcome {
+            solved: false,
+            proven_unsat: false,
+            suffix: Vec::new(),
+            rounds: 0,
+            elapsed_ms: 0,
+        }
     }
 }
 
@@ -504,9 +646,13 @@ pub fn synthesize_from_prefix(
         let mut full_raw = Vec::with_capacity(raw_primary.len() * if sym { 2 } else { 1 } + cfg.n);
         for &x in raw_primary {
             full_raw.push(x);
-            if sym { full_raw.push(rev_comp_u64(cfg.n, x)); }
+            if sym {
+                full_raw.push(rev_comp_u64(cfg.n, x));
+            }
         }
-        for wt in 1..cfg.n { full_raw.push(sorted_target_u64(cfg.n, wt)); }
+        for wt in 1..cfg.n {
+            full_raw.push(sorted_target_u64(cfg.n, wt));
+        }
         full_raw.sort_unstable();
         full_raw.dedup();
 
@@ -526,33 +672,66 @@ pub fn synthesize_from_prefix(
         (p1, Vec::new(), perm, wb, wa)
     } else {
         let w = total_window_sum(cfg.n, raw_primary) + total_window_sum(cfg.n, raw_secondary);
-        (raw_primary.to_vec(), raw_secondary.to_vec(), (0..cfg.n).collect(), w, w)
+        (
+            raw_primary.to_vec(),
+            raw_secondary.to_vec(),
+            (0..cfg.n).collect(),
+            w,
+            w,
+        )
     };
 
     println!(
         "  [SUPER-SAT] N={} {:?} sym={} d_rem={} |O|={}+{} win_sum: {} -> {} ({:.1}%)",
-        cfg.n, cfg.mode, sym, cfg.d_layers, p1.len(), p2.len(),
-        w_before, w_after, if w_before > 0 { 100.0 * w_after as f64 / w_before as f64 } else { 100.0 }
+        cfg.n,
+        cfg.mode,
+        sym,
+        cfg.d_layers,
+        p1.len(),
+        p2.len(),
+        w_before,
+        w_after,
+        if w_before > 0 {
+            100.0 * w_after as f64 / w_before as f64
+        } else {
+            100.0
+        }
     );
 
-    let k0 = match cfg.mode { Mode::Sort => 0u8, Mode::Median => 1u8 };
+    let k0 = match cfg.mode {
+        Mode::Sort => 0u8,
+        Mode::Median => 1u8,
+    };
     let mut states = Vec::with_capacity(p1.len() + p2.len());
-    for &x in &p1 { states.push((x, k0)); }
-    for &x in &p2 { states.push((x, 2)); }
+    for &x in &p1 {
+        states.push((x, k0));
+    }
+    for &x in &p2 {
+        states.push((x, 2));
+    }
 
     let res = inner::solve_tail(cfg, &states);
     if !res.solved {
         println!(
             "  [SUPER-SAT] {} (rounds={}, {}ms)",
-            if res.proven_unsat { "PROVEN UNSAT" } else { "TIMEOUT" },
-            res.rounds, res.elapsed_ms
+            if res.proven_unsat {
+                "PROVEN UNSAT"
+            } else {
+                "TIMEOUT"
+            },
+            res.rounds,
+            res.elapsed_ms
         );
         return None;
     }
     let full = permute_suffix_standard(cfg.n, prefix, &perm, &res.suffix);
     println!(
-        "  *** [SUPER-SAT] SYNTHESIZED N={} L={} D={} (rounds={}, {}ms) ***",
-        cfg.n, full.len(), compute_depth(&full), res.rounds, res.elapsed_ms
+        "  [super-sat] synthesized N={} L={} D={} (rounds={}, {}ms)",
+        cfg.n,
+        full.len(),
+        compute_depth(&full),
+        res.rounds,
+        res.elapsed_ms
     );
     Some(full)
 }

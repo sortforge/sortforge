@@ -1,0 +1,42 @@
+# Verified Median Networks
+
+29 strictly nondominated median networks across `N = 29..61` improving on the public [`bertdobbelaere/SorterHunter`](https://github.com/bertdobbelaere/SorterHunter) archive (71 fewer comparators total at equal or lower depth).
+
+Every file is in SorterHunter JSON format (`{"N", "L", "D", "nw"}`) and verified across all $2^N$ binary inputs by both `sortforge verify` and the standalone C++17 verifier (`scripts/verify_exact_median.cpp`), plus CaDiCaL Tseitin UNSAT proofs (`scripts/verify_sat.py`) for `N = 29..48`.
+
+```bash
+g++ -O3 -std=c++17 scripts/verify_exact_median.cpp -o /tmp/verify_exact_median
+/tmp/verify_exact_median records/world_records/*.json
+```
+
+| File | N | `(L, D)` | Previous best at `D` | Delta | Proof |
+|---|---:|---:|---:|---:|---|
+| `Median_29_115_14.json` | 29 | (115, 14) | (116, 14) | -1 CE | CaDiCaL UNSAT + C++17 $2^{29}$ |
+| `Median_33_137_15.json` | 33 | (137, 15) | (138, 15) | -1 CE | CaDiCaL UNSAT + C++17 $2^{33}$ |
+| `Median_35_147_16.json` | 35 | (147, 16) | (148, 16) | -1 CE | CaDiCaL UNSAT + C++17 $2^{35}$ |
+| `Median_38_171_15.json` | 38 | (171, 15) | (172, 15) | -1 CE | CaDiCaL UNSAT + C++17 $2^{38}$ |
+| `Median_40_181_15.json` | 40 | (181, 15) | (182, 15) | -1 CE | CaDiCaL UNSAT + C++17 $2^{40}$ |
+| `Median_45_209_19.json` | 45 | (209, 19) | (211, 19) | -2 CEs | CaDiCaL UNSAT + C++17 $2^{45}$ |
+| `Median_45_211_18.json` | 45 | (211, 18) | (212, 18) | -1 CE | CaDiCaL UNSAT + C++17 $2^{45}$ |
+| `Median_46_219_17.json` | 46 | (219, 17) | (221, 17) | -2 CEs | CaDiCaL UNSAT + C++17 $2^{46}$ |
+| `Median_47_220_20.json` | 47 | (220, 20) | (223, 20) | -3 CEs | CaDiCaL UNSAT + C++17 $2^{47}$ |
+| `Median_47_227_18.json` | 47 | (227, 18) | (228, 18) | -1 CE | CaDiCaL UNSAT + C++17 $2^{47}$ |
+| `Median_48_229_18.json` | 48 | (229, 18) | (232, 18) | -3 CEs | CaDiCaL UNSAT + C++17 $2^{48}$ |
+| `Median_48_233_17.json` | 48 | (233, 17) | (235, 17) | -2 CEs | CaDiCaL UNSAT + C++17 $2^{48}$ |
+| `Median_49_245_19.json` | 49 | (245, 19) | (247, 19) | -2 CEs | Rust + C++17 $2^{49}$ |
+| `Median_50_251_19.json` | 50 | (251, 19) | (253, 19) | -2 CEs | Rust + C++17 $2^{50}$ |
+| `Median_51_251_22.json` | 51 | (251, 22) | (251, 23) / (252, 22) | -1D / -1 CE | Rust + C++17 $2^{51}$ |
+| `Median_51_252_21.json` | 51 | (252, 21) | (252, 22) / (255, 21) | -1D / -3 CEs | Rust + C++17 $2^{51}$ |
+| `Median_51_254_20.json` | 51 | (254, 20) | (255, 20) | -1 CE | Rust + C++17 $2^{51}$ |
+| `Median_52_262_19.json` | 52 | (262, 19) | (266, 19) | -4 CEs | Rust + C++17 $2^{52}$ |
+| `Median_53_268_21.json` | 53 | (268, 21) | (269, 21) | -1 CE | Rust + C++17 $2^{53}$ |
+| `Median_55_279_21.json` | 55 | (279, 21) | (281, 21) | -2 CEs | Rust + C++17 $2^{55}$ |
+| `Median_56_294_19.json` | 56 | (294, 19) | (299, 19) | -5 CEs | Rust + C++17 $2^{56}$ |
+| `Median_57_291_22.json` | 57 | (291, 22) | (293, 22) / (291, 25) | -2 CEs / -3D | Rust + C++17 $2^{57}$ |
+| `Median_57_301_20.json` | 57 | (301, 20) | (306, 20) | -5 CEs | Rust + C++17 $2^{57}$ |
+| `Median_58_306_19.json` | 58 | (306, 19) | (312, 19) | -6 CEs | Rust + C++17 $2^{58}$ |
+| `Median_59_304_22.json` | 59 | (304, 22) | (305, 22) / (304, 26) | -1 CE / -4D | Rust + C++17 $2^{59}$ |
+| `Median_59_314_20.json` | 59 | (314, 20) | (318, 20) | -4 CEs | Rust + C++17 $2^{59}$ |
+| `Median_60_318_19.json` | 60 | (318, 19) | (323, 19) | -5 CEs | Rust + C++17 $2^{60}$ |
+| `Median_61_320_21.json` | 61 | (320, 21) | (321, 21) | -1 CE | Rust + C++17 $2^{61}$ |
+| `Median_61_323_20.json` | 61 | (323, 20) | (330, 20) | -7 CEs | Rust + C++17 $2^{61}$ |

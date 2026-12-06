@@ -10,7 +10,9 @@ mod imp {
     use std::time::{Duration, Instant};
 
     #[repr(C)]
-    struct CCaDiCaL { _private: [u8; 0] }
+    struct CCaDiCaL {
+        _private: [u8; 0],
+    }
 
     extern "C" {
         fn ccadical_init() -> *mut CCaDiCaL;
@@ -27,7 +29,11 @@ mod imp {
 
     extern "C" fn term_cb(state: *mut c_void) -> c_int {
         let deadline = unsafe { &*(state as *const Instant) };
-        if Instant::now() >= *deadline { 1 } else { 0 }
+        if Instant::now() >= *deadline {
+            1
+        } else {
+            0
+        }
     }
 
     /// Constant-folding SAT literal.
@@ -59,8 +65,18 @@ mod imp {
         pub fn new(timeout_ms: u64) -> Self {
             let raw = unsafe { ccadical_init() };
             let mut deadline = Box::new(Instant::now() + Duration::from_millis(timeout_ms));
-            unsafe { ccadical_set_terminate(raw, (&mut *deadline as *mut Instant) as *mut c_void, term_cb); }
-            Self { raw, nvars: 0, deadline }
+            unsafe {
+                ccadical_set_terminate(
+                    raw,
+                    (&mut *deadline as *mut Instant) as *mut c_void,
+                    term_cb,
+                );
+            }
+            Self {
+                raw,
+                nvars: 0,
+                deadline,
+            }
         }
 
         pub fn set_timeout_ms(&mut self, timeout_ms: u64) {
@@ -76,17 +92,23 @@ mod imp {
         #[inline(always)]
         pub fn add_clause(&mut self, lits: &[i32]) {
             unsafe {
-                for &l in lits { ccadical_add(self.raw, l); }
+                for &l in lits {
+                    ccadical_add(self.raw, l);
+                }
                 ccadical_add(self.raw, 0);
             }
         }
 
         #[inline(always)]
         pub fn add_fclause(&mut self, lits: &[FLit]) {
-            if lits.contains(&FLit::True) { return; }
+            if lits.contains(&FLit::True) {
+                return;
+            }
             unsafe {
                 for &fl in lits {
-                    if let FLit::Lit(l) = fl { ccadical_add(self.raw, l); }
+                    if let FLit::Lit(l) = fl {
+                        ccadical_add(self.raw, l);
+                    }
                 }
                 ccadical_add(self.raw, 0);
             }
@@ -106,11 +128,15 @@ mod imp {
         /// Returns final column `col` where `col[j]` means `sum(vars) >= j + 1`.
         pub fn build_sinz_counter(&mut self, vars: &[i32], k_max: usize) -> Vec<i32> {
             let m = vars.len();
-            if m == 0 || k_max == 0 { return Vec::new(); }
+            if m == 0 || k_max == 0 {
+                return Vec::new();
+            }
             let k = k_max.min(m);
             let mut prev: Vec<i32> = (0..k).map(|_| self.new_var()).collect();
             self.add_clause(&[-vars[0], prev[0]]);
-            for &pv in &prev[1..k] { self.add_clause(&[-pv]); }
+            for &pv in &prev[1..k] {
+                self.add_clause(&[-pv]);
+            }
             for &v in &vars[1..] {
                 let cur: Vec<i32> = (0..k).map(|_| self.new_var()).collect();
                 self.add_clause(&[-v, cur[0]]);
@@ -145,7 +171,9 @@ mod imp {
             let mut wires = inputs.clone();
             for &ce in nw {
                 let (a, b) = (wires[ce.i as usize], wires[ce.j as usize]);
-                if a == b { continue; }
+                if a == b {
+                    continue;
+                }
                 let (lo, hi) = (self.new_var(), self.new_var());
                 self.add_clause(&[-lo, a]);
                 self.add_clause(&[-lo, b]);
@@ -169,8 +197,13 @@ mod imp {
                     let v = self.new_var();
                     cur[s] = Some(v);
                     if i == 1 {
-                        if s == 0 { self.add_clause(&[-v, -x]); self.add_clause(&[v, x]); }
-                        else { self.add_clause(&[-v, x]); self.add_clause(&[v, -x]); }
+                        if s == 0 {
+                            self.add_clause(&[-v, -x]);
+                            self.add_clause(&[v, x]);
+                        } else {
+                            self.add_clause(&[-v, x]);
+                            self.add_clause(&[v, -x]);
+                        }
                     } else {
                         match (prev[s], s.checked_sub(1).and_then(|p| prev[p])) {
                             (Some(a), Some(b)) => {
@@ -201,7 +234,9 @@ mod imp {
 
     impl Drop for Sat {
         fn drop(&mut self) {
-            unsafe { ccadical_release(self.raw); }
+            unsafe {
+                ccadical_release(self.raw);
+            }
         }
     }
 
@@ -220,11 +255,19 @@ mod imp {
                     bad.push(b);
                 }
                 sat.add_clause(&bad);
-                match sat.solve() { 20 => Some(true), 10 => Some(false), _ => None }
+                match sat.solve() {
+                    20 => Some(true),
+                    10 => Some(false),
+                    _ => None,
+                }
             }
             Mode::Median => {
                 let m = n / 2;
-                let slices = if n % 2 == 1 { [(m, false), (m + 1, true)] } else { [(m - 1, false), (m + 1, true)] };
+                let slices = if n % 2 == 1 {
+                    [(m, false), (m + 1, true)]
+                } else {
+                    [(m - 1, false), (m + 1, true)]
+                };
                 for (wt, expect_ones) in slices {
                     let mut sat = Sat::new(timeout_ms);
                     let (inputs, wires) = sat.encode_network(n, nw);

@@ -22,8 +22,8 @@ struct Block64 {
 }
 
 /// Adaptive two-tier exact validity oracle for `N <= 64`.
-/// Block 0 holds the 64 hottest killer vectors (promoted via ladder tournament);
-/// >99.9% of invalid mutants abort on Block 0 in ~20ns.
+/// Block 0 holds the 64 hottest failing vectors (promoted via ladder tournament)
+/// so invalid mutations abort quickly without scanning bulk blocks.
 #[derive(Clone)]
 pub struct ValidOracle64 {
     n: usize,
@@ -33,7 +33,10 @@ pub struct ValidOracle64 {
 impl ValidOracle64 {
     pub fn new(n: usize, mode: Mode, s1: &[u64], s2: &[u64], seed: u64) -> Self {
         let mut rng = Rng(seed ^ 0x2545f4914f6cdd1d);
-        let k0 = match mode { Mode::Sort => 0u8, Mode::Median => 1u8 };
+        let k0 = match mode {
+            Mode::Sort => 0u8,
+            Mode::Median => 1u8,
+        };
         let mut blocks = Vec::new();
         let mut pack = |src: &[u64], kind: u8| {
             let mut v = src.to_vec();
@@ -51,12 +54,22 @@ impl ValidOracle64 {
                         m &= m - 1;
                     }
                 }
-                let valid_mask = if ch.len() == 64 { !0u64 } else { (1u64 << ch.len()) - 1 };
-                blocks.push(Block64 { wires, valid_mask, kind });
+                let valid_mask = if ch.len() == 64 {
+                    !0u64
+                } else {
+                    (1u64 << ch.len()) - 1
+                };
+                blocks.push(Block64 {
+                    wires,
+                    valid_mask,
+                    kind,
+                });
             }
         };
         pack(s1, k0);
-        if !s2.is_empty() { pack(s2, 2); }
+        if !s2.is_empty() {
+            pack(s2, 2);
+        }
         Self { n, blocks }
     }
 
@@ -87,13 +100,19 @@ impl ValidOracle64 {
                 }
                 1 => {
                     let m = n >> 1;
-                    if (n & 1) == 1 { *d.get_unchecked(m) }
-                    else { *d.get_unchecked(m - 1) | *d.get_unchecked(m) }
+                    if (n & 1) == 1 {
+                        *d.get_unchecked(m)
+                    } else {
+                        *d.get_unchecked(m - 1) | *d.get_unchecked(m)
+                    }
                 }
                 _ => {
                     let m = n >> 1;
-                    if (n & 1) == 1 { !*d.get_unchecked(m) }
-                    else { !(*d.get_unchecked(m - 1) & *d.get_unchecked(m)) }
+                    if (n & 1) == 1 {
+                        !*d.get_unchecked(m)
+                    } else {
+                        !(*d.get_unchecked(m - 1) & *d.get_unchecked(m))
+                    }
                 }
             };
             (d, bad & blk.valid_mask)
@@ -117,7 +136,10 @@ impl ValidOracle64 {
         {
             let (m0, m1, shift) = (1u64 << 63, 1u64 << lane, 63 - lane);
             let (b0, b1) = self.blocks.split_at_mut(1);
-            for (s0, s1) in b0[0].wires[..self.n].iter_mut().zip(&mut b1[0].wires[..self.n]) {
+            for (s0, s1) in b0[0].wires[..self.n]
+                .iter_mut()
+                .zip(&mut b1[0].wires[..self.n])
+            {
                 let (o0, o1) = (*s0, *s1);
                 *s0 = (o0 & !m0) | ((o1 & m1) << shift);
                 *s1 = (o1 & !m1) | ((o0 & m0) >> shift);
@@ -147,7 +169,9 @@ impl ValidOracle64 {
                 let lane = bad.trailing_zeros() as usize;
                 let mut pat = 0u64;
                 for (k, &dk) in d[..self.n].iter().enumerate() {
-                    if ((dk >> lane) & 1) != 0 { pat |= 1u64 << k; }
+                    if ((dk >> lane) & 1) != 0 {
+                        pat |= 1u64 << k;
+                    }
                 }
                 return Some(pat);
             }
@@ -185,21 +209,29 @@ fn all_ops_64(n: usize, sym: bool) -> Vec<Op> {
     ops
 }
 
-fn build_valid_init_ops(n: usize, oracle: &ValidOracle64, alphabet: &[Op], rng: &mut Rng) -> Vec<Op> {
+fn build_valid_init_ops(
+    n: usize,
+    oracle: &ValidOracle64,
+    alphabet: &[Op],
+    rng: &mut Rng,
+) -> Vec<Op> {
     let mut ops = Vec::new();
     while let Some(pat) = oracle.first_failing_output(&ops) {
         let mut chosen = alphabet[rng.usize(alphabet.len())];
         for _ in 0..64 {
             let cand = alphabet[rng.usize(alphabet.len())];
             let a_fix = ((pat >> cand.a.i) & 1) == 1 && ((pat >> cand.a.j) & 1) == 0;
-            let b_fix = cand.a != cand.b && ((pat >> cand.b.i) & 1) == 1 && ((pat >> cand.b.j) & 1) == 0;
+            let b_fix =
+                cand.a != cand.b && ((pat >> cand.b.i) & 1) == 1 && ((pat >> cand.b.j) & 1) == 0;
             if a_fix || b_fix {
                 chosen = cand;
                 break;
             }
         }
         ops.push(chosen);
-        if ops.len() > n * n { break; }
+        if ops.len() > n * n {
+            break;
+        }
     }
     let mut o2 = oracle.clone();
     o2.strip_dead_ops(&mut ops);
@@ -233,7 +265,9 @@ fn mutate_valid(
 ) -> bool {
     let (n, sym, alphabet, prefix) = (ctx.n, ctx.sym, ctx.alphabet, ctx.prefix);
     let len = ops.len();
-    if len == 0 { return false; }
+    if len == 0 {
+        return false;
+    }
 
     let r = rng.usize(100);
     if r < force_delete_pct {
@@ -241,12 +275,20 @@ fn mutate_valid(
         true
     } else if r < force_delete_pct + 18 && len >= 2 {
         let (mut a, mut b) = (pick_op(prefix, ops, depth_bias, 65, rng), rng.usize(len));
-        if a == b { return false; }
-        if a > b { std::mem::swap(&mut a, &mut b); }
-        if ops[a] == ops[b] { return false; }
+        if a == b {
+            return false;
+        }
+        if a > b {
+            std::mem::swap(&mut a, &mut b);
+        }
+        if ops[a] == ops[b] {
+            return false;
+        }
         let (ma, mb) = (ops[a].wire_mask_u64(), ops[b].wire_mask_u64());
         let dep = (ma & mb) != 0 || ((a + 1)..b).any(|k| (ops[k].wire_mask_u64() & (ma | mb)) != 0);
-        if !dep { return false; }
+        if !dep {
+            return false;
+        }
         ops.swap(a, b);
         true
     } else if r < 56 && len >= 2 {
@@ -254,7 +296,10 @@ fn mutate_valid(
         let ma = ops[a].wire_mask_u64();
         for b in (a + 1)..len {
             if (ops[b].wire_mask_u64() & ma) != 0 {
-                if ops[a] != ops[b] { ops.swap(a, b); return true; }
+                if ops[a] != ops[b] {
+                    ops.swap(a, b);
+                    return true;
+                }
                 return false;
             }
         }
@@ -263,31 +308,63 @@ fn mutate_valid(
         let a = pick_op(prefix, ops, depth_bias, 60, rng);
         let p = ops[a];
         let nw = rng.usize(n);
-        let (ni, nj) = if (rng.next() & 1) == 0 { (nw, p.a.j as usize) } else { (p.a.i as usize, nw) };
-        if ni == nj { return false; }
-        let q = if sym { Op::sym_even(ni, nj, n) } else { Op::single(ni, nj) };
-        if q == p { return false; }
+        let (ni, nj) = if (rng.next() & 1) == 0 {
+            (nw, p.a.j as usize)
+        } else {
+            (p.a.i as usize, nw)
+        };
+        if ni == nj {
+            return false;
+        }
+        let q = if sym {
+            Op::sym_even(ni, nj, n)
+        } else {
+            Op::single(ni, nj)
+        };
+        if q == p {
+            return false;
+        }
         ops[a] = q;
         true
     } else if r < 85 && len >= 2 {
         let (a, b) = (rng.usize(len), rng.usize(len));
-        if a == b { return false; }
+        if a == b {
+            return false;
+        }
         let (i1, j1) = (ops[a].a.i as usize, ops[a].a.j as usize);
         let (i2, j2) = (ops[b].a.i as usize, ops[b].a.j as usize);
-        if i1 == i2 || i1 == j2 || j1 == i2 || j1 == j2 { return false; }
-        let (x, y) = if (rng.next() & 1) == 0 { (i2, j2) } else { (j2, i2) };
-        ops[a] = if sym { Op::sym_even(i1, x, n) } else { Op::single(i1, x) };
-        ops[b] = if sym { Op::sym_even(j1, y, n) } else { Op::single(j1, y) };
+        if i1 == i2 || i1 == j2 || j1 == i2 || j1 == j2 {
+            return false;
+        }
+        let (x, y) = if (rng.next() & 1) == 0 {
+            (i2, j2)
+        } else {
+            (j2, i2)
+        };
+        ops[a] = if sym {
+            Op::sym_even(i1, x, n)
+        } else {
+            Op::single(i1, x)
+        };
+        ops[b] = if sym {
+            Op::sym_even(j1, y, n)
+        } else {
+            Op::single(j1, y)
+        };
         true
     } else if r < 95 {
         let a = rng.usize(len);
         let q = alphabet[rng.usize(alphabet.len())];
-        if q == ops[a] { return false; }
+        if q == ops[a] {
+            return false;
+        }
         ops[a] = q;
         true
     } else if len >= 2 {
         let (a, b) = (pick_op(prefix, ops, depth_bias, 100, rng), rng.usize(len));
-        if a == b { return false; }
+        if a == b {
+            return false;
+        }
         let op = ops.remove(a);
         ops.insert(b, op);
         true
@@ -326,7 +403,8 @@ pub fn run_surf64(cfg: Surf64Config) -> Vec<(usize, usize, Vec<CE>)> {
     let s2 = Arc::new(cfg.states_secondary);
     let seeds = Arc::new(cfg.seed_ops);
 
-    let pareto_atomic: Arc<Vec<AtomicUsize>> = Arc::new((0..64).map(|_| AtomicUsize::new(usize::MAX)).collect());
+    let pareto_atomic: Arc<Vec<AtomicUsize>> =
+        Arc::new((0..64).map(|_| AtomicUsize::new(usize::MAX)).collect());
     let pareto_lock: Arc<Mutex<ParetoFront>> = Arc::new(Mutex::new(Vec::new()));
     let tot_evals = Arc::new(AtomicU64::new(0));
     let tot_accepts = Arc::new(AtomicU64::new(0));
@@ -334,28 +412,52 @@ pub fn run_surf64(cfg: Surf64Config) -> Vec<(usize, usize, Vec<CE>)> {
     let t0 = Instant::now();
 
     println!(
-        "=== SORTFORGE v0.8 SURF64: {:?} N={} sym={} |O|={}+{} pref={} maxD={} threads={} time={:.1}s ===",
-        cfg.mode, cfg.n, cfg.sym, s1.len(), s2.len(), prefix.len(), cfg.max_depth, cfg.threads, cfg.seconds
+        "surf64: {:?} N={} sym={} |O|={}+{} pref={} maxD={} threads={} time={:.1}s",
+        cfg.mode,
+        cfg.n,
+        cfg.sym,
+        s1.len(),
+        s2.len(),
+        prefix.len(),
+        cfg.max_depth,
+        cfg.threads,
+        cfg.seconds
     );
 
     let mut handles = Vec::with_capacity(cfg.threads);
     for tid in 0..cfg.threads {
         let (alphabet, prefix, s1, s2, seeds) = (
-            Arc::clone(&alphabet), Arc::clone(&prefix), Arc::clone(&s1), Arc::clone(&s2), Arc::clone(&seeds),
+            Arc::clone(&alphabet),
+            Arc::clone(&prefix),
+            Arc::clone(&s1),
+            Arc::clone(&s2),
+            Arc::clone(&seeds),
         );
         let (pareto_atomic, pareto_lock, tot_evals, tot_accepts, stop) = (
-            Arc::clone(&pareto_atomic), Arc::clone(&pareto_lock), Arc::clone(&tot_evals), Arc::clone(&tot_accepts), Arc::clone(&stop),
+            Arc::clone(&pareto_atomic),
+            Arc::clone(&pareto_lock),
+            Arc::clone(&tot_evals),
+            Arc::clone(&tot_accepts),
+            Arc::clone(&stop),
         );
         let (n, mode, sym, max_depth, depth_bias, out_dir, tag, base_seed) = (
-            cfg.n, cfg.mode, cfg.sym, cfg.max_depth, cfg.depth_bias,
-            cfg.out_dir.clone(), cfg.tag.clone(), cfg.base_seed,
+            cfg.n,
+            cfg.mode,
+            cfg.sym,
+            cfg.max_depth,
+            cfg.depth_bias,
+            cfg.out_dir.clone(),
+            cfg.tag.clone(),
+            cfg.base_seed,
         );
-        let escape_rate = (cfg.escape_rate.max(64) * [1, 2, 4, 8, 1, 3, 6, 12][tid % 8] / 2).max(64);
+        let escape_rate =
+            (cfg.escape_rate.max(64) * [1, 2, 4, 8, 1, 3, 6, 12][tid % 8] / 2).max(64);
         let allow_2mut_pct = [15, 25, 35, 20, 10, 30, 40, 25][tid % 8];
         let deadline = t0 + Duration::from_secs_f64(cfg.seconds);
 
         handles.push(thread::spawn(move || {
-            let mut rng = Rng(base_seed.wrapping_add((tid as u64 + 1).wrapping_mul(0x9e3779b97f4a7c15)));
+            let mut rng =
+                Rng(base_seed.wrapping_add((tid as u64 + 1).wrapping_mul(0x9e3779b97f4a7c15)));
             let mut oracle = ValidOracle64::new(n, mode, &s1, &s2, rng.next());
 
             let mut cur_ops = if !seeds.is_empty() {
@@ -372,23 +474,39 @@ pub fn run_surf64(cfg: Surf64Config) -> Vec<(usize, usize, Vec<CE>)> {
 
             let record_pareto = |ops: &[Op]| {
                 let (l, d) = (count_ops_ce(prefix.len(), ops), pdepth.ops_depth(ops));
-                if d >= 64 || (0..=d).any(|dd| pareto_atomic[dd].load(Ordering::Relaxed) <= l) { return; }
+                if d >= 64 || (0..=d).any(|dd| pareto_atomic[dd].load(Ordering::Relaxed) <= l) {
+                    return;
+                }
                 let mut guard = pareto_lock.lock().unwrap();
-                if guard.iter().any(|&(pl, pd, _)| pl <= l && pd <= d) { return; }
+                if guard.iter().any(|&(pl, pd, _)| pl <= l && pd <= d) {
+                    return;
+                }
                 guard.retain(|&(pl, pd, _)| !(l <= pl && d <= pd));
                 guard.push((l, d, ops.to_vec()));
                 guard.sort_by_key(|&(pl, pd, _)| (pl, pd));
-                for dd in d..64 { pareto_atomic[dd].fetch_min(l, Ordering::Relaxed); }
+                for dd in d..64 {
+                    pareto_atomic[dd].fetch_min(l, Ordering::Relaxed);
+                }
                 let fname = format!("{}_SURF_N{}_L{}_D{}.json", tag, n, l, d);
                 save_json(out_dir.join(&fname), n, &flatten_ops(&prefix, ops));
-                let front: Vec<String> = guard.iter().map(|&(pl, pd, _)| format!("({},{})", pl, pd)).collect();
+                let front: Vec<String> = guard
+                    .iter()
+                    .map(|&(pl, pd, _)| format!("({},{})", pl, pd))
+                    .collect();
                 println!(
                     "  [@{:6.2}s T{:02}] NEW PARETO ({:3},{:2}) | front: [{}] -> {}",
-                    t0.elapsed().as_secs_f64(), tid, l, d, front.join(" "), fname
+                    t0.elapsed().as_secs_f64(),
+                    tid,
+                    l,
+                    d,
+                    front.join(" "),
+                    fname
                 );
             };
 
-            if oracle.is_valid(&cur_ops) { record_pareto(&cur_ops); }
+            if oracle.is_valid(&cur_ops) {
+                record_pareto(&cur_ops);
+            }
 
             let mut cand = Vec::with_capacity(cur_ops.len() + 16);
             let (mut local_evals, mut local_accepts, mut steps_since_esc) = (0u64, 0u64, 0u64);
@@ -396,11 +514,14 @@ pub fn run_surf64(cfg: Surf64Config) -> Vec<(usize, usize, Vec<CE>)> {
 
             while !stop.load(Ordering::Relaxed) {
                 if (local_evals & 4095) == 0 {
-                    if Instant::now() >= deadline { break; }
+                    if Instant::now() >= deadline {
+                        break;
+                    }
                     tot_evals.fetch_add(4096, Ordering::Relaxed);
                     tot_accepts.fetch_add(local_accepts, Ordering::Relaxed);
                     local_accepts = 0;
-                    if count_ops_ce(prefix.len(), &cur_ops) > best_l_seen + 6 && rng.usize(100) < 25 {
+                    if count_ops_ce(prefix.len(), &cur_ops) > best_l_seen + 6 && rng.usize(100) < 25
+                    {
                         let guard = pareto_lock.lock().unwrap();
                         if !guard.is_empty() {
                             let pick = &guard[rng.usize(guard.len())];
@@ -413,28 +534,56 @@ pub fn run_surf64(cfg: Surf64Config) -> Vec<(usize, usize, Vec<CE>)> {
                 cand.clear();
                 cand.extend_from_slice(&cur_ops);
                 let cur_l = count_ops_ce(prefix.len(), &cur_ops);
-                let cur_d = if max_depth < 999 { pdepth.ops_depth(&cur_ops) } else { 0 };
+                let cur_d = if max_depth < 999 {
+                    pdepth.ops_depth(&cur_ops)
+                } else {
+                    0
+                };
                 let over_d = max_depth < 999 && cur_d > max_depth;
                 let best_at_d = if max_depth < 64 {
-                    pareto_atomic[max_depth].load(Ordering::Relaxed).min(best_l_seen)
+                    pareto_atomic[max_depth]
+                        .load(Ordering::Relaxed)
+                        .min(best_l_seen)
                 } else {
                     best_l_seen
                 };
-                let del_pct = if over_d { 2 } else if cur_l > best_at_d { 38 } else { 22 };
-                let nmut = if rng.usize(100) < allow_2mut_pct { 2 } else { 1 };
+                let del_pct = if over_d {
+                    2
+                } else if cur_l > best_at_d {
+                    38
+                } else {
+                    22
+                };
+                let nmut = if rng.usize(100) < allow_2mut_pct {
+                    2
+                } else {
+                    1
+                };
 
-                let mctx = MutCtx { n, sym, alphabet: &alphabet, prefix: &prefix };
+                let mctx = MutCtx {
+                    n,
+                    sym,
+                    alphabet: &alphabet,
+                    prefix: &prefix,
+                };
                 let mut ok_mut = false;
                 for _ in 0..nmut {
-                    ok_mut |= mutate_valid(&mctx, &mut cand, depth_bias || over_d, del_pct, &mut rng);
+                    ok_mut |=
+                        mutate_valid(&mctx, &mut cand, depth_bias || over_d, del_pct, &mut rng);
                 }
-                if !ok_mut || cand.is_empty() { continue; }
+                if !ok_mut || cand.is_empty() {
+                    continue;
+                }
 
                 // +1 depth bridge with Bridge-Floor Guard at (best_at_d - 1)
                 if max_depth < 999 {
                     let cd = pdepth.ops_depth(&cand);
-                    if cd > max_depth + 1 { continue; }
-                    if cd > max_depth && count_ops_ce(prefix.len(), &cand) + 1 < best_at_d { continue; }
+                    if cd > max_depth + 1 {
+                        continue;
+                    }
+                    if cd > max_depth && count_ops_ce(prefix.len(), &cand) + 1 < best_at_d {
+                        continue;
+                    }
                 }
 
                 local_evals += 1;
@@ -442,16 +591,29 @@ pub fn run_surf64(cfg: Surf64Config) -> Vec<(usize, usize, Vec<CE>)> {
 
                 if oracle.is_valid(&cand) {
                     local_accepts += 1;
-                    let (nl, ol) = (count_ops_ce(prefix.len(), &cand), count_ops_ce(prefix.len(), &cur_ops));
+                    let (nl, ol) = (
+                        count_ops_ce(prefix.len(), &cand),
+                        count_ops_ce(prefix.len(), &cur_ops),
+                    );
                     cur_ops.clear();
                     cur_ops.extend_from_slice(&cand);
-                    let cur_d_after = if max_depth < 999 { pdepth.ops_depth(&cur_ops) } else { 0 };
+                    let cur_d_after = if max_depth < 999 {
+                        pdepth.ops_depth(&cur_ops)
+                    } else {
+                        0
+                    };
                     if (nl < ol || (local_accepts & 127) == 0) && cur_d_after <= max_depth {
                         oracle.strip_dead_ops(&mut cur_ops);
                     }
                     let final_l = count_ops_ce(prefix.len(), &cur_ops);
-                    let final_d = if max_depth < 999 { pdepth.ops_depth(&cur_ops) } else { 0 };
-                    if final_d <= max_depth && final_l < best_l_seen { best_l_seen = final_l; }
+                    let final_d = if max_depth < 999 {
+                        pdepth.ops_depth(&cur_ops)
+                    } else {
+                        0
+                    };
+                    if final_d <= max_depth && final_l < best_l_seen {
+                        best_l_seen = final_l;
+                    }
                     record_pareto(&cur_ops);
                 }
 
@@ -463,7 +625,10 @@ pub fn run_surf64(cfg: Surf64Config) -> Vec<(usize, usize, Vec<CE>)> {
                             let mut pos = rng.usize(cur_ops.len());
                             for _ in 0..8 {
                                 let p = rng.usize(cur_ops.len());
-                                if !crit.contains(&p) { pos = p; break; }
+                                if !crit.contains(&p) {
+                                    pos = p;
+                                    break;
+                                }
                             }
                             let dup = cur_ops[pos];
                             if max_depth >= 999 || {
@@ -487,14 +652,29 @@ pub fn run_surf64(cfg: Surf64Config) -> Vec<(usize, usize, Vec<CE>)> {
         }));
     }
 
-    for h in handles { h.join().unwrap(); }
+    for h in handles {
+        h.join().unwrap();
+    }
     let dt = t0.elapsed().as_secs_f64().max(1e-6);
-    let (ev, ac) = (tot_evals.load(Ordering::Relaxed), tot_accepts.load(Ordering::Relaxed));
+    let (ev, ac) = (
+        tot_evals.load(Ordering::Relaxed),
+        tot_accepts.load(Ordering::Relaxed),
+    );
     let guard = pareto_lock.lock().unwrap();
-    let front: Vec<String> = guard.iter().map(|&(l, d, _)| format!("({},{})", l, d)).collect();
+    let front: Vec<String> = guard
+        .iter()
+        .map(|&(l, d, _)| format!("({},{})", l, d))
+        .collect();
     println!(
         "=== SURF64 DONE ({:.2}s): {:.2}M evals ({:.2}M/s, {} valid accepts) | Pareto: [{}] ===",
-        dt, ev as f64 / 1e6, ev as f64 / dt / 1e6, ac, front.join(" ")
+        dt,
+        ev as f64 / 1e6,
+        ev as f64 / dt / 1e6,
+        ac,
+        front.join(" ")
     );
-    guard.iter().map(|(l, d, ops)| (*l, *d, flatten_ops(&prefix, ops))).collect()
+    guard
+        .iter()
+        .map(|(l, d, ops)| (*l, *d, flatten_ops(&prefix, ops)))
+        .collect()
 }

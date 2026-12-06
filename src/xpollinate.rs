@@ -8,9 +8,23 @@ use crate::sat::verify_cadical_exact;
 
 /// Fix `wire_idx = const_val` (`false = 0`, `true = 1`) and push the induced permutation forward
 /// so the resulting `(N - 1)`-wire network is 100% standard for all `2 * N` choices.
-pub fn fix_wire_reduce(n: usize, nw: &[CE], wire_idx: usize, const_val: bool, append_mid_ce: bool) -> Vec<CE> {
+pub fn fix_wire_reduce(
+    n: usize,
+    nw: &[CE],
+    wire_idx: usize,
+    const_val: bool,
+    append_mid_ce: bool,
+) -> Vec<CE> {
     let mut val_id: Vec<usize> = (0..n)
-        .map(|w| if w < wire_idx { w } else if w == wire_idx { usize::MAX } else { w - 1 })
+        .map(|w| {
+            if w < wire_idx {
+                w
+            } else if w == wire_idx {
+                usize::MAX
+            } else {
+                w - 1
+            }
+        })
         .collect();
     let mut out = Vec::with_capacity(nw.len());
 
@@ -20,15 +34,22 @@ pub fn fix_wire_reduce(n: usize, nw: &[CE], wire_idx: usize, const_val: bool, ap
             std::mem::swap(&mut a, &mut b);
             vid.swap(a_phys, b_phys);
         }
-        out.push(CE { i: a as u8, j: b as u8 });
+        out.push(CE {
+            i: a as u8,
+            j: b as u8,
+        });
     };
 
     for &ce in nw {
         let (i, j) = (ce.i as usize, ce.j as usize);
         if val_id[i] == usize::MAX {
-            if const_val { val_id.swap(i, j); }
+            if const_val {
+                val_id.swap(i, j);
+            }
         } else if val_id[j] == usize::MAX {
-            if !const_val { val_id.swap(i, j); }
+            if !const_val {
+                val_id.swap(i, j);
+            }
         } else {
             emit_pair(i, j, &mut val_id);
         }
@@ -46,7 +67,11 @@ pub fn fix_wire_reduce(n: usize, nw: &[CE], wire_idx: usize, const_val: bool, ap
 /// Backward dependency cone of the middle median wire(s): `{n/2}` (odd) or `{n/2 - 1, n/2}` (even).
 pub fn median_backward_cone(n: usize, nw: &[CE]) -> Vec<CE> {
     let m = n / 2;
-    let mut needed = if n % 2 == 1 { 1u64 << m } else { (1u64 << (m - 1)) | (1u64 << m) };
+    let mut needed = if n % 2 == 1 {
+        1u64 << m
+    } else {
+        (1u64 << (m - 1)) | (1u64 << m)
+    };
     let mut keep = vec![false; nw.len()];
     for idx in (0..nw.len()).rev() {
         let cm = (1u64 << nw[idx].i) | (1u64 << nw[idx].j);
@@ -55,12 +80,20 @@ pub fn median_backward_cone(n: usize, nw: &[CE]) -> Vec<CE> {
             needed |= cm;
         }
     }
-    nw.iter().enumerate().filter(|&(i, _)| keep[i]).map(|(_, &c)| c).collect()
+    nw.iter()
+        .enumerate()
+        .filter(|&(i, _)| keep[i])
+        .map(|(_, &c)| c)
+        .collect()
 }
 
 /// Strip every redundant comparator using exact CaDiCaL UNSAT verification.
 pub fn sat_prune_redundant(n: usize, mode: Mode, nw: &[CE], per_check_ms: u64) -> Vec<CE> {
-    let mut cur = if mode == Mode::Median { median_backward_cone(n, nw) } else { nw.to_vec() };
+    let mut cur = if mode == Mode::Median {
+        median_backward_cone(n, nw)
+    } else {
+        nw.to_vec()
+    };
     let mut idx = cur.len();
     while idx > 0 {
         idx -= 1;
@@ -73,7 +106,12 @@ pub fn sat_prune_redundant(n: usize, mode: Mode, nw: &[CE], per_check_ms: u64) -
 }
 
 /// Best `(N - 1)` reduction across all `2 * N` wire-fixing choices (`wire = 0` or `1`).
-pub fn best_wire_fix_reduction(n: usize, mode: Mode, nw: &[CE], prune_sat: bool) -> (usize, usize, Vec<CE>) {
+pub fn best_wire_fix_reduction(
+    n: usize,
+    mode: Mode,
+    nw: &[CE],
+    prune_sat: bool,
+) -> (usize, usize, Vec<CE>) {
     let append_mid = mode == Mode::Median && n % 2 == 0;
     let mut best: Option<(usize, usize, Vec<CE>)> = None;
     for w in 0..n {

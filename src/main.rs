@@ -6,13 +6,15 @@ mod surf64;
 mod xpollinate;
 
 use cluster::compute_prefix_outputs_u64;
-use network::{compute_depth, load_json, nw_to_ops, save_json, split_layers, write_gpu_bin, Mode, CE};
+use network::{
+    compute_depth, load_json, nw_to_ops, save_json, split_layers, write_gpu_bin, Mode, CE,
+};
 use sat::verify_cadical_exact;
+use std::env;
+use std::path::PathBuf;
 use super_sat::{synthesize_from_prefix, SuperSatConfig};
 use surf64::{run_surf64, Surf64Config};
 use xpollinate::{best_wire_fix_reduction, sat_prune_redundant};
-use std::env;
-use std::path::PathBuf;
 
 fn parse_mode(s: &str) -> Mode {
     match s {
@@ -23,7 +25,9 @@ fn parse_mode(s: &str) -> Mode {
 }
 
 fn thread_count() -> usize {
-    std::thread::available_parallelism().map(|n| n.get()).unwrap_or(8)
+    std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(8)
 }
 
 fn load_layered(path: &str, expected_n: usize) -> Vec<CE> {
@@ -34,195 +38,404 @@ fn load_layered(path: &str, expected_n: usize) -> Vec<CE> {
 
 fn verify_exact_median_cg(n: usize, nw: &[CE]) -> Option<bool> {
     let (s1, s2) = compute_prefix_outputs_u64(n, Mode::Median, false, nw, 2_000_000)?;
-    if s1.is_empty() || s2.is_empty() { return Some(false); }
+    if s1.is_empty() || s2.is_empty() {
+        return Some(false);
+    }
     let m = n / 2;
     let ok = if n % 2 == 1 {
         s1.iter().all(|&x| ((x >> m) & 1) == 0) && s2.iter().all(|&x| ((x >> m) & 1) == 1)
     } else {
-        s1.iter().all(|&x| ((x >> (m - 1)) & 1) == 0 && ((x >> m) & 1) == 0)
-            && s2.iter().all(|&x| ((x >> (m - 1)) & 1) == 1 && ((x >> m) & 1) == 1)
+        s1.iter()
+            .all(|&x| ((x >> (m - 1)) & 1) == 0 && ((x >> m) & 1) == 0)
+            && s2
+                .iter()
+                .all(|&x| ((x >> (m - 1)) & 1) == 1 && ((x >> m) & 1) == 1)
     };
     Some(ok)
+}
+
+fn print_usage() {
+    eprintln!("sortforge — sorting and median comparator network synthesizer (N <= 64)\n");
+    eprintln!("Usage:");
+    eprintln!("  sortforge surf       <sort|median> <N> <sec> [--seed f] [--prefix-len P] [--sym 0|1] [--max-depth D] [--depth] [--escape R] [--threads T]");
+    eprintln!("  sortforge super-sat  <sort|median> <N> <d_rem> <sec> --seed f --prefix-len P [--sym 0|1] [--max-ce K] [--min-size] [--cegis]");
+    eprintln!("  sortforge xpollinate <sort|median> <file.json> [--out dir] [--tag TAG]");
+    eprintln!(
+        "  sortforge export     <sort|median> <N> <out.bin> --seed f [--prefix-len P] [--sym 0|1]"
+    );
+    eprintln!("  sortforge verify     <sort|median> <file.json>");
+}
+
+fn cmd_surf(args: &[String]) {
+    let mode = parse_mode(&args[2]);
+    let n: usize = args[3].parse().unwrap();
+    let seconds: f64 = args[4].parse().unwrap();
+
+    let mut sym = n % 2 == 0;
+    let mut threads = thread_count();
+    let mut seeds = Vec::new();
+    let mut prefix_len: Option<usize> = None;
+    let mut out_dir = PathBuf::from("forge_records");
+    let mut tag = format!("{mode:?}");
+    let mut depth_bias = false;
+    let mut max_depth = 999usize;
+    let mut escape_rate = 1000u64;
+    let mut rng = 42u64;
+
+    let mut i = 5;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--sym" => {
+                sym = args[i + 1] != "0";
+                i += 2;
+            }
+            "--threads" => {
+                threads = args[i + 1].parse().unwrap();
+                i += 2;
+            }
+            "--seed" => {
+                seeds.push(args[i + 1].clone());
+                i += 2;
+            }
+            "--prefix-len" => {
+                prefix_len = Some(args[i + 1].parse().unwrap());
+                i += 2;
+            }
+            "--out" => {
+                out_dir = PathBuf::from(&args[i + 1]);
+                i += 2;
+            }
+            "--tag" => {
+                tag = args[i + 1].clone();
+                i += 2;
+            }
+            "--depth" => {
+                depth_bias = true;
+                i += 1;
+            }
+            "--max-depth" => {
+                max_depth = args[i + 1].parse().unwrap();
+                i += 2;
+            }
+            "--escape" => {
+                escape_rate = args[i + 1].parse().unwrap();
+                i += 2;
+            }
+            "--rng" => {
+                rng = args[i + 1].parse().unwrap();
+                i += 2;
+            }
+            flag => panic!("unknown flag: {flag}"),
+        }
+    }
+    if n % 2 == 1 {
+        sym = false;
+    }
+
+    let (prefix, seed_ops) = if !seeds.is_empty() {
+        let plen = prefix_len.unwrap_or(0);
+        let pref = load_layered(&seeds[0], n)[..plen].to_vec();
+        let sops = seeds
+            .iter()
+            .map(|sf| nw_to_ops(n, &load_layered(sf, n)[plen..], sym))
+            .collect();
+        (pref, sops)
+    } else {
+        let plen = prefix_len.unwrap_or(n / 2);
+        let pref = (0..(n / 2))
+            .take(plen)
+            .map(|p| CE::new(2 * p, 2 * p + 1))
+            .collect();
+        (pref, Vec::new())
+    };
+
+    let (s1, s2) = compute_prefix_outputs_u64(n, mode, sym, &prefix, 2_000_000)
+        .expect("prefix image too large (>2M states); increase --prefix-len");
+
+    run_surf64(Surf64Config {
+        n,
+        mode,
+        sym,
+        threads,
+        seconds,
+        prefix,
+        states_primary: s1,
+        states_secondary: s2,
+        seed_ops,
+        max_depth,
+        depth_bias,
+        escape_rate,
+        out_dir,
+        tag,
+        base_seed: rng,
+    });
+}
+
+fn cmd_super_sat(args: &[String]) {
+    let mode = parse_mode(&args[2]);
+    let n: usize = args[3].parse().unwrap();
+    let d_rem: usize = args[4].parse().unwrap();
+    let timeout_sec: f64 = args[5].parse().unwrap();
+
+    let mut sym = n % 2 == 0;
+    let mut seed_file = String::new();
+    let mut plen = 0usize;
+    let mut max_ce: Option<usize> = None;
+    let mut minimize_size = false;
+    let mut use_cegis = false;
+    let mut out_dir = PathBuf::from("forge_records");
+    let mut tag = format!("SSAT_{mode:?}");
+
+    let mut i = 6;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--sym" => {
+                sym = args[i + 1] != "0";
+                i += 2;
+            }
+            "--seed" => {
+                seed_file = args[i + 1].clone();
+                i += 2;
+            }
+            "--prefix-len" => {
+                plen = args[i + 1].parse().unwrap();
+                i += 2;
+            }
+            "--max-ce" => {
+                max_ce = Some(args[i + 1].parse().unwrap());
+                i += 2;
+            }
+            "--min-size" => {
+                minimize_size = true;
+                i += 1;
+            }
+            "--cegis" => {
+                use_cegis = true;
+                i += 1;
+            }
+            "--out" => {
+                out_dir = PathBuf::from(&args[i + 1]);
+                i += 2;
+            }
+            "--tag" => {
+                tag = args[i + 1].clone();
+                i += 2;
+            }
+            flag => panic!("unknown flag: {flag}"),
+        }
+    }
+    if n % 2 == 1 {
+        sym = false;
+    }
+
+    let flat = load_layered(&seed_file, n);
+    let pref = &flat[..plen];
+    let (s1, s2) =
+        compute_prefix_outputs_u64(n, mode, sym, pref, 500_000).expect("prefix image too large");
+    let _ = std::fs::create_dir_all(&out_dir);
+
+    let cfg = SuperSatConfig {
+        n,
+        mode,
+        sym,
+        d_layers: d_rem,
+        max_ce: max_ce.map(|k| k.saturating_sub(pref.len())),
+        minimize_size,
+        use_cegis,
+        timeout_ms: (timeout_sec * 1000.0) as u64,
+        per_min_step_ms: ((timeout_sec * 500.0) as u64).max(2000),
+        seed: 42,
+    };
+
+    if let Some(full) = synthesize_from_prefix(&cfg, pref, &s1, &s2) {
+        let ok = verify_cadical_exact(n, mode, &full, 30_000);
+        println!("  [verify] CaDiCaL exact check: {ok:?}");
+        if ok == Some(true) {
+            let fname = format!("{tag}_N{n}_L{}_D{}.json", full.len(), compute_depth(&full));
+            let path = out_dir.join(&fname);
+            save_json(&path, n, &full);
+            println!("  saved verified -> {}", path.display());
+        }
+    }
+}
+
+fn cmd_xpollinate(args: &[String]) {
+    let mode = parse_mode(&args[2]);
+    let net = load_json(&args[3]);
+    let mut out_dir = PathBuf::from("forge_records");
+    let mut tag = format!("XPOL_N{}", net.n);
+
+    let mut i = 4;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--out" => {
+                out_dir = PathBuf::from(&args[i + 1]);
+                i += 2;
+            }
+            "--tag" => {
+                tag = args[i + 1].clone();
+                i += 2;
+            }
+            flag => panic!("unknown flag: {flag}"),
+        }
+    }
+
+    let _ = std::fs::create_dir_all(&out_dir);
+    let orig_l = net.nw.len();
+    let orig_d = compute_depth(&net.nw);
+    println!("xpollinate {:?} N={} ({}, {})", mode, net.n, orig_l, orig_d);
+
+    let pruned = sat_prune_redundant(net.n, mode, &net.nw, 3000);
+    println!(
+        "  [1] dead-gate prune: ({}, {}) -> ({}, {})",
+        orig_l,
+        orig_d,
+        pruned.len(),
+        compute_depth(&pruned)
+    );
+    if pruned.len() < orig_l {
+        let fname = format!(
+            "{tag}_PRUNED_N{}_L{}_D{}.json",
+            net.n,
+            pruned.len(),
+            compute_depth(&pruned)
+        );
+        save_json(out_dir.join(fname), net.n, &pruned);
+    }
+
+    if mode == Mode::Sort || net.n % 2 == 0 {
+        let (rl, rd, red) = best_wire_fix_reduction(net.n, mode, &pruned, true);
+        let ok_r = verify_cadical_exact(net.n - 1, mode, &red, 10_000);
+        println!(
+            "  [2] wire-fix N={} -> N={}: ({}, {}) verified={:?}",
+            net.n,
+            net.n - 1,
+            rl,
+            rd,
+            ok_r
+        );
+        if ok_r == Some(true) {
+            let fname = format!("{tag}_RED_N{}_L{rl}_D{rd}.json", net.n - 1);
+            save_json(out_dir.join(fname), net.n - 1, &red);
+        }
+    } else {
+        println!("  [2] wire-fix skipped (odd-N median pins 1 wire; even N-1 requires 2)");
+    }
+
+    if mode == Mode::Sort {
+        let med = sat_prune_redundant(net.n, Mode::Median, &pruned, 3000);
+        let ok_m = verify_cadical_exact(net.n, Mode::Median, &med, 10_000);
+        println!(
+            "  [3] sorter -> median N={}: ({}, {}) verified={:?}",
+            net.n,
+            med.len(),
+            compute_depth(&med),
+            ok_m
+        );
+        if ok_m == Some(true) {
+            let fname = format!(
+                "{tag}_MED_N{}_L{}_D{}.json",
+                net.n,
+                med.len(),
+                compute_depth(&med)
+            );
+            save_json(out_dir.join(fname), net.n, &med);
+        }
+    }
+}
+
+fn cmd_export(args: &[String]) {
+    let mode = parse_mode(&args[2]);
+    let n: usize = args[3].parse().unwrap();
+    let out_path = &args[4];
+
+    let mut sym = n % 2 == 0;
+    let mut seed_file = String::new();
+    let mut plen_opt: Option<usize> = None;
+
+    let mut i = 5;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--sym" => {
+                sym = args[i + 1] != "0";
+                i += 2;
+            }
+            "--seed" => {
+                seed_file = args[i + 1].clone();
+                i += 2;
+            }
+            "--prefix-len" => {
+                plen_opt = Some(args[i + 1].parse().unwrap());
+                i += 2;
+            }
+            flag => panic!("unknown flag: {flag}"),
+        }
+    }
+    if n % 2 == 1 {
+        sym = false;
+    }
+
+    let flat = load_layered(&seed_file, n);
+    let plen = plen_opt.unwrap_or(0);
+    let pref = &flat[..plen];
+    let seed_ops = nw_to_ops(n, &flat[plen..], sym);
+    let (s1, s2) =
+        compute_prefix_outputs_u64(n, mode, sym, pref, 2_000_000).expect("prefix image too large");
+    let bytes = write_gpu_bin(out_path, n, mode, sym, pref, &seed_ops, (&s1, &s2));
+    println!(
+        "exported {out_path}: N={n} mode={mode:?} sym={sym} pref={} tail_ops={} |O1|={} |O2|={} ({bytes} bytes)",
+        pref.len(),
+        seed_ops.len(),
+        s1.len(),
+        s2.len()
+    );
+}
+
+fn cmd_verify(args: &[String]) {
+    let mode = parse_mode(&args[2]);
+    let net = load_json(&args[3]);
+    let l = net.nw.len();
+    let d = compute_depth(&net.nw);
+
+    if mode == Mode::Median {
+        if let Some(ok) = verify_exact_median_cg(net.n, &net.nw) {
+            if ok {
+                println!("EXACT_CG64_PASS: Median N={} L={} D={}", net.n, l, d);
+                return;
+            }
+            eprintln!("FAIL: invalid Median network");
+            std::process::exit(1);
+        }
+    }
+
+    match verify_cadical_exact(net.n, mode, &net.nw, 60_000) {
+        Some(true) => println!(
+            "EXACT_SAT_UNSAT_PASS: {:?} N={} L={} D={}",
+            mode, net.n, l, d
+        ),
+        Some(false) => {
+            eprintln!("FAIL (SAT counterexample): invalid {:?} network", mode);
+            std::process::exit(1);
+        }
+        None => println!(
+            "SKIP (timeout or sat disabled): {:?} N={} L={} D={}",
+            mode, net.n, l, d
+        ),
+    }
 }
 
 fn main() {
     let args: Vec<String> = env::args().collect();
     if args.len() < 2 {
-        eprintln!("sortforge v0.8 — Valid-Manifold Surfing + Weight-Windowed ClusterGroup64 + Super-SAT (N <= 64)\n");
-        eprintln!("Usage:");
-        eprintln!("  sortforge surf       <sort|median> <N> <sec> [--seed f] [--prefix-len P] [--sym 0|1] [--max-depth D] [--depth] [--escape R] [--threads T]");
-        eprintln!("  sortforge super-sat  <sort|median> <N> <d_rem> <sec> --seed f --prefix-len P [--sym 0|1] [--max-ce K] [--min-size] [--cegis]");
-        eprintln!("  sortforge xpollinate <sort|median> <file.json> [--out dir] [--tag TAG]");
-        eprintln!("  sortforge export     <sort|median> <N> <out.bin> --seed f [--prefix-len P] [--sym 0|1]");
-        eprintln!("  sortforge verify     <sort|median> <file.json>");
+        print_usage();
         return;
     }
-
     match args[1].as_str() {
-        "surf" => {
-            let (mode, n, seconds) = (parse_mode(&args[2]), args[3].parse().unwrap(), args[4].parse().unwrap());
-            let (mut sym, mut threads, mut seeds, mut prefix_len) = (n % 2 == 0, thread_count(), Vec::new(), None);
-            let (mut out_dir, mut tag) = (PathBuf::from("forge_records"), format!("{mode:?}"));
-            let (mut depth_bias, mut max_depth, mut escape_rate, mut rng) = (false, 999usize, 1000u64, 42u64);
-            let mut i = 5;
-            while i < args.len() {
-                match args[i].as_str() {
-                    "--sym" => { sym = args[i + 1] != "0"; i += 2; }
-                    "--threads" => { threads = args[i + 1].parse().unwrap(); i += 2; }
-                    "--seed" => { seeds.push(args[i + 1].clone()); i += 2; }
-                    "--prefix-len" => { prefix_len = Some(args[i + 1].parse().unwrap()); i += 2; }
-                    "--out" => { out_dir = PathBuf::from(&args[i + 1]); i += 2; }
-                    "--tag" => { tag = args[i + 1].clone(); i += 2; }
-                    "--depth" => { depth_bias = true; i += 1; }
-                    "--max-depth" => { max_depth = args[i + 1].parse().unwrap(); i += 2; }
-                    "--escape" => { escape_rate = args[i + 1].parse().unwrap(); i += 2; }
-                    "--rng" => { rng = args[i + 1].parse().unwrap(); i += 2; }
-                    o => panic!("unknown flag: {o}"),
-                }
-            }
-            if n % 2 == 1 { sym = false; }
-            let (prefix, seed_ops) = if !seeds.is_empty() {
-                let plen = prefix_len.unwrap_or(0);
-                let pref = load_layered(&seeds[0], n)[..plen].to_vec();
-                let sops = seeds.iter().map(|sf| nw_to_ops(n, &load_layered(sf, n)[plen..], sym)).collect();
-                (pref, sops)
-            } else {
-                let plen = prefix_len.unwrap_or(n / 2);
-                let pref = (0..(n / 2)).take(plen).map(|p| CE::new(2 * p, 2 * p + 1)).collect();
-                (pref, Vec::new())
-            };
-            let (s1, s2) = compute_prefix_outputs_u64(n, mode, sym, &prefix, 2_000_000)
-                .expect("prefix image too large (>2M states); increase --prefix-len");
-            run_surf64(Surf64Config {
-                n, mode, sym, threads, seconds, prefix, states_primary: s1, states_secondary: s2,
-                seed_ops, max_depth, depth_bias, escape_rate, out_dir, tag, base_seed: rng,
-            });
-        }
-        "super-sat" => {
-            let (mode, n, d_rem, timeout_sec): (Mode, usize, usize, f64) = (
-                parse_mode(&args[2]), args[3].parse().unwrap(), args[4].parse().unwrap(), args[5].parse().unwrap(),
-            );
-            let (mut sym, mut seed_file, mut plen, mut max_ce): (_, _, _, Option<usize>) =
-                (n % 2 == 0, String::new(), 0usize, None);
-            let (mut minimize_size, mut use_cegis) = (false, false);
-            let (mut out_dir, mut tag) = (PathBuf::from("forge_records"), format!("SSAT_{mode:?}"));
-            let mut i = 6;
-            while i < args.len() {
-                match args[i].as_str() {
-                    "--sym" => { sym = args[i + 1] != "0"; i += 2; }
-                    "--seed" => { seed_file = args[i + 1].clone(); i += 2; }
-                    "--prefix-len" => { plen = args[i + 1].parse().unwrap(); i += 2; }
-                    "--max-ce" => { max_ce = Some(args[i + 1].parse().unwrap()); i += 2; }
-                    "--min-size" => { minimize_size = true; i += 1; }
-                    "--cegis" => { use_cegis = true; i += 1; }
-                    "--out" => { out_dir = PathBuf::from(&args[i + 1]); i += 2; }
-                    "--tag" => { tag = args[i + 1].clone(); i += 2; }
-                    o => panic!("unknown flag: {o}"),
-                }
-            }
-            if n % 2 == 1 { sym = false; }
-            let flat = load_layered(&seed_file, n);
-            let pref = &flat[..plen];
-            let (s1, s2) = compute_prefix_outputs_u64(n, mode, sym, pref, 500_000).expect("prefix image too large");
-            let _ = std::fs::create_dir_all(&out_dir);
-            let cfg = SuperSatConfig {
-                n, mode, sym, d_layers: d_rem,
-                max_ce: max_ce.map(|k| k.saturating_sub(pref.len())),
-                minimize_size, use_cegis,
-                timeout_ms: (timeout_sec * 1000.0) as u64,
-                per_min_step_ms: ((timeout_sec * 500.0) as u64).max(2000),
-                seed: 42,
-            };
-            if let Some(full) = synthesize_from_prefix(&cfg, pref, &s1, &s2) {
-                let ok = verify_cadical_exact(n, mode, &full, 30_000);
-                println!("  [VERIFY] CaDiCaL exact check: {:?}", ok);
-                if ok == Some(true) {
-                    let fname = format!("{}_N{}_L{}_D{}.json", tag, n, full.len(), compute_depth(&full));
-                    save_json(out_dir.join(&fname), n, &full);
-                    println!("  SAVED VERIFIED -> {}", out_dir.join(&fname).display());
-                }
-            }
-        }
-        "xpollinate" => {
-            let (mode, net) = (parse_mode(&args[2]), load_json(&args[3]));
-            let (mut out_dir, mut tag) = (PathBuf::from("forge_records"), format!("XPOL_N{}", net.n));
-            let mut i = 4;
-            while i < args.len() {
-                match args[i].as_str() {
-                    "--out" => { out_dir = PathBuf::from(&args[i + 1]); i += 2; }
-                    "--tag" => { tag = args[i + 1].clone(); i += 2; }
-                    o => panic!("unknown flag: {o}"),
-                }
-            }
-            let _ = std::fs::create_dir_all(&out_dir);
-            let (orig_l, orig_d) = (net.nw.len(), compute_depth(&net.nw));
-            println!("=== XPOLLINATE {:?} N={} ({}, {}) ===", mode, net.n, orig_l, orig_d);
-            let pruned = sat_prune_redundant(net.n, mode, &net.nw, 3000);
-            println!("  [1] Dead-gate prune: ({}, {}) -> ({}, {})", orig_l, orig_d, pruned.len(), compute_depth(&pruned));
-            if pruned.len() < orig_l {
-                save_json(out_dir.join(format!("{}_PRUNED_N{}_L{}_D{}.json", tag, net.n, pruned.len(), compute_depth(&pruned))), net.n, &pruned);
-            }
-            if mode == Mode::Sort || net.n % 2 == 0 {
-                let (rl, rd, red) = best_wire_fix_reduction(net.n, mode, &pruned, true);
-                let ok_r = verify_cadical_exact(net.n - 1, mode, &red, 10_000);
-                println!("  [2] Wire-fix N={} -> N={}: ({}, {}) verified={:?}", net.n, net.n - 1, rl, rd, ok_r);
-                if ok_r == Some(true) {
-                    save_json(out_dir.join(format!("{}_RED_N{}_L{}_D{}.json", tag, net.n - 1, rl, rd)), net.n - 1, &red);
-                }
-            } else {
-                println!("  [2] Wire-fix skipped (odd-N Median defines 1 wire; even N-1 requires 2)");
-            }
-            if mode == Mode::Sort {
-                let med = sat_prune_redundant(net.n, Mode::Median, &pruned, 3000);
-                let ok_m = verify_cadical_exact(net.n, Mode::Median, &med, 10_000);
-                println!("  [3] Sorter -> Median N={}: ({}, {}) verified={:?}", net.n, med.len(), compute_depth(&med), ok_m);
-                if ok_m == Some(true) {
-                    save_json(out_dir.join(format!("{}_MED_N{}_L{}_D{}.json", tag, net.n, med.len(), compute_depth(&med))), net.n, &med);
-                }
-            }
-        }
-        "export" => {
-            let (mode, n, out_path) = (parse_mode(&args[2]), args[3].parse().unwrap(), &args[4]);
-            let (mut sym, mut seed_file, mut plen_opt) = (n % 2 == 0, String::new(), None);
-            let mut i = 5;
-            while i < args.len() {
-                match args[i].as_str() {
-                    "--sym" => { sym = args[i + 1] != "0"; i += 2; }
-                    "--seed" => { seed_file = args[i + 1].clone(); i += 2; }
-                    "--prefix-len" => { plen_opt = Some(args[i + 1].parse().unwrap()); i += 2; }
-                    o => panic!("unknown flag: {o}"),
-                }
-            }
-            if n % 2 == 1 { sym = false; }
-            let flat = load_layered(&seed_file, n);
-            let plen = plen_opt.unwrap_or(0);
-            let (pref, seed_ops) = (&flat[..plen], nw_to_ops(n, &flat[plen..], sym));
-            let (s1, s2) = compute_prefix_outputs_u64(n, mode, sym, pref, 2_000_000).expect("prefix image too large");
-            let bytes = write_gpu_bin(out_path, n, mode, sym, pref, &seed_ops, (&s1, &s2));
-            println!(
-                "Exported {}: N={} mode={:?} sym={} pref={} tail_ops={} |O1|={} |O2|={} ({} bytes)",
-                out_path, n, mode, sym, pref.len(), seed_ops.len(), s1.len(), s2.len(), bytes
-            );
-        }
-        "verify" => {
-            let (mode, net) = (parse_mode(&args[2]), load_json(&args[3]));
-            let (l, d) = (net.nw.len(), compute_depth(&net.nw));
-            if mode == Mode::Median {
-                if let Some(ok) = verify_exact_median_cg(net.n, &net.nw) {
-                    if ok {
-                        println!("EXACT_CG64_PASS: Median N={} L={} D={}", net.n, l, d);
-                        return;
-                    }
-                    eprintln!("FAIL: invalid Median network!");
-                    std::process::exit(1);
-                }
-            }
-            match verify_cadical_exact(net.n, mode, &net.nw, 60_000) {
-                Some(true) => println!("EXACT_SAT_UNSAT_PASS: {:?} N={} L={} D={}", mode, net.n, l, d),
-                Some(false) => { eprintln!("FAIL (SAT counterexample): invalid {:?} network!", mode); std::process::exit(1); }
-                None => println!("SKIP (timeout or sat disabled): {:?} N={} L={} D={}", mode, net.n, l, d),
-            }
-        }
+        "surf" => cmd_surf(&args),
+        "super-sat" => cmd_super_sat(&args),
+        "xpollinate" => cmd_xpollinate(&args),
+        "export" => cmd_export(&args),
+        "verify" => cmd_verify(&args),
         other => panic!("unknown subcommand: {other}"),
     }
 }
