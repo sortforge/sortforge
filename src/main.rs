@@ -2,6 +2,7 @@ mod cegis_surf;
 mod cluster;
 mod codegen;
 mod network;
+mod prove_median;
 mod sat;
 mod super_sat;
 mod surf64;
@@ -13,6 +14,7 @@ use codegen::{emit_code, prune_and_schedule};
 use network::{
     compute_depth, load_json, nw_to_ops, save_json, split_layers, write_gpu_bin, Mode, CE,
 };
+use prove_median::{run_prove_median_depth, run_test_double_del, ProveMedianConfig};
 use sat::verify_cadical_exact;
 use std::env;
 use std::path::PathBuf;
@@ -95,6 +97,7 @@ fn print_usage() {
     eprintln!("  sortforge surf       <sort|median> <N> <sec> [--seed f] [--prefix-len P] [--sym 0|1] [--max-depth D] [--depth] [--escape R] [--threads T]");
     eprintln!("  sortforge cegis-surf sort <N> <sec> --seed f [--prefix-len P] [--sym 0|1] [--max-depth D] [--bridge B] [--depth] [--escape R] [--threads T]");
     eprintln!("  sortforge super-sat  <sort|median> <N> <d_rem> <sec> --seed f --prefix-len P [--sym 0|1] [--max-ce K] [--min-size] [--cegis]");
+    eprintln!("  sortforge prove-depth median <N> <D> [--timeout S] [--threads T] [--cegis] [--out dir] [--tag TAG]");
     eprintln!("  sortforge xpollinate <sort|median> <file.json> [--out dir] [--tag TAG]");
     eprintln!(
         "  sortforge export     <sort|median> <N> <out.bin> --seed f [--prefix-len P] [--sym 0|1]"
@@ -596,6 +599,80 @@ fn cmd_cegis_surf(args: &[String]) {
     });
 }
 
+fn cmd_prove_depth(args: &[String]) {
+    let mode = parse_mode(&args[2]);
+    assert_eq!(mode, Mode::Median, "prove-depth currently supports median");
+    let n: usize = args[3].parse().unwrap();
+    let target_depth: usize = args[4].parse().unwrap();
+
+    let mut prefix_layers = 2usize;
+    let mut max_ce: Option<usize> = None;
+    let mut per_prefix_timeout_sec = 60.0f64;
+    let mut threads = thread_count();
+    let mut use_cegis = false;
+    let mut out_dir = PathBuf::from("med_proofs");
+    let mut drat_dir: Option<PathBuf> = None;
+    let mut resume_file: Option<PathBuf> = None;
+    let mut tag = format!("MED_N{n}_D{target_depth}");
+
+    let mut i = 5;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--prefix-layers" => {
+                prefix_layers = args[i + 1].parse().unwrap();
+                i += 2;
+            }
+            "--max-ce" => {
+                max_ce = Some(args[i + 1].parse().unwrap());
+                i += 2;
+            }
+            "--timeout" => {
+                per_prefix_timeout_sec = args[i + 1].parse().unwrap();
+                i += 2;
+            }
+            "--threads" => {
+                threads = args[i + 1].parse().unwrap();
+                i += 2;
+            }
+            "--cegis" => {
+                use_cegis = true;
+                i += 1;
+            }
+            "--out" => {
+                out_dir = PathBuf::from(&args[i + 1]);
+                i += 2;
+            }
+            "--drat-dir" => {
+                drat_dir = Some(PathBuf::from(&args[i + 1]));
+                i += 2;
+            }
+            "--resume" => {
+                resume_file = Some(PathBuf::from(&args[i + 1]));
+                i += 2;
+            }
+            "--tag" => {
+                tag = args[i + 1].clone();
+                i += 2;
+            }
+            flag => panic!("unknown flag: {flag}"),
+        }
+    }
+
+    run_prove_median_depth(ProveMedianConfig {
+        n,
+        target_depth,
+        max_ce,
+        prefix_layers,
+        per_prefix_timeout_sec,
+        threads,
+        out_dir,
+        drat_dir,
+        resume_file,
+        tag,
+        use_cegis,
+    });
+}
+
 fn main() {
     let args: Vec<String> = env::args().collect();
     if args.len() < 2 {
@@ -606,6 +683,14 @@ fn main() {
         "surf" => cmd_surf(&args),
         "cegis-surf" => cmd_cegis_surf(&args),
         "super-sat" => cmd_super_sat(&args),
+        "prove-depth" => cmd_prove_depth(&args),
+        "test-del" => {
+            let n: usize = args[2].parse().unwrap();
+            let len: usize = args[3].parse().unwrap();
+            let max_del: usize = args[4].parse().unwrap();
+            let timeout: f64 = args.get(5).map(|s| s.parse().unwrap()).unwrap_or(60.0);
+            run_test_double_del(n, len, max_del, timeout);
+        }
         "xpollinate" => cmd_xpollinate(&args),
         "export" => cmd_export(&args),
         "verify" => cmd_verify(&args),

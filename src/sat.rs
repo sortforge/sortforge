@@ -25,6 +25,18 @@ mod imp {
             state: *mut c_void,
             cb: extern "C" fn(*mut c_void) -> c_int,
         );
+        fn ccadical_set_option(ptr: *mut CCaDiCaL, name: *const std::ffi::c_char, val: c_int);
+        fn ccadical_trace_proof(
+            ptr: *mut CCaDiCaL,
+            file: *mut c_void,
+            name: *const std::ffi::c_char,
+        ) -> c_int;
+        fn ccadical_close_proof(ptr: *mut CCaDiCaL);
+        fn fopen(
+            path: *const std::ffi::c_char,
+            mode: *const std::ffi::c_char,
+        ) -> *mut c_void;
+        fn fclose(file: *mut c_void) -> c_int;
     }
 
     extern "C" fn term_cb(state: *mut c_void) -> c_int {
@@ -59,6 +71,9 @@ mod imp {
         raw: *mut CCaDiCaL,
         nvars: i32,
         deadline: Box<Instant>,
+        proof_file: *mut c_void,
+        cnf_path: Option<std::path::PathBuf>,
+        cnf_clauses: Vec<Vec<i32>>,
     }
 
     impl Sat {
@@ -76,6 +91,59 @@ mod imp {
                 raw,
                 nvars: 0,
                 deadline,
+                proof_file: std::ptr::null_mut(),
+                cnf_path: None,
+                cnf_clauses: Vec::new(),
+            }
+        }
+
+        pub fn set_unsat_mode(&mut self) {
+            unsafe {
+                ccadical_set_option(self.raw, c"stabilize".as_ptr(), 0);
+                ccadical_set_option(self.raw, c"walk".as_ptr(), 0);
+            }
+        }
+
+        pub fn enable_drat_proof(&mut self, path: &std::path::Path) -> bool {
+            let Ok(cpath) = std::ffi::CString::new(path.to_string_lossy().as_bytes()) else {
+                return false;
+            };
+            let cmode = c"wb";
+            let fp = unsafe { fopen(cpath.as_ptr(), cmode.as_ptr()) };
+            if fp.is_null() {
+                return false;
+            }
+            self.proof_file = fp;
+            let mut cnf_p = path.to_path_buf();
+            cnf_p.set_extension("cnf");
+            self.cnf_path = Some(cnf_p);
+            unsafe {
+                ccadical_set_option(self.raw, c"binary".as_ptr(), 0);
+                ccadical_trace_proof(self.raw, fp, cpath.as_ptr()) != 0
+            }
+        }
+
+        pub fn close_drat_proof(&mut self) {
+            if !self.proof_file.is_null() {
+                unsafe {
+                    ccadical_close_proof(self.raw);
+                    fclose(self.proof_file);
+                }
+                self.proof_file = std::ptr::null_mut();
+            }
+            if let Some(ref cnf_p) = self.cnf_path.take() {
+                use std::io::Write;
+                if let Ok(f) = std::fs::File::create(cnf_p) {
+                    let mut w = std::io::BufWriter::new(f);
+                    let _ = writeln!(w, "p cnf {} {}", self.nvars, self.cnf_clauses.len());
+                    for cl in &self.cnf_clauses {
+                        for &l in cl {
+                            let _ = write!(w, "{l} ");
+                        }
+                        let _ = writeln!(w, "0");
+                    }
+                }
+                self.cnf_clauses.clear();
             }
         }
 
@@ -91,6 +159,9 @@ mod imp {
 
         #[inline(always)]
         pub fn add_clause(&mut self, lits: &[i32]) {
+            if self.cnf_path.is_some() {
+                self.cnf_clauses.push(lits.to_vec());
+            }
             unsafe {
                 for &l in lits {
                     ccadical_add(self.raw, l);
@@ -103,6 +174,15 @@ mod imp {
         pub fn add_fclause(&mut self, lits: &[FLit]) {
             if lits.contains(&FLit::True) {
                 return;
+            }
+            if self.cnf_path.is_some() {
+                let mut cl = Vec::with_capacity(lits.len());
+                for &fl in lits {
+                    if let FLit::Lit(l) = fl {
+                        cl.push(l);
+                    }
+                }
+                self.cnf_clauses.push(cl);
             }
             unsafe {
                 for &fl in lits {
@@ -234,6 +314,7 @@ mod imp {
 
     impl Drop for Sat {
         fn drop(&mut self) {
+            self.close_drat_proof();
             unsafe {
                 ccadical_release(self.raw);
             }
