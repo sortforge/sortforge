@@ -44,22 +44,47 @@ fn load_layered(path: &str, expected_n: usize) -> Vec<CE> {
     split_layers(&net.nw).into_iter().flatten().collect()
 }
 
-fn verify_exact_median_cg(n: usize, nw: &[CE]) -> Option<bool> {
-    let (s1, s2) = compute_prefix_outputs_u64(n, Mode::Median, false, nw, 2_000_000)?;
-    if s1.is_empty() || s2.is_empty() {
-        return Some(false);
-    }
-    let m = n / 2;
-    let ok = if n % 2 == 1 {
-        s1.iter().all(|&x| ((x >> m) & 1) == 0) && s2.iter().all(|&x| ((x >> m) & 1) == 1)
-    } else {
-        s1.iter()
-            .all(|&x| ((x >> (m - 1)) & 1) == 0 && ((x >> m) & 1) == 0)
-            && s2
+fn verify_exact_cg64(n: usize, mode: Mode, nw: &[CE]) -> Option<bool> {
+    let (s1, s2) = compute_prefix_outputs_u64(n, mode, false, nw, 2_000_000)?;
+    match mode {
+        Mode::Median => {
+            if s1.is_empty() || s2.is_empty() {
+                return Some(false);
+            }
+            let m = n / 2;
+            let ok = if n % 2 == 1 {
+                s1.iter().all(|&x| ((x >> m) & 1) == 0) && s2.iter().all(|&x| ((x >> m) & 1) == 1)
+            } else {
+                s1.iter()
+                    .all(|&x| ((x >> (m - 1)) & 1) == 0 && ((x >> m) & 1) == 0)
+                    && s2
+                        .iter()
+                        .all(|&x| ((x >> (m - 1)) & 1) == 1 && ((x >> m) & 1) == 1)
+            };
+            Some(ok)
+        }
+        Mode::TopK(k) => {
+            if s1.is_empty() {
+                return Some(false);
+            }
+            let target = (((1u128 << k) - 1) << (n - k)) as u64;
+            Some(s1.iter().all(|&x| x == target))
+        }
+        Mode::Trimmed(t) => {
+            if s1.is_empty() || s2.is_empty() {
+                return Some(false);
+            }
+            let top_target = (((1u128 << t) - 1) << (n - t)) as u64;
+            let bot_mask = ((1u128 << t) - 1) as u64;
+            let mid_hi = (((1u128 << (n - t)) - 1) << t) as u64;
+            let ok1 = s1.iter().all(|&x| x == top_target);
+            let ok2 = s2
                 .iter()
-                .all(|&x| ((x >> (m - 1)) & 1) == 1 && ((x >> m) & 1) == 1)
-    };
-    Some(ok)
+                .all(|&x| (x & bot_mask) == 0 && (x & mid_hi) == mid_hi);
+            Some(ok1 && ok2)
+        }
+        Mode::Sort => None,
+    }
 }
 
 fn print_usage() {
@@ -409,13 +434,13 @@ fn cmd_verify(args: &[String]) {
     let l = net.nw.len();
     let d = compute_depth(&net.nw);
 
-    if mode == Mode::Median {
-        if let Some(ok) = verify_exact_median_cg(net.n, &net.nw) {
+    if matches!(mode, Mode::Median | Mode::TopK(_) | Mode::Trimmed(_)) {
+        if let Some(ok) = verify_exact_cg64(net.n, mode, &net.nw) {
             if ok {
-                println!("EXACT_CG64_PASS: Median N={} L={} D={}", net.n, l, d);
+                println!("EXACT_CG64_PASS: {:?} N={} L={} D={}", mode, net.n, l, d);
                 return;
             }
-            eprintln!("FAIL: invalid Median network");
+            eprintln!("FAIL: invalid {:?} network", mode);
             std::process::exit(1);
         }
     }

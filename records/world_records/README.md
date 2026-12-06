@@ -1,13 +1,21 @@
-# Verified Median Networks
+# Verified Sorting & Median World Records
 
-29 strictly nondominated median networks across `N = 29..61` improving on the public [`bertdobbelaere/SorterHunter`](https://github.com/bertdobbelaere/SorterHunter) archive (71 fewer comparators total at equal or lower depth).
+33 strictly nondominated networks across `N = 29..64` (32 Median + 1 full Sorting network) improving on the public [`bertdobbelaere/SorterHunter`](https://github.com/bertdobbelaere/SorterHunter) archive (86 fewer comparators total at equal or lower depth).
 
-Every file is in SorterHunter JSON format (`{"N", "L", "D", "nw"}`) and verified across all $2^N$ binary inputs by both `sortforge verify` and the standalone C++17 verifier (`scripts/verify_exact_median.cpp`), plus CaDiCaL Tseitin UNSAT proofs (`scripts/verify_sat.py`) for `N = 29..48`.
+Every file is in SorterHunter JSON format (`{"N", "L", "D", "nw"}`) and verified across all $2^N$ binary inputs by `sortforge verify` plus the standalone C++17 verifier (`scripts/verify_exact_median.cpp`) for all 32 Median networks, and CaDiCaL Tseitin UNSAT proofs (`scripts/verify_sat.py` / `sortforge verify sort`) for `Sort_39_262_16` and `N = 29..48`.
 
 ```bash
 g++ -O3 -std=c++17 scripts/verify_exact_median.cpp -o /tmp/verify_exact_median
-/tmp/verify_exact_median records/world_records/*.json
+/tmp/verify_exact_median records/world_records/Median_*.json
 ```
+
+## Sorting Networks
+
+| File | N | `(L, D)` | Previous best at `D` | Delta | Proof |
+|---|---:|---:|---:|---:|---|
+| `Sort_39_262_16.json` | 39 | (262, 16) | (263, 16) | -1 CE | CaDiCaL UNSAT $2^{39}$ |
+
+## Median Networks
 
 | File | N | `(L, D)` | Previous best at `D` | Delta | Proof |
 |---|---:|---:|---:|---:|---|
@@ -40,3 +48,6 @@ g++ -O3 -std=c++17 scripts/verify_exact_median.cpp -o /tmp/verify_exact_median
 | `Median_60_318_19.json` | 60 | (318, 19) | (323, 19) | -5 CEs | Rust + C++17 $2^{60}$ |
 | `Median_61_320_21.json` | 61 | (320, 21) | (321, 21) | -1 CE | Rust + C++17 $2^{61}$ |
 | `Median_61_323_20.json` | 61 | (323, 20) | (330, 20) | -7 CEs | Rust + C++17 $2^{61}$ |
+| `Median_62_345_19.json` | 62 | (345, 19) | (350, 19) | -5 CEs | Rust + C++17 $2^{62}$ |
+| `Median_63_351_20.json` | 63 | (351, 20) | (356, 20) | -5 CEs | Rust + C++17 $2^{63}$ |
+| `Median_64_358_19.json` | 64 | (358, 19) | (362, 19) | -4 CEs | Rust + C++17 $2^{64}$ |

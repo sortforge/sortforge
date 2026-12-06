@@ -65,7 +65,12 @@ pub fn prune_half_gates(n: usize, mode: Mode, nw: &[CE]) -> Vec<PrunedGate> {
     rev
 }
 
-fn eval_liveness(n: usize, outputs: &[bool], gates: &[PrunedGate], order: &[usize]) -> (usize, usize) {
+fn eval_liveness(
+    n: usize,
+    outputs: &[bool],
+    gates: &[PrunedGate],
+    order: &[usize],
+) -> (usize, usize) {
     let mut last_pos = vec![usize::MAX; n];
     for (pos, &g) in order.iter().enumerate() {
         last_pos[gates[g].a] = pos;
@@ -212,9 +217,16 @@ pub fn emit_code(sched: &ScheduledNet, nw_orig: &[CE], target: &str) -> String {
         "c" => {
             out.push_str(&format!(
                 "/* N={} {:?}: {} CEs ({} min/max ops), peak_live={} */\n",
-                sched.n, sched.mode, sched.gates.len(), sched.min_max_ops, sched.peak_live_opt
+                sched.n,
+                sched.mode,
+                sched.gates.len(),
+                sched.min_max_ops,
+                sched.peak_live_opt
             ));
-            out.push_str(&format!("static double select_{}(const double *b) {{\n", sched.n));
+            out.push_str(&format!(
+                "static double select_{}(const double *b) {{\n",
+                sched.n
+            ));
             let mut loaded = vec![false; sched.n];
             for g in &sched.gates {
                 for w in [g.a, g.b] {
@@ -237,13 +249,20 @@ pub fn emit_code(sched: &ScheduledNet, nw_orig: &[CE], target: &str) -> String {
         "pytorch" => {
             out.push_str(&format!(
                 "# N={} {:?}: {} CEs ({} min/max ops), peak_live={}\n",
-                sched.n, sched.mode, sched.gates.len(), sched.min_max_ops, sched.peak_live_opt
+                sched.n,
+                sched.mode,
+                sched.gates.len(),
+                sched.min_max_ops,
+                sched.peak_live_opt
             ));
             out.push_str("NETWORK = (\n");
             for ch in sched.gates.chunks(6) {
                 out.push_str("    ");
                 for g in ch {
-                    out.push_str(&format!("({}, {}, {}, {}), ", g.a, g.b, g.keep_lo, g.keep_hi));
+                    out.push_str(&format!(
+                        "({}, {}, {}, {}), ",
+                        g.a, g.b, g.keep_lo, g.keep_hi
+                    ));
                 }
                 out.push('\n');
             }
@@ -265,7 +284,10 @@ pub fn emit_code(sched: &ScheduledNet, nw_orig: &[CE], target: &str) -> String {
             for (li, layer) in layers.iter().enumerate() {
                 let lefts: Vec<String> = layer.iter().map(|c| format!("a[{}]", c.i)).collect();
                 let rights: Vec<String> = layer.iter().map(|c| format!("a[{}]", c.j)).collect();
-                out.push_str(&format!("    # Layer {li} ({} parallel comparisons)\n", layer.len()));
+                out.push_str(&format!(
+                    "    # Layer {li} ({} parallel comparisons)\n",
+                    layer.len()
+                ));
                 out.push_str(&format!(
                     "    lo, hi = cond_swap(sfix.Array.create_from([{}]), sfix.Array.create_from([{}]))\n",
                     lefts.join(", "),
@@ -291,7 +313,10 @@ pub fn emit_code(sched: &ScheduledNet, nw_orig: &[CE], target: &str) -> String {
             ));
             out.push_str("pub fn oblivious_select(w: &mut [tfhe::FheUint16]) {\n");
             for (li, layer) in layers.iter().enumerate() {
-                out.push_str(&format!("    // Layer {li} ({} parallel PBS min/max pairs)\n", layer.len()));
+                out.push_str(&format!(
+                    "    // Layer {li} ({} parallel PBS min/max pairs)\n",
+                    layer.len()
+                ));
                 for c in layer {
                     out.push_str(&format!(
                         "    {{ let (lo, hi) = (w[{}].min(&w[{}]), w[{}].max(&w[{}])); w[{}] = lo; w[{}] = hi; }}\n",

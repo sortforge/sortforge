@@ -390,19 +390,19 @@ pub fn compute_prefix_outputs_u64(
             let w_hi = n - t;
             let need_hi = !sym;
             let cap = max_states.saturating_mul(20).max(40_000_000);
-            let mut cg = ClusterGroup64::new_weight_windowed(
-                n,
-                w_lo,
-                if need_hi { w_hi } else { w_lo },
-                cap,
-            );
-            cg.apply_prefix(prefix);
-            if cg.overflowed {
+            let mut cg_lo = ClusterGroup64::new_weight_windowed(n, w_lo, w_lo, cap);
+            cg_lo.apply_prefix(prefix);
+            if cg_lo.overflowed {
                 return None;
             }
-            let s1 = cg.materialize_weight(w_lo, max_states)?;
+            let s1 = cg_lo.materialize_weight(w_lo, max_states)?;
             let s2 = if need_hi {
-                cg.materialize_weight(w_hi, max_states)?
+                let mut cg_hi = ClusterGroup64::new_weight_windowed(n, w_hi, w_hi, cap);
+                cg_hi.apply_prefix(prefix);
+                if cg_hi.overflowed {
+                    return None;
+                }
+                cg_hi.materialize_weight(w_hi, max_states)?
             } else {
                 Vec::new()
             };

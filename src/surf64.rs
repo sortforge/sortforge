@@ -529,15 +529,19 @@ pub fn run_surf64(cfg: Surf64Config) -> Vec<(usize, usize, Vec<CE>)> {
             }
 
             let mut cand = Vec::with_capacity(cur_ops.len() + 16);
-            let (mut local_evals, mut local_accepts, mut steps_since_esc) = (0u64, 0u64, 0u64);
+            let (mut local_evals, mut local_iters, mut local_accepts, mut steps_since_esc) =
+                (0u64, 0u64, 0u64, 0u64);
             let mut best_l_seen = count_ops_ce(prefix.len(), &cur_ops);
 
             while !stop.load(Ordering::Relaxed) {
-                if (local_evals & 4095) == 0 {
+                if (local_iters & 4095) == 0 {
                     if Instant::now() >= deadline {
                         break;
                     }
-                    tot_evals.fetch_add(4096, Ordering::Relaxed);
+                    if local_evals > 0 {
+                        tot_evals.fetch_add(local_evals, Ordering::Relaxed);
+                        local_evals = 0;
+                    }
                     tot_accepts.fetch_add(local_accepts, Ordering::Relaxed);
                     local_accepts = 0;
                     if count_ops_ce(prefix.len(), &cur_ops) > best_l_seen + 6 && rng.usize(100) < 25
@@ -550,6 +554,7 @@ pub fn run_surf64(cfg: Surf64Config) -> Vec<(usize, usize, Vec<CE>)> {
                         }
                     }
                 }
+                local_iters += 1;
 
                 cand.clear();
                 cand.extend_from_slice(&cur_ops);
