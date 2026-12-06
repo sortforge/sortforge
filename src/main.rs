@@ -6,6 +6,7 @@ mod prove_median;
 mod sat;
 mod super_sat;
 mod surf64;
+mod xor_forge;
 mod xpollinate;
 
 use cegis_surf::{run_cegis_surf, CegisSurfConfig};
@@ -20,6 +21,7 @@ use std::env;
 use std::path::PathBuf;
 use super_sat::{synthesize_from_prefix, SuperSatConfig};
 use surf64::{run_surf64, Surf64Config};
+use xor_forge::{run_fhe_gpu_suite, run_xor_forge, XorTask};
 use xpollinate::{best_wire_fix_reduction, sat_prune_redundant};
 
 fn parse_mode(s: &str) -> Mode {
@@ -613,6 +615,7 @@ fn cmd_prove_depth(args: &[String]) {
     let mut out_dir = PathBuf::from("med_proofs");
     let mut drat_dir: Option<PathBuf> = None;
     let mut resume_file: Option<PathBuf> = None;
+    let mut shard_mod: Option<(usize, usize)> = None;
     let mut tag = format!("MED_N{n}_D{target_depth}");
 
     let mut i = 5;
@@ -650,6 +653,12 @@ fn cmd_prove_depth(args: &[String]) {
                 resume_file = Some(PathBuf::from(&args[i + 1]));
                 i += 2;
             }
+            "--shard-mod" => {
+                let rem: usize = args[i + 1].parse().unwrap();
+                let m: usize = args[i + 2].parse().unwrap();
+                shard_mod = Some((rem, m));
+                i += 3;
+            }
             "--tag" => {
                 tag = args[i + 1].clone();
                 i += 2;
@@ -668,6 +677,7 @@ fn cmd_prove_depth(args: &[String]) {
         out_dir,
         drat_dir,
         resume_file,
+        shard_mod,
         tag,
         use_cegis,
     });
@@ -684,6 +694,43 @@ fn main() {
         "cegis-surf" => cmd_cegis_surf(&args),
         "super-sat" => cmd_super_sat(&args),
         "prove-depth" => cmd_prove_depth(&args),
+        "fhe-gpu-suite" => {
+            let out_dir = args
+                .get(2)
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("records/gpu_fhe"));
+            run_fhe_gpu_suite(&out_dir);
+        }
+        "xor-forge" => {
+            let task = XorTask::parse(&args[2]);
+            let n: usize = args[3].parse().unwrap();
+            let depth: usize = args[4].parse().unwrap();
+            let mut pow2 = false;
+            let mut fixed_masks: Option<Vec<usize>> = None;
+            let mut scan_trials = 0usize;
+            let mut timeout = 60.0f64;
+            let mut out_dir = PathBuf::from("xor_kernels");
+            let mut i = 5;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--pow2" => { pow2 = true; i += 1; }
+                    "--masks" => {
+                        fixed_masks = Some(
+                            args[i + 1]
+                                .split(',')
+                                .map(|x| x.parse::<usize>().unwrap())
+                                .collect(),
+                        );
+                        i += 2;
+                    }
+                    "--scan" => { scan_trials = args[i + 1].parse().unwrap(); i += 2; }
+                    "--timeout" => { timeout = args[i + 1].parse().unwrap(); i += 2; }
+                    "--out" => { out_dir = PathBuf::from(&args[i + 1]); i += 2; }
+                    flag => panic!("unknown xor-forge flag: {flag}"),
+                }
+            }
+            run_xor_forge(n, task, depth, pow2, fixed_masks.as_deref(), scan_trials, timeout, &out_dir);
+        }
         "test-del" => {
             let n: usize = args[2].parse().unwrap();
             let len: usize = args[3].parse().unwrap();

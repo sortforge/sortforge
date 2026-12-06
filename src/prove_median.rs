@@ -128,6 +128,10 @@ impl PrefixRec {
     fn total_states(&self) -> usize {
         self.o_lo.len() + self.o_hi.len()
     }
+
+    fn nw_key(&self) -> Vec<(u8, u8)> {
+        self.nw.iter().map(|e| (e.i, e.j)).collect()
+    }
 }
 
 #[inline(always)]
@@ -532,13 +536,14 @@ fn expand_one_layer(n: usize, parent: &PrefixRec, size_bounded: bool) -> Vec<Pre
 /// because 2-slice direct+dual subsumption (with optional `|A| <= |B|` size guard) is transitive).
 fn prune_frontier_parallel(
     n: usize,
-    recs: Vec<PrefixRec>,
+    mut recs: Vec<PrefixRec>,
     threads: usize,
     size_bounded: bool,
 ) -> Vec<PrefixRec> {
     if recs.len() < 400 || threads <= 1 {
         return prune_frontier(n, recs, size_bounded);
     }
+    recs.sort_by_key(|r| r.nw_key());
     let chunk_size = (recs.len() + threads - 1) / threads;
     let chunks: Vec<Vec<PrefixRec>> = recs.chunks(chunk_size).map(|c| c.to_vec()).collect();
     let merged = Arc::new(Mutex::new(Vec::<PrefixRec>::new()));
@@ -555,12 +560,12 @@ fn prune_frontier_parallel(
     prune_frontier(n, combined, size_bounded)
 }
 
-/// Prune a list of prefixes to an exact minimal non-subsumed frontier (sorted smallest-state first).
+/// Prune a list of prefixes to an exact minimal non-subsumed frontier (deterministic order).
 fn prune_frontier(n: usize, mut recs: Vec<PrefixRec>, size_bounded: bool) -> Vec<PrefixRec> {
     if size_bounded {
-        recs.sort_by_key(|r| (r.nw.len(), r.total_states()));
+        recs.sort_by_key(|r| (r.nw.len(), r.total_states(), r.nw_key()));
     } else {
-        recs.sort_by_key(|r| (r.total_states(), r.nw.len()));
+        recs.sort_by_key(|r| (r.total_states(), r.nw.len(), r.nw_key()));
     }
     let mut kept: Vec<PrefixRec> = Vec::new();
     for cand in recs {
@@ -1027,6 +1032,7 @@ pub struct ProveMedianConfig {
     pub out_dir: PathBuf,
     pub drat_dir: Option<PathBuf>,
     pub resume_file: Option<PathBuf>,
+    pub shard_mod: Option<(usize, usize)>, // (rem, mod) for multi-host exact sharding
     pub tag: String,
     pub use_cegis: bool,
 }
@@ -1131,9 +1137,18 @@ pub fn run_prove_median_depth(cfg: ProveMedianConfig) {
     let max_st = frontier.iter().map(|r| r.total_states()).max().unwrap_or(0);
     let d_rem = cfg.target_depth - cfg.prefix_layers;
     let total = frontier.len();
+    let mut fhash: u64 = 14695981039346656037;
+    for r in &frontier {
+        for e in &r.nw {
+            fhash ^= ((e.i as u64) << 8) | (e.j as u64);
+            fhash = fhash.wrapping_mul(1099511628211);
+        }
+        fhash ^= 0xff;
+        fhash = fhash.wrapping_mul(1099511628211);
+    }
     println!(
-        "  [SAT] Solving {} exact prefixes with d_rem={} (states {min_st}..{max_st}) [multi-layer cone + adaptive cube-and-conquer]...",
-        total, d_rem
+        "  [SAT] Solving {} exact prefixes (frontier_hash={:016x}) with d_rem={} (states {min_st}..{max_st}) [multi-layer cone + adaptive cube-and-conquer]...",
+        total, fhash, d_rem
     );
 
     #[derive(Clone)]
@@ -1160,9 +1175,14 @@ pub fn run_prove_median_depth(cfg: ProveMedianConfig) {
         }
     }
     let mut init_q = VecDeque::with_capacity(total);
+    let mut shard_total = 0usize;
     let prefix_rem: Vec<AtomicUsize> = (0..total)
         .map(|idx| {
-            if resumed_done.contains(&idx) {
+            let in_shard = cfg
+                .shard_mod
+                .map(|(rem, m)| idx % m == rem)
+                .unwrap_or(true);
+            if !in_shard || resumed_done.contains(&idx) {
                 AtomicUsize::new(0)
             } else {
                 AtomicUsize::new(1)
@@ -1170,6 +1190,14 @@ pub fn run_prove_median_depth(cfg: ProveMedianConfig) {
         })
         .collect();
     for idx in 0..total {
+        let in_shard = cfg
+            .shard_mod
+            .map(|(rem, m)| idx % m == rem)
+            .unwrap_or(true);
+        if !in_shard {
+            continue;
+        }
+        shard_total += 1;
         if !resumed_done.contains(&idx) {
             init_q.push_back(WorkItem {
                 prefix_idx: idx,
@@ -1178,6 +1206,12 @@ pub fn run_prove_median_depth(cfg: ProveMedianConfig) {
                 split_depth: 0,
             });
         }
+    }
+    if let Some((rem, m)) = cfg.shard_mod {
+        println!(
+            "  [SHARD] Running shard {rem}/{m}: {shard_total}/{total} prefixes ({} remaining).",
+            init_q.len()
+        );
     }
     if !resumed_done.is_empty() {
         println!(
@@ -1323,7 +1357,8 @@ pub fn run_prove_median_depth(cfg: ProveMedianConfig) {
                 let cube_timeout_ms = match item.split_depth {
                     0 => timeout_ms,
                     1 => timeout_ms.saturating_mul(2),
-                    _ => timeout_ms.saturating_mul(8),
+                    2 => timeout_ms.saturating_mul(15),
+                    _ => timeout_ms.saturating_mul(40),
                 };
                 let res = if tail_max_ce == Some(usize::MAX) {
                     Some(None)
