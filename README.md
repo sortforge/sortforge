@@ -1,32 +1,37 @@
 # sortforge
 
-Fast comparator network synthesis, formal optimality proving, and hardware codegen in Rust, CUDA, and CaDiCaL.
+Comparator network synthesis, formal optimality proving, and code generation in zero-dependency Rust, CUDA, and CaDiCaL.
 
-Data-oblivious comparator networks run the exact same compare-and-swap schedule on every input. That makes them ideal anywhere branches are expensive or forbidden: GPU warp kernels, homomorphic encryption, multi-party computation, and branchless SIMD filters. `sortforge` finds smaller and shallower networks than classical textbook constructions, proves lower bounds with machine-checkable certificates, and compiles verified circuits straight into production targets.
+`sortforge` searches for minimal-size and minimal-depth data-oblivious networks up to `N = 64`, proves exact lower bounds with independently verifiable DRAT and Lean 4 certificates, and exports verified circuits for branchless SIMD, GPU warps, and encrypted computation.
 
-## Core capabilities
-
-**Network discovery** — Evolves and SAT-synthesizes `Sort`, `Median`, `Top-k`, `Halver`, and `TrimmedMean` networks up to `N = 64` across CPU and CUDA. Includes dozens of new verified world records in `records/world_records/`.
-
-**Certified optimality proofs** — Proves exact depth and size-at-depth lower bounds for median networks, including the first new median optimality results since Smith 1996: `DM(10) = 6`, `DM(11) = 8`, `DM(12) = 7`, and `M_6(10) = 24`. Every SAT refutation emits paired CNF and DRAT proofs checked by an independent verifier, while the general reduction theorems are formalized in Lean 4 with zero `sorry`.
-
-**GPU and FHE circuit compilation** — Synthesizes hardware-native Pure-XOR schedules for CUDA warp shuffles and CKKS SIMD rotations, plus half-gate pruned circuits for Zama `TFHE-rs` and `MP-SPDZ`. Real encrypted `TFHE-rs` benchmarks in `benches/tfhe_bench/` run **1.33× to 3.60× faster** than Bitonic Sort on `N = 16`, and generated code ships with built-in 0-1 Principle proof tests.
-
-## Quick start
+## Build
 
 ```bash
 ./scripts/build-cadical.sh
 cargo build --release
+```
 
+Pure Rust builds with `cargo build --release --no-default-features`.
+
+## Usage
+
+```bash
+# Verify any network across all 2^N inputs
 ./target/release/sortforge verify median records/world_records/Median_61_323_20.json
+
+# Prove exact lower bounds with CNF + DRAT certificates
 ./target/release/sortforge prove-depth median 10 5 --drat-dir /tmp/dm10
-./target/release/sortforge fhe-gpu-suite records/gpu_fhe
-./target/release/sortforge codegen topk:8 records/oblivious/Top8_64_249_16.json --target tfhe
+
+# Synthesize hardware-topology Pure-XOR circuits
+./target/release/sortforge xor-forge topk:8 32 11 --pow2
+
+# Export pruned circuits with built-in 0-1 Principle tests
+./target/release/sortforge codegen sort records/optimal_sort/Sort_16_61_9.json --target cuda-sort
 ```
 
 ## Layout
 
-- `src/` and `cuda/` — Core Rust synthesizer, SAT prover, Pure-XOR solver, codegen, and CUDA surfer.
-- `proofs/` and `tools/` — Lean 4 formalization and standalone C++17 DRAT proof checker.
-- `records/` — Verified world records, optimal small-`N` sorters, oblivious selection networks, and GPU/FHE kernels.
-- `benches/` and `scripts/` — Real `TFHE-rs` benchmark harness, build scripts, and independent verifiers.
+- `src/`, `cuda/` — Synthesizer, SAT prover, Pure-XOR solver, verifier, and codegen.
+- `proofs/`, `tools/` — Lean 4 reduction theorems and standalone DRAT proof checker.
+- `records/` — Verified world records, optimal small-`N` networks, and generated circuits.
+- `scripts/` — Build helpers and independent clean-room verifiers.
