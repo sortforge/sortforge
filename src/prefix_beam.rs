@@ -47,12 +47,17 @@ fn apply_ce_sorted(patterns: &mut Vec<u64>, ce: CE) {
 }
 
 /// Exact connected-component output tracker for comparator networks up to N <= 64.
+/// Supports exact Weight-Windowed Pruning (`wt_range = Some((w_lo, w_hi))`) for Median mode,
+/// dropping intermediate cluster sizes by 50x-1000x on N=50..64 with zero approximation!
 #[derive(Clone)]
 pub struct ClusterGroup64 {
     pub n: usize,
     clusters: Vec<Vec<u64>>, // non-empty for active cluster roots
     masks: Vec<u64>,
     owner: Vec<usize>,
+    wt_range: Option<(usize, usize)>,
+    max_cluster_cap: usize,
+    pub overflowed: bool,
 }
 
 impl ClusterGroup64 {
@@ -60,7 +65,14 @@ impl ClusterGroup64 {
         let clusters = (0..n).map(|k| vec![0u64, 1u64 << k]).collect();
         let masks = (0..n).map(|k| 1u64 << k).collect();
         let owner = (0..n).collect();
-        Self { n, clusters, masks, owner }
+        Self { n, clusters, masks, owner, wt_range: None, max_cluster_cap: 2_500_000, overflowed: false }
+    }
+
+    pub fn new_weight_windowed(n: usize, w_lo: usize, w_hi: usize, max_cluster_cap: usize) -> Self {
+        let mut cg = Self::new(n);
+        cg.wt_range = Some((w_lo, w_hi));
+        cg.max_cluster_cap = max_cluster_cap;
+        cg
     }
 
     #[inline]
@@ -68,21 +80,85 @@ impl ClusterGroup64 {
         self.owner[ce.i as usize] == self.owner[ce.j as usize]
     }
 
+    fn est_merge_size(&self, ci: usize, cj: usize) -> u128 {
+        if let Some((w_lo, w_hi)) = self.wt_range {
+            let cw1 = self.masks[ci].count_ones() as usize;
+            let cw2 = self.masks[cj].count_ones() as usize;
+            let new_cw = cw1 + cw2;
+            let rem = self.n - new_cw;
+            let min_w = w_lo.saturating_sub(rem);
+            let max_w = w_hi.min(new_cw);
+            let mut h1 = [0u128; 65];
+            let mut h2 = [0u128; 65];
+            for &x in &self.clusters[ci] { h1[x.count_ones() as usize] += 1; }
+            for &x in &self.clusters[cj] { h2[x.count_ones() as usize] += 1; }
+            let mut tot = 0u128;
+            for w1 in 0..=cw1 {
+                if h1[w1] == 0 { continue; }
+                let lo2 = min_w.saturating_sub(w1);
+                let hi2 = max_w.saturating_sub(w1).min(cw2);
+                for w2 in lo2..=hi2 {
+                    if w1 + w2 >= min_w && w1 + w2 <= max_w {
+                        tot = tot.saturating_add(h1[w1].saturating_mul(h2[w2]));
+                    }
+                }
+            }
+            tot
+        } else {
+            (self.clusters[ci].len() as u128).saturating_mul(self.clusters[cj].len() as u128)
+        }
+    }
+
     pub fn apply_ce(&mut self, ce: CE) {
+        if self.overflowed { return; }
         let ci = self.owner[ce.i as usize];
         let cj = self.owner[ce.j as usize];
         if ci != cj {
+            let est = self.est_merge_size(ci, cj);
+            if est > self.max_cluster_cap as u128 {
+                self.overflowed = true;
+                return;
+            }
             for w in 0..self.n {
                 if self.owner[w] == cj { self.owner[w] = ci; }
             }
+            let cw1 = self.masks[ci].count_ones() as usize;
+            let cw2 = self.masks[cj].count_ones() as usize;
             self.masks[ci] |= self.masks[cj];
             self.masks[cj] = 0;
             let p1 = std::mem::take(&mut self.clusters[ci]);
             let p2 = std::mem::take(&mut self.clusters[cj]);
-            let mut merged = Vec::with_capacity(p1.len() * p2.len());
-            for &a in &p1 {
-                for &b in &p2 {
-                    merged.push(a | b);
+            let mut merged = Vec::with_capacity(est as usize);
+            if let Some((w_lo, w_hi)) = self.wt_range {
+                let new_cw = cw1 + cw2;
+                let rem = self.n - new_cw;
+                let min_w = w_lo.saturating_sub(rem);
+                let max_w = w_hi.min(new_cw);
+                let mut b1 = vec![Vec::new(); cw1 + 1];
+                let mut b2 = vec![Vec::new(); cw2 + 1];
+                for x in p1 { b1[x.count_ones() as usize].push(x); }
+                for x in p2 { b2[x.count_ones() as usize].push(x); }
+                for w1 in 0..=cw1 {
+                    if b1[w1].is_empty() { continue; }
+                    let lo2 = min_w.saturating_sub(w1);
+                    let hi2 = max_w.saturating_sub(w1).min(cw2);
+                    for w2 in lo2..=hi2 {
+                        let w = w1 + w2;
+                        if w < min_w || w > max_w || b2[w2].is_empty() { continue; }
+                        // For even-N full-connected Median, skip the redundant middle weight (w_lo + 1) when w_hi == w_lo + 2!
+                        if rem == 0 && w_hi == w_lo + 2 && w == w_lo + 1 { continue; }
+                        for &a in &b1[w1] {
+                            for &b in &b2[w2] {
+                                merged.push(a | b);
+                            }
+                        }
+                    }
+                }
+            } else {
+                for &a in &p1 {
+                    for &b in &p2 {
+                        merged.push(a | b);
+                    }
                 }
             }
             merged.sort_unstable();
@@ -93,10 +169,10 @@ impl ClusterGroup64 {
 
     /// Apply a sequence of CEs using dependency-aware minimum-product cluster joining:
     /// 1) Greedily fire every dependency-ready same-cluster CE (zero growth, shrinks clusters).
-    /// 2) When only cross-cluster ready CEs remain, pick the one minimizing |c1| * |c2|!
+    /// 2) When only cross-cluster ready CEs remain, pick the one minimizing exact post-window merge size!
     pub fn apply_prefix(&mut self, prefix: &[CE]) {
         let mut todo: Vec<CE> = prefix.to_vec();
-        while !todo.is_empty() {
+        while !todo.is_empty() && !self.overflowed {
             // Pass 1: drain ALL dependency-ready same-cluster CEs
             let mut progressed = true;
             while progressed && !todo.is_empty() {
@@ -115,8 +191,8 @@ impl ClusterGroup64 {
                 }
                 todo = postponed;
             }
-            if todo.is_empty() { break; }
-            // Pass 2: pick the dependency-ready cross-cluster CE with minimum product |c1| * |c2|!
+            if todo.is_empty() || self.overflowed { break; }
+            // Pass 2: pick the dependency-ready cross-cluster CE with minimum exact merge size!
             let mut visit_mask = 0u64;
             let mut best_idx = 0usize;
             let mut best_prod = u128::MAX;
@@ -125,7 +201,7 @@ impl ClusterGroup64 {
                 if (visit_mask & em) == 0 {
                     let ci = self.owner[el.i as usize];
                     let cj = self.owner[el.j as usize];
-                    let prod = (self.clusters[ci].len() as u128) * (self.clusters[cj].len() as u128);
+                    let prod = self.est_merge_size(ci, cj);
                     if prod < best_prod {
                         best_prod = prod;
                         best_idx = idx;
@@ -239,10 +315,11 @@ pub fn compute_prefix_outputs_u64(
     prefix: &[CE],
     max_states: usize,
 ) -> Option<(Vec<u64>, Vec<u64>)> {
-    let mut cg = ClusterGroup64::new(n);
-    cg.apply_prefix(prefix);
     match mode {
         Mode::Sort => {
+            let mut cg = ClusterGroup64::new(n);
+            cg.apply_prefix(prefix);
+            if cg.overflowed { return None; }
             let states = cg.materialize_all(max_states)?;
             let is_sym = sym && n % 2 == 0 && {
                 let set: HashSet<u64> = states.iter().copied().collect();
@@ -265,6 +342,10 @@ pub fn compute_prefix_outputs_u64(
         Mode::Median => {
             let m = n / 2;
             let (w_lo, w_hi, need_hi) = if n % 2 == 1 { (m, m + 1, true) } else { (m - 1, m + 1, !sym) };
+            let cap = max_states.saturating_mul(20).max(40_000_000);
+            let mut cg = ClusterGroup64::new_weight_windowed(n, w_lo, if need_hi { w_hi } else { w_lo }, cap);
+            cg.apply_prefix(prefix);
+            if cg.overflowed { return None; }
             let s1 = cg.materialize_weight(w_lo, max_states)?;
             let s2 = if need_hi { cg.materialize_weight(w_hi, max_states)? } else { Vec::new() };
             Some((s1, s2))

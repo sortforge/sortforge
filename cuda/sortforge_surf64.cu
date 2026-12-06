@@ -83,15 +83,20 @@ struct SurfConfig {
 struct IslandSurfState {
     Op cur[MAX_OPS];
     Op best[MAX_OPS];
+    Op bridge[MAX_OPS];
     int cur_len;
     int best_len;
     int best_ce;
     int best_depth;
+    int bridge_len;
+    int bridge_ce;
+    int bridge_depth;
     uint64_t rng;
     uint64_t accepts;
     uint32_t steps_since_esc;
     uint32_t hot_words[WARP_SIZE]; // Per-island adaptive 32-word killer witness front!
     int improved_flag;
+    int bridge_flag;
 };
 
 __device__ __forceinline__ int ops_depth_dev(const SurfConfig &cfg, const Op *ops, int len) {
@@ -395,6 +400,12 @@ __global__ void surf64_kernel(
                         st->best_len = cur_len;
                         for (int i = 0; i < cur_len; i++) st->best[i] = s_cur[i];
                         st->improved_flag = 1;
+                    } else if (cd == cfg.max_depth + 1 && ce < st->bridge_ce) {
+                        st->bridge_ce = ce;
+                        st->bridge_depth = cd;
+                        st->bridge_len = cur_len;
+                        for (int i = 0; i < cur_len; i++) st->bridge[i] = s_cur[i];
+                        st->bridge_flag = 1;
                     }
                 }
                 cur_len = __shfl_sync(full_mask, cur_len, 0);
@@ -566,6 +577,8 @@ int main(int argc, char **argv) {
         h_islands[b].best_len = seed_len;
         h_islands[b].best_ce = init_ce;
         h_islands[b].best_depth = (int)init_d;
+        h_islands[b].bridge_ce = init_ce;
+        h_islands[b].bridge_depth = max_depth + 1;
         for (int i = 0; i < seed_len; i++) {
             h_islands[b].cur[i] = seed_ops[i];
             h_islands[b].best[i] = seed_ops[i];
@@ -608,23 +621,44 @@ int main(int argc, char **argv) {
         CUDA_CHECK(cudaMemcpy(h_islands.data(), d_islands, (size_t)n_islands * sizeof(IslandSurfState), cudaMemcpyDeviceToHost));
         uint64_t tot_acc = 0;
         int best_b = -1;
+        bool any_dirty = false;
         for (int b = 0; b < n_islands; b++) {
             tot_acc += h_islands[b].accepts;
             if (h_islands[b].improved_flag) {
                 h_islands[b].improved_flag = 0;
+                any_dirty = true;
                 int ce = h_islands[b].best_ce;
                 int cd = h_islands[b].best_depth;
                 bool dominated = false;
                 for (int dd = 0; dd <= cd && dd < 128; dd++) if (pareto_min_l[dd] <= ce) dominated = true;
                 if (!dominated && cd < 128) {
                     for (int dd = cd; dd < 128; dd++) if (ce < pareto_min_l[dd]) pareto_min_l[dd] = ce;
-                    if (ce < g_best_ce || (ce == g_best_ce && cd < g_best_d)) {
+                    int cur_over = (cd > max_depth) ? 1 : 0;
+                    int best_over = (g_best_d > max_depth) ? 1 : 0;
+                    if (cur_over < best_over || (cur_over == best_over && (ce < g_best_ce || (ce == g_best_ce && cd < g_best_d)))) {
                         g_best_ce = ce; g_best_d = cd; best_b = b;
                     }
                     char buf[256];
                     snprintf(buf, sizeof(buf), "%s/%s_GPUSURF_N%d_L%d_D%d.json", out_dir.c_str(), tag.c_str(), n, ce, cd);
                     save_json_host(buf, n, pref, h_islands[b].best, h_islands[b].best_len);
                     printf("  ****** [@%5.1fs] GPU SURF64 NEW PARETO (%d, %d) on island %d -> %s ******\n",
+                        std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(), ce, cd, b, buf);
+                    fflush(stdout);
+                }
+            }
+            if (h_islands[b].bridge_flag) {
+                h_islands[b].bridge_flag = 0;
+                any_dirty = true;
+                int ce = h_islands[b].bridge_ce;
+                int cd = h_islands[b].bridge_depth;
+                bool dominated = false;
+                for (int dd = 0; dd <= cd && dd < 128; dd++) if (pareto_min_l[dd] <= ce) dominated = true;
+                if (!dominated && cd < 128) {
+                    for (int dd = cd; dd < 128; dd++) if (ce < pareto_min_l[dd]) pareto_min_l[dd] = ce;
+                    char buf[256];
+                    snprintf(buf, sizeof(buf), "%s/%s_GPUSURF_N%d_L%d_D%d.json", out_dir.c_str(), tag.c_str(), n, ce, cd);
+                    save_json_host(buf, n, pref, h_islands[b].bridge, h_islands[b].bridge_len);
+                    printf("  ****** [@%5.1fs] GPU SURF64 NEW BRIDGE PARETO (%d, %d) on island %d -> %s ******\n",
                         std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(), ce, cd, b, buf);
                     fflush(stdout);
                 }
@@ -642,6 +676,8 @@ int main(int argc, char **argv) {
                     for (int i = 0; i < h_islands[b].best_len; i++) h_islands[b].best[i] = h_islands[best_b].best[i];
                 }
             }
+        }
+        if (any_dirty) {
             CUDA_CHECK(cudaMemcpy(d_islands, h_islands.data(), (size_t)n_islands * sizeof(IslandSurfState), cudaMemcpyHostToDevice));
         }
 
