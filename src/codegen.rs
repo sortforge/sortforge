@@ -302,31 +302,151 @@ pub fn emit_code(sched: &ScheduledNet, nw_orig: &[CE], target: &str) -> String {
             out.push_str(&format!("    return [{}]\n", ret.join(", ")));
         }
         "tfhe" => {
-            // Rust tfhe-rs layer-parallel circuit (minimizes PBS count and critical-path depth)
+            // Rust tfhe-rs rayon-parallel Half-CE circuit (1 comparison + 2 CMUXes for full CEs,
+            // single min/max for dead-output half-CEs) + built-in 0-1 Principle proof test (N <= 16).
+            let pruned_ces: Vec<CE> = sched.gates.iter().map(|g| CE::new(g.a, g.b)).collect();
+            let layers = split_layers(&pruned_ces);
+            let mut full = 0usize;
+            let mut half = 0usize;
+            for g in &sched.gates {
+                if g.keep_lo && g.keep_hi {
+                    full += 1;
+                } else {
+                    half += 1;
+                }
+            }
+            out.push_str(&format!(
+                "// tfhe-rs rayon-parallel Half-CE {:?} network: N={}, depth={}, full={} half={} (CMUX={})\n",
+                sched.mode,
+                sched.n,
+                layers.len(),
+                full,
+                half,
+                2 * full + half
+            ));
+            out.push_str("use rayon::prelude::*;\nuse tfhe::prelude::*;\n\n");
+            // Map each gate to its layer using greedy layer packing on pruned gates
+            let mut layer_gates: Vec<Vec<PrunedGate>> = Vec::new();
+            let mut cur_used = vec![false; sched.n];
+            let mut cur_ly: Vec<PrunedGate> = Vec::new();
+            for &g in &sched.gates {
+                if cur_used[g.a] || cur_used[g.b] {
+                    layer_gates.push(std::mem::take(&mut cur_ly));
+                    cur_used.fill(false);
+                }
+                cur_used[g.a] = true;
+                cur_used[g.b] = true;
+                cur_ly.push(g);
+            }
+            if !cur_ly.is_empty() {
+                layer_gates.push(cur_ly);
+            }
+            out.push_str("pub const STAGES: &[&[(usize, usize, bool, bool)]] = &[\n");
+            for ly in &layer_gates {
+                out.push_str("    &[");
+                for (idx, g) in ly.iter().enumerate() {
+                    if idx > 0 {
+                        out.push_str(", ");
+                    }
+                    out.push_str(&format!("({}, {}, {}, {})", g.a, g.b, g.keep_lo, g.keep_hi));
+                }
+                out.push_str("],\n");
+            }
+            out.push_str("];\n\n");
+            out.push_str("pub fn oblivious_select(v: &mut [tfhe::FheUint8]) {\n");
+            out.push_str("    for stage in STAGES {\n");
+            out.push_str("        let out: Vec<(usize, usize, Option<tfhe::FheUint8>, Option<tfhe::FheUint8>)> = stage\n");
+            out.push_str("            .par_iter()\n");
+            out.push_str("            .map(|&(a, b, klo, khi)| match (klo, khi) {\n");
+            out.push_str("                (true, true) => {\n");
+            out.push_str("                    let gt = v[a].gt(&v[b]);\n");
+            out.push_str("                    let (lo, hi) = rayon::join(|| gt.if_then_else(&v[b], &v[a]), || gt.if_then_else(&v[a], &v[b]));\n");
+            out.push_str("                    (a, b, Some(lo), Some(hi))\n");
+            out.push_str("                }\n");
+            out.push_str("                (true, false) => (a, b, Some(v[a].min(&v[b])), None),\n");
+            out.push_str("                (false, true) => (a, b, None, Some(v[a].max(&v[b]))),\n");
+            out.push_str("                _ => unreachable!(),\n");
+            out.push_str("            })\n");
+            out.push_str("            .collect();\n");
+            out.push_str("        for (a, b, lo, hi) in out {\n");
+            out.push_str("            if let Some(x) = lo { v[a] = x; }\n");
+            out.push_str("            if let Some(x) = hi { v[b] = x; }\n");
+            out.push_str("        }\n");
+            out.push_str("    }\n}\n");
+            if sched.n <= 16 {
+                let n = sched.n;
+                out.push_str(&format!(
+                    "\n#[cfg(test)]\nmod zero_one_proof {{\n    use super::STAGES;\n    /// Knuth 0-1 Principle: exhaustive proof over all 2^{n} binary inputs (<2ms).\n    #[test]\n    fn prove_all_2_pow_{n}_binary_inputs() {{\n        for mask in 0u32..(1u32 << {n}) {{\n            let mut x = mask;\n            for stage in STAGES {{\n                for &(a, b, _klo, _khi) in *stage {{\n                    let ba = (x >> a) & 1;\n                    let bb = (x >> b) & 1;\n                    if ba > bb {{ x ^= (1u32 << a) | (1u32 << b); }}\n                }}\n            }}\n            let w = mask.count_ones() as usize;\n"
+                ));
+                match sched.mode {
+                    Mode::Sort => out.push_str(&format!(
+                        "            let want = if w == 0 {{ 0 }} else {{ ((1u32 << w) - 1) << ({n} - w) }};\n            assert_eq!(x, want, \"Sort failed on {{mask:#x}}\");\n"
+                    )),
+                    Mode::Median => {
+                        let mid = n / 2;
+                        if n % 2 == 1 {
+                            out.push_str(&format!(
+                                "            let want = if w >= {} {{ 1 }} else {{ 0 }};\n            assert_eq!((x >> {mid}) & 1, want, \"Median failed on {{mask:#x}}\");\n",
+                                mid + 1
+                            ));
+                        } else {
+                            out.push_str(&format!(
+                                "            if w <= {} {{ assert_eq!(((x >> {}) | (x >> {mid})) & 1, 0); }}\n            if w >= {} {{ assert_eq!(((x >> {}) & (x >> {mid})) & 1, 1); }}\n",
+                                mid - 1, mid - 1, mid + 1, mid - 1
+                            ));
+                        }
+                    }
+                    Mode::TopK(k) => out.push_str(&format!(
+                        "            if w <= {k} {{ assert_eq!(x & ((1u32 << {}) - 1), 0); }}\n            if w >= {k} {{ assert_eq!((x >> {}) & ((1u32 << {k}) - 1), (1u32 << {k}) - 1); }}\n",
+                        n - k, n - k
+                    )),
+                    Mode::Trimmed(t) => out.push_str(&format!(
+                        "            if w <= {} {{ assert_eq!(x & ((1u32 << {t}) - 1), 0); }}\n            if w >= {t} {{ assert_eq!((x >> {}) & ((1u32 << {t}) - 1), (1u32 << {t}) - 1); }}\n",
+                        n - t, n - t
+                    )),
+                }
+                out.push_str("        }\n    }\n}\n");
+            }
+        }
+        "cuda-sort" => {
+            // Straight-line descending CUDA register sort (drop-in for FlashInfer RoutingKernelTopK.cuh Sort<N>)
             let layers = split_layers(nw_orig);
             out.push_str(&format!(
-                "// tfhe-rs oblivious {:?} network: N={}, CEs={}, depth={}\n",
-                sched.mode,
+                "// Straight-line CUDA descending Sort<{}> ({} swaps, depth {}) — verified by sortforge\n",
                 sched.n,
                 nw_orig.len(),
                 layers.len()
             ));
-            out.push_str("pub fn oblivious_select(w: &mut [tfhe::FheUint16]) {\n");
-            for (li, layer) in layers.iter().enumerate() {
-                out.push_str(&format!(
-                    "    // Layer {li} ({} parallel PBS min/max pairs)\n",
-                    layer.len()
-                ));
-                for c in layer {
-                    out.push_str(&format!(
-                        "    {{ let (lo, hi) = (w[{}].min(&w[{}]), w[{}].max(&w[{}])); w[{}] = lo; w[{}] = hi; }}\n",
-                        c.i, c.j, c.i, c.j, c.i, c.j
-                    ));
+            out.push_str(&format!(
+                "template <typename RedType>\nstruct Sort<{}, RedType> {{\n  static __device__ void run(RedType* topK) {{\n",
+                sched.n
+            ));
+            for (li, ly) in layers.iter().enumerate() {
+                out.push_str(&format!("    // Layer {}\n", li + 1));
+                for c in ly {
+                    out.push_str(&format!("    TOPK_SWAP({}, {});\n", c.i, c.j));
                 }
             }
-            out.push_str("}\n");
+            out.push_str("  }\n};\n");
+            if sched.n <= 16 {
+                let n = sched.n;
+                out.push_str(&format!(
+                    "\n#ifdef SORTFORGE_VERIFY_01\n#include <cassert>\n#include <cstdint>\ninline void verify_descending_sort_{n}_all_2_pow_{n}() {{\n  for (uint32_t m = 0; m < (1u << {n}); ++m) {{\n    uint32_t x = m;\n"
+                ));
+                for ly in &layers {
+                    for c in ly {
+                        out.push_str(&format!(
+                            "    if (((x >> {}) & 1u) < ((x >> {}) & 1u)) x ^= (1u << {}) | (1u << {});\n",
+                            c.i, c.j, c.i, c.j
+                        ));
+                    }
+                }
+                out.push_str(&format!(
+                    "    uint32_t w = __builtin_popcount(m);\n    uint32_t want = (w == 0) ? 0u : ((1u << w) - 1u);\n    assert(x == want);\n  }}\n}}\n#endif\n"
+                ));
+            }
         }
-        other => panic!("unknown codegen target: {other} (expected c|pytorch|mpspdz|tfhe)"),
+        other => panic!("unknown codegen target: {other} (expected c|pytorch|mpspdz|tfhe|cuda-sort)"),
     }
     out
 }
