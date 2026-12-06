@@ -701,6 +701,7 @@ pub fn synthesize_from_prefix(
     let k0 = match cfg.mode {
         Mode::Sort => 0u8,
         Mode::Median => 1u8,
+        Mode::TopK(_) | Mode::Trimmed(_) => panic!("super-sat supports sort and median modes"),
     };
     let mut states = Vec::with_capacity(p1.len() + p2.len());
     for &x in &p1 {

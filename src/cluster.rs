@@ -373,5 +373,40 @@ pub fn compute_prefix_outputs_u64(
             };
             Some((s1, s2))
         }
+        Mode::TopK(k) => {
+            assert!(k > 0 && k < n, "TopK requires 0 < k < n");
+            let cap = max_states.saturating_mul(20).max(40_000_000);
+            let mut cg = ClusterGroup64::new_weight_windowed(n, k, k, cap);
+            cg.apply_prefix(prefix);
+            if cg.overflowed {
+                return None;
+            }
+            let s1 = cg.materialize_weight(k, max_states)?;
+            Some((s1, Vec::new()))
+        }
+        Mode::Trimmed(t) => {
+            assert!(t > 0 && 2 * t < n, "Trimmed requires 0 < 2*t < n");
+            let w_lo = t;
+            let w_hi = n - t;
+            let need_hi = !sym;
+            let cap = max_states.saturating_mul(20).max(40_000_000);
+            let mut cg = ClusterGroup64::new_weight_windowed(
+                n,
+                w_lo,
+                if need_hi { w_hi } else { w_lo },
+                cap,
+            );
+            cg.apply_prefix(prefix);
+            if cg.overflowed {
+                return None;
+            }
+            let s1 = cg.materialize_weight(w_lo, max_states)?;
+            let s2 = if need_hi {
+                cg.materialize_weight(w_hi, max_states)?
+            } else {
+                Vec::new()
+            };
+            Some((s1, s2))
+        }
     }
 }

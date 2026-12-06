@@ -287,6 +287,47 @@ mod imp {
                 }
                 Some(true)
             }
+            Mode::TopK(k) => {
+                // Single Hamming-weight slice `wt = k`: all `k` ones must land in `(n - k)..n`.
+                let mut sat = Sat::new(timeout_ms);
+                let (inputs, wires) = sat.encode_network(n, nw);
+                sat.encode_exact_weight(&inputs, k);
+                let bad: Vec<i32> = ((n - k)..n).map(|w| -wires[w]).collect();
+                sat.add_clause(&bad);
+                match sat.solve() {
+                    20 => Some(true),
+                    10 => Some(false),
+                    _ => None,
+                }
+            }
+            Mode::Trimmed(t) => {
+                // Slice 1 (`wt = t`): all `t` ones must land in `(n - t)..n`.
+                // Slice 2 (`wt = n - t`): all `t` zeros must land in `0..t`.
+                {
+                    let mut sat = Sat::new(timeout_ms);
+                    let (inputs, wires) = sat.encode_network(n, nw);
+                    sat.encode_exact_weight(&inputs, t);
+                    let bad: Vec<i32> = ((n - t)..n).map(|w| -wires[w]).collect();
+                    sat.add_clause(&bad);
+                    match sat.solve() {
+                        20 => {}
+                        10 => return Some(false),
+                        _ => return None,
+                    }
+                }
+                {
+                    let mut sat = Sat::new(timeout_ms);
+                    let (inputs, wires) = sat.encode_network(n, nw);
+                    sat.encode_exact_weight(&inputs, n - t);
+                    let bad: Vec<i32> = (0..t).map(|w| wires[w]).collect();
+                    sat.add_clause(&bad);
+                    match sat.solve() {
+                        20 => Some(true),
+                        10 => Some(false),
+                        _ => None,
+                    }
+                }
+            }
         }
     }
 }

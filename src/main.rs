@@ -1,4 +1,5 @@
 mod cluster;
+mod codegen;
 mod network;
 mod sat;
 mod super_sat;
@@ -6,6 +7,7 @@ mod surf64;
 mod xpollinate;
 
 use cluster::compute_prefix_outputs_u64;
+use codegen::{emit_code, prune_and_schedule};
 use network::{
     compute_depth, load_json, nw_to_ops, save_json, split_layers, write_gpu_bin, Mode, CE,
 };
@@ -17,10 +19,16 @@ use surf64::{run_surf64, Surf64Config};
 use xpollinate::{best_wire_fix_reduction, sat_prune_redundant};
 
 fn parse_mode(s: &str) -> Mode {
+    if let Some(rest) = s.strip_prefix("topk:") {
+        return Mode::TopK(rest.parse().expect("invalid topk:K"));
+    }
+    if let Some(rest) = s.strip_prefix("trimmed:") {
+        return Mode::Trimmed(rest.parse().expect("invalid trimmed:T"));
+    }
     match s {
         "sort" => Mode::Sort,
         "median" => Mode::Median,
-        other => panic!("unknown mode: {other}"),
+        other => panic!("unknown mode: {other} (use sort|median|topk:K|trimmed:T)"),
     }
 }
 
@@ -63,7 +71,8 @@ fn print_usage() {
     eprintln!(
         "  sortforge export     <sort|median> <N> <out.bin> --seed f [--prefix-len P] [--sym 0|1]"
     );
-    eprintln!("  sortforge verify     <sort|median> <file.json>");
+    eprintln!("  sortforge verify     <sort|median|topk:K|trimmed:T> <file.json>");
+    eprintln!("  sortforge codegen    <sort|median|topk:K|trimmed:T> <file.json> --target <c|pytorch|mpspdz|tfhe> [--trials T]");
 }
 
 fn cmd_surf(args: &[String]) {
@@ -71,7 +80,10 @@ fn cmd_surf(args: &[String]) {
     let n: usize = args[3].parse().unwrap();
     let seconds: f64 = args[4].parse().unwrap();
 
-    let mut sym = n % 2 == 0;
+    let mut sym = match mode {
+        Mode::TopK(k) => 2 * k == n,
+        _ => n % 2 == 0,
+    };
     let mut threads = thread_count();
     let mut seeds = Vec::new();
     let mut prefix_len: Option<usize> = None;
@@ -424,6 +436,41 @@ fn cmd_verify(args: &[String]) {
     }
 }
 
+fn cmd_codegen(args: &[String]) {
+    let mode = parse_mode(&args[2]);
+    let net = load_json(&args[3]);
+    let mut target = "c".to_string();
+    let mut trials = 250usize;
+    let mut i = 4;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--target" => {
+                target = args[i + 1].clone();
+                i += 2;
+            }
+            "--trials" => {
+                trials = args[i + 1].parse().unwrap();
+                i += 2;
+            }
+            flag => panic!("unknown flag: {flag}"),
+        }
+    }
+    let sched = prune_and_schedule(net.n, mode, &net.nw, trials);
+    eprintln!(
+        "codegen {:?} N={}: orig_CE={} pruned_CE={} min_max_ops={} peak_live={}->{} spill(>15)={}->{}",
+        mode,
+        net.n,
+        sched.orig_ce,
+        sched.gates.len(),
+        sched.min_max_ops,
+        sched.peak_live_orig,
+        sched.peak_live_opt,
+        sched.spill_orig,
+        sched.spill_opt
+    );
+    print!("{}", emit_code(&sched, &net.nw, &target));
+}
+
 fn main() {
     let args: Vec<String> = env::args().collect();
     if args.len() < 2 {
@@ -436,6 +483,7 @@ fn main() {
         "xpollinate" => cmd_xpollinate(&args),
         "export" => cmd_export(&args),
         "verify" => cmd_verify(&args),
+        "codegen" => cmd_codegen(&args),
         other => panic!("unknown subcommand: {other}"),
     }
 }

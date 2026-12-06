@@ -27,15 +27,18 @@ struct Block64 {
 #[derive(Clone)]
 pub struct ValidOracle64 {
     n: usize,
+    param: usize, // k for TopK(k), t for Trimmed(t)
     blocks: Vec<Block64>,
 }
 
 impl ValidOracle64 {
     pub fn new(n: usize, mode: Mode, s1: &[u64], s2: &[u64], seed: u64) -> Self {
         let mut rng = Rng(seed ^ 0x2545f4914f6cdd1d);
-        let k0 = match mode {
-            Mode::Sort => 0u8,
-            Mode::Median => 1u8,
+        let (k0, k1, param) = match mode {
+            Mode::Sort => (0u8, 0u8, 0usize),
+            Mode::Median => (1u8, 2u8, 0usize),
+            Mode::TopK(k) => (3u8, 3u8, k),
+            Mode::Trimmed(t) => (3u8, 4u8, t),
         };
         let mut blocks = Vec::new();
         let mut pack = |src: &[u64], kind: u8| {
@@ -68,15 +71,16 @@ impl ValidOracle64 {
         };
         pack(s1, k0);
         if !s2.is_empty() {
-            pack(s2, 2);
+            pack(s2, k1);
         }
-        Self { n, blocks }
+        Self { n, param, blocks }
     }
 
     #[inline(always)]
     fn eval_block_state(&self, blk: &Block64, ops: &[Op]) -> ([u64; 64], u64) {
         let mut d = blk.wires;
         let n = self.n;
+        let param = self.param;
         unsafe {
             for &op in ops {
                 let (ai, aj) = (op.a.i as usize, op.a.j as usize);
@@ -106,13 +110,29 @@ impl ValidOracle64 {
                         *d.get_unchecked(m - 1) | *d.get_unchecked(m)
                     }
                 }
-                _ => {
+                2 => {
                     let m = n >> 1;
                     if (n & 1) == 1 {
                         !*d.get_unchecked(m)
                     } else {
                         !(*d.get_unchecked(m - 1) & *d.get_unchecked(m))
                     }
+                }
+                3 => {
+                    // TopK(param) / Trimmed top-param: every wire in (n - param)..n must be 1
+                    let mut acc = 0u64;
+                    for w in (n - param)..n {
+                        acc |= !*d.get_unchecked(w);
+                    }
+                    acc
+                }
+                _ => {
+                    // Trimmed bottom-param: every wire in 0..param must be 0
+                    let mut acc = 0u64;
+                    for w in 0..param {
+                        acc |= *d.get_unchecked(w);
+                    }
+                    acc
                 }
             };
             (d, bad & blk.valid_mask)

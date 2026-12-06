@@ -111,6 +111,11 @@ impl Op {
 pub enum Mode {
     Sort,
     Median,
+    /// Unordered Top-K: places the `k` largest inputs in wires `(n - k)..n`.
+    TopK(usize),
+    /// Trimmed selection: isolates bottom `t` in `0..t` and top `t` in `(n - t)..n`
+    /// (middle `n - 2t` values sit unordered in `t..(n - t)`).
+    Trimmed(usize),
 }
 
 #[derive(Clone, Debug)]
