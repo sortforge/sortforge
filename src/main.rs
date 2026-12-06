@@ -1,3 +1,4 @@
+mod cegis_surf;
 mod cluster;
 mod codegen;
 mod network;
@@ -6,6 +7,7 @@ mod super_sat;
 mod surf64;
 mod xpollinate;
 
+use cegis_surf::{run_cegis_surf, CegisSurfConfig};
 use cluster::compute_prefix_outputs_u64;
 use codegen::{emit_code, prune_and_schedule};
 use network::{
@@ -91,6 +93,7 @@ fn print_usage() {
     eprintln!("sortforge — sorting and median comparator network synthesizer (N <= 64)\n");
     eprintln!("Usage:");
     eprintln!("  sortforge surf       <sort|median> <N> <sec> [--seed f] [--prefix-len P] [--sym 0|1] [--max-depth D] [--depth] [--escape R] [--threads T]");
+    eprintln!("  sortforge cegis-surf sort <N> <sec> --seed f [--prefix-len P] [--sym 0|1] [--max-depth D] [--bridge B] [--depth] [--escape R] [--threads T]");
     eprintln!("  sortforge super-sat  <sort|median> <N> <d_rem> <sec> --seed f --prefix-len P [--sym 0|1] [--max-ce K] [--min-size] [--cegis]");
     eprintln!("  sortforge xpollinate <sort|median> <file.json> [--out dir] [--tag TAG]");
     eprintln!(
@@ -496,6 +499,103 @@ fn cmd_codegen(args: &[String]) {
     print!("{}", emit_code(&sched, &net.nw, &target));
 }
 
+fn cmd_cegis_surf(args: &[String]) {
+    let mode = parse_mode(&args[2]);
+    assert_eq!(mode, Mode::Sort, "cegis-surf currently supports Mode::Sort");
+    let n: usize = args[3].parse().unwrap();
+    let seconds: f64 = args[4].parse().unwrap();
+
+    let mut sym = false;
+    let mut threads = thread_count();
+    let mut seed_file = String::new();
+    let mut prefix_len = 0usize;
+    let mut out_dir = PathBuf::from("forge_records");
+    let mut tag = format!("CEGIS_Sort_N{n}");
+    let mut depth_bias = false;
+    let mut max_depth = 999usize;
+    let mut bridge = 2usize;
+    let mut escape_rate = 1500u64;
+    let mut rng = 42u64;
+
+    let mut i = 5;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--sym" => {
+                sym = args[i + 1] != "0";
+                i += 2;
+            }
+            "--threads" => {
+                threads = args[i + 1].parse().unwrap();
+                i += 2;
+            }
+            "--seed" => {
+                seed_file = args[i + 1].clone();
+                i += 2;
+            }
+            "--prefix-len" => {
+                prefix_len = args[i + 1].parse().unwrap();
+                i += 2;
+            }
+            "--out" => {
+                out_dir = PathBuf::from(&args[i + 1]);
+                i += 2;
+            }
+            "--tag" => {
+                tag = args[i + 1].clone();
+                i += 2;
+            }
+            "--depth" => {
+                depth_bias = true;
+                i += 1;
+            }
+            "--max-depth" => {
+                max_depth = args[i + 1].parse().unwrap();
+                i += 2;
+            }
+            "--bridge" => {
+                bridge = args[i + 1].parse().unwrap();
+                i += 2;
+            }
+            "--escape" => {
+                escape_rate = args[i + 1].parse().unwrap();
+                i += 2;
+            }
+            "--rng" => {
+                rng = args[i + 1].parse().unwrap();
+                i += 2;
+            }
+            flag => panic!("unknown flag: {flag}"),
+        }
+    }
+    if n % 2 == 1 {
+        sym = false;
+    }
+    assert!(
+        !seed_file.is_empty(),
+        "cegis-surf requires --seed <file.json>"
+    );
+
+    let flat = load_layered(&seed_file, n);
+    let prefix = flat[..prefix_len].to_vec();
+    let seed_ops = nw_to_ops(n, &flat[prefix_len..], sym);
+
+    run_cegis_surf(CegisSurfConfig {
+        n,
+        sym,
+        threads,
+        seconds,
+        prefix,
+        seed_ops,
+        max_depth,
+        bridge,
+        depth_bias,
+        escape_rate,
+        out_dir,
+        tag,
+        base_seed: rng,
+    });
+}
+
 fn main() {
     let args: Vec<String> = env::args().collect();
     if args.len() < 2 {
@@ -504,6 +604,7 @@ fn main() {
     }
     match args[1].as_str() {
         "surf" => cmd_surf(&args),
+        "cegis-surf" => cmd_cegis_surf(&args),
         "super-sat" => cmd_super_sat(&args),
         "xpollinate" => cmd_xpollinate(&args),
         "export" => cmd_export(&args),

@@ -240,6 +240,39 @@ mod imp {
         }
     }
 
+    /// Exact Tseitin SAT verification for `Mode::Sort` with counterexample extraction (`N <= 64`).
+    /// Returns `Some(Ok(()))` on UNSAT (100% valid), `Some(Err(cex_in))` on SAT with the failing
+    /// input bitvector, or `None` on timeout.
+    pub fn verify_cadical_sort_cex(
+        n: usize,
+        nw: &[CE],
+        timeout_ms: u64,
+    ) -> Option<Result<(), u64>> {
+        let mut sat = Sat::new(timeout_ms);
+        let (inputs, wires) = sat.encode_network(n, nw);
+        let mut bad = Vec::with_capacity(n - 1);
+        for k in 0..(n - 1) {
+            let b = sat.new_var();
+            sat.add_clause(&[-b, wires[k]]);
+            sat.add_clause(&[-b, -wires[k + 1]]);
+            bad.push(b);
+        }
+        sat.add_clause(&bad);
+        match sat.solve() {
+            20 => Some(Ok(())),
+            10 => {
+                let mut cex = 0u64;
+                for (w, &v) in inputs.iter().enumerate() {
+                    if sat.val_true(v) {
+                        cex |= 1u64 << w;
+                    }
+                }
+                Some(Err(cex))
+            }
+            _ => None,
+        }
+    }
+
     /// Exact Tseitin SAT verification (`N <= 64`). Returns `Some(true)` on UNSAT, `Some(false)` on
     /// counterexample, or `None` on timeout. Even-`N` Median uses the exact 2-slice check (`m-1`, `m+1`).
     pub fn verify_cadical_exact(n: usize, mode: Mode, nw: &[CE], timeout_ms: u64) -> Option<bool> {
@@ -333,9 +366,14 @@ mod imp {
 }
 
 #[cfg(feature = "sat")]
-pub use imp::{verify_cadical_exact, FLit, Sat};
+pub use imp::{verify_cadical_exact, verify_cadical_sort_cex, FLit, Sat};
 
 #[cfg(not(feature = "sat"))]
 pub fn verify_cadical_exact(_n: usize, _mode: Mode, _nw: &[CE], _timeout_ms: u64) -> Option<bool> {
+    None
+}
+
+#[cfg(not(feature = "sat"))]
+pub fn verify_cadical_sort_cex(_n: usize, _nw: &[CE], _timeout_ms: u64) -> Option<Result<(), u64>> {
     None
 }

@@ -171,8 +171,8 @@ pub const fn full_wire_mask_u64(n: usize) -> u64 {
 /// Precomputed wire depths after a fixed prefix so inner-loop depth checks never re-walk it.
 #[derive(Clone, Copy)]
 pub struct PrefixDepth {
-    wl: [u8; 64],
-    base_d: u8,
+    pub wl: [u8; 64],
+    pub base_d: u8,
 }
 
 impl PrefixDepth {

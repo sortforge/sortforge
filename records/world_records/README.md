@@ -1,19 +1,23 @@
 # Verified Sorting & Median World Records
 
-33 strictly nondominated networks across `N = 29..64` (32 Median + 1 full Sorting network) improving on the public [`bertdobbelaere/SorterHunter`](https://github.com/bertdobbelaere/SorterHunter) archive (86 fewer comparators total at equal or lower depth).
+36 strictly nondominated networks across `N = 29..64` (4 full Sorting networks + 32 Median networks) improving on the public [`bertdobbelaere/SorterHunter`](https://github.com/bertdobbelaere/SorterHunter) archive (91 fewer comparators and 1 fewer global-min-size layer total at equal or lower depth).
 
-Every file is in SorterHunter JSON format (`{"N", "L", "D", "nw"}`) and verified across all $2^N$ binary inputs by `sortforge verify` plus the standalone C++17 verifier (`scripts/verify_exact_median.cpp`) for all 32 Median networks, and CaDiCaL Tseitin UNSAT proofs (`scripts/verify_sat.py` / `sortforge verify sort`) for `Sort_39_262_16` and `N = 29..48`.
+Every file is in SorterHunter JSON format (`{"N", "L", "D", "symmetric", "nw"}`) and verified across all $2^N$ binary inputs by `sortforge verify` plus the standalone C++17 verifier (`scripts/verify_exact_median.cpp`) for all 32 Median networks, and dual CaDiCaL Tseitin UNSAT proofs (`sortforge verify sort` + standalone `scripts/verify_sat.py`) for all 4 Sorting networks and `N = 29..48`.
 
 ```bash
 g++ -O3 -std=c++17 scripts/verify_exact_median.cpp -o /tmp/verify_exact_median
 /tmp/verify_exact_median records/world_records/Median_*.json
+for f in records/world_records/Sort_*.json; do python3 scripts/verify_sat.py sort "$f"; done
 ```
 
-## Sorting Networks
+## Sorting Networks (vs. `SorterHunter` `9b0545b8`)
 
-| File | N | `(L, D)` | Previous best at `D` | Delta | Proof |
+| File | N | `(L, D)` | Previous best | Delta | Proof |
 |---|---:|---:|---:|---:|---|
-| `Sort_39_262_16.json` | 39 | (262, 16) | (263, 16) | -1 CE | CaDiCaL UNSAT $2^{39}$ |
+| `Sort_58_475_19.json` | 58 | (475, 19) | (477, 19) | -2 CEs | Dual CaDiCaL UNSAT $2^{58}$ |
+| `Sort_59_484_19.json` | 59 | (484, 19) | (486, 19) | -2 CEs | Dual CaDiCaL UNSAT $2^{59}$ |
+| `Sort_60_491_19.json` | 60 | (491, 19) | (493, 19) | -2 CEs | Dual CaDiCaL UNSAT $2^{60}$ |
+| `Sort_61_496_23.json` | 61 | (496, 23) | (496, 24) | -1 layer (at global min-size) | Dual CaDiCaL UNSAT $2^{61}$ |
 
 ## Median Networks
 
