@@ -1,3 +1,6 @@
+//! Core comparator network primitives (`N <= 64`), exact depth / critical-path analysis,
+//! JSON I/O, and shared GPU binary state export (`0x53464732`).
+
 use std::fs;
 use std::path::Path;
 
@@ -34,8 +37,8 @@ impl CE {
         if a < b { Self { i: a as u8, j: b as u8 } } else { Self { i: b as u8, j: a as u8 } }
     }
 
-    /// Branchless compare-and-swap on a single u64 bitvector (N <= 64).
-    #[allow(dead_code)]
+    /// Branchless compare-and-swap on a single `u64` bitvector (`N <= 64`).
+    #[cfg(feature = "sat")]
     #[inline(always)]
     pub const fn apply_u64(self, x: u64) -> u64 {
         let swap = ((x >> self.i) & 1) & !((x >> self.j) & 1);
@@ -43,8 +46,7 @@ impl CE {
     }
 }
 
-/// 4-byte aligned atomic op: single CE (`a == b`, idempotent for branchless AVX2)
-/// or antipodal-symmetric disjoint pair (`a != b`).
+/// 4-byte aligned atomic op: single CE (`a == b`) or antipodal-symmetric pair (`a != b`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(C, align(4))]
 pub struct Op {
@@ -84,7 +86,10 @@ impl Op {
 
     #[inline(always)]
     pub const fn to_u32(self) -> u32 {
-        (self.a.i as u32) | ((self.a.j as u32) << 8) | ((self.b.i as u32) << 16) | ((self.b.j as u32) << 24)
+        (self.a.i as u32)
+            | ((self.a.j as u32) << 8)
+            | ((self.b.i as u32) << 16)
+            | ((self.b.j as u32) << 24)
     }
 }
 
@@ -100,12 +105,35 @@ pub struct Network {
     pub nw: Vec<CE>,
 }
 
+#[cfg(feature = "sat")]
+#[inline(always)]
+pub fn eval_ces_u64(mut x: u64, nw: &[CE]) -> u64 {
+    for &ce in nw {
+        x = ce.apply_u64(x);
+    }
+    x
+}
+
+/// Mirror-complement of `x` on `n` wires: bit `i` becomes `1 - bit(n - 1 - i)`.
+#[inline(always)]
+pub const fn rev_comp_u64(n: usize, x: u64) -> u64 {
+    let mut y = 0u64;
+    let mut b = 0;
+    while b < n {
+        if ((x >> b) & 1) == 0 {
+            y |= 1u64 << (n - 1 - b);
+        }
+        b += 1;
+    }
+    y
+}
+
 #[inline(always)]
 pub const fn sorted_target_u64(n: usize, wt: usize) -> u64 {
     if wt == 0 {
         0
     } else if wt >= n {
-        if n >= 64 { !0u64 } else { (1u64 << n) - 1 }
+        full_wire_mask_u64(n)
     } else {
         let ones = if wt >= 64 { !0u64 } else { (1u64 << wt) - 1 };
         ones << (n - wt)
@@ -117,7 +145,7 @@ pub const fn full_wire_mask_u64(n: usize) -> u64 {
     if n >= 64 { !0u64 } else { (1u64 << n) - 1 }
 }
 
-/// Precomputed wire depths after a fixed prefix so inner-loop depth checks never re-walk it (N <= 64).
+/// Precomputed wire depths after a fixed prefix so inner-loop depth checks never re-walk it.
 #[derive(Clone, Copy)]
 pub struct PrefixDepth {
     wl: [u8; 64],
@@ -255,8 +283,8 @@ pub fn load_json<P: AsRef<Path>>(path: P) -> Network {
         .map(|r| r.trim_start().chars().take_while(|c| c.is_ascii_digit()).collect::<String>())
         .and_then(|d| d.parse().ok())
         .expect("missing N in JSON");
-    let arr = s[s.find("\"nw\"").expect("missing nw in JSON")..].find('[').unwrap()
-        + s.find("\"nw\"").unwrap();
+    let nw_pos = s.find("\"nw\"").expect("missing nw in JSON");
+    let arr = nw_pos + s[nw_pos..].find('[').unwrap();
     let (mut nw, mut depth, mut nums, mut cur) = (Vec::new(), 0usize, Vec::new(), String::new());
     for ch in s[arr..].chars() {
         match ch {
@@ -277,77 +305,38 @@ pub fn load_json<P: AsRef<Path>>(path: P) -> Network {
 
 pub fn save_json<P: AsRef<Path>>(path: P, n: usize, nw: &[CE]) {
     let body: Vec<String> = nw.iter().map(|c| format!("[{}, {}]", c.i, c.j)).collect();
-    let out = format!("{{\"N\": {}, \"L\": {}, \"D\": {}, \"nw\": [{}]}}\n", n, nw.len(), compute_depth(nw), body.join(", "));
+    let out = format!(
+        "{{\"N\": {}, \"L\": {}, \"D\": {}, \"nw\": [{}]}}\n",
+        n, nw.len(), compute_depth(nw), body.join(", ")
+    );
     fs::write(path, out).expect("failed to write network JSON");
 }
 
-/// Gosper's hack: all N-bit integers with exact Hamming weight `w`.
-pub fn gen_weight_slice(n: usize, w: usize) -> Vec<u32> {
-    if w == 0 { return vec![0]; }
-    if w > n { return vec![]; }
-    let (mut out, mut x, lim) = (Vec::new(), (1u64 << w) - 1, 1u64 << n);
-    while x < lim {
-        out.push(x as u32);
-        let c = x & x.wrapping_neg();
-        let r = x + c;
-        x = (((r ^ x) >> 2) / c) | r;
-    }
-    out
-}
-
-/// Bit-parallel u64 evaluation of `nw` over a batch of <=64 inputs.
-#[inline]
-pub fn run_u64_batch(n: usize, batch: &[u32], nw: &[CE]) -> [u64; 32] {
-    let mut w = [0u64; 32];
-    for (k, &x) in batch.iter().enumerate() {
-        let bit = 1u64 << k;
-        let mut m = x;
-        while m != 0 {
-            let b = m.trailing_zeros() as usize;
-            m &= m - 1;
-            if b < n { w[b] |= bit; }
-        }
-    }
-    for &ce in nw {
-        let (a, b) = (w[ce.i as usize], w[ce.j as usize]);
-        w[ce.i as usize] = a & b;
-        w[ce.j as usize] = a | b;
-    }
-    w
-}
-
-/// Clean-room independent verifier (separate from AVX2 engine).
-pub fn verify_independent(n: usize, mode: Mode, nw: &[CE]) -> Result<bool, &'static str> {
-    match mode {
-        Mode::Sort => {
-            if n > 23 { return Err("N > 23: run scripts/verify_sat.py"); }
-            let mut batch = [0u32; 64];
-            for base in (0..(1u32 << n)).step_by(64) {
-                for k in 0..64 { batch[k] = base + k as u32; }
-                let w = run_u64_batch(n, &batch, nw);
-                if (0..(n - 1)).any(|b| (w[b] & !w[b + 1]) != 0) { return Ok(false); }
-            }
-            Ok(true)
-        }
-        Mode::Median => {
-            if n > 24 { return Err("N > 24 median: run scripts/verify_sat.py"); }
-            let m = n / 2;
-            let slices = if n % 2 == 1 { vec![m, m + 1] } else { vec![m - 1, m, m + 1] };
-            for wt in slices {
-                for ch in gen_weight_slice(n, wt).chunks(64) {
-                    let w = run_u64_batch(n, ch, nw);
-                    let mask = if ch.len() == 64 { !0u64 } else { (1u64 << ch.len()) - 1 };
-                    let bad = if n % 2 == 1 {
-                        (wt == m && (w[m] & mask) != 0) || (wt == m + 1 && (w[m] & mask) != mask)
-                    } else {
-                        (wt == m - 1 && ((w[m - 1] | w[m]) & mask) != 0)
-                            || (wt == m + 1 && ((w[m - 1] & w[m]) & mask) != mask)
-                            || (wt == m && ((w[m - 1] ^ w[m]) & mask) != mask)
-                    };
-                    if bad { return Ok(false); }
-                }
-            }
-            Ok(true)
-        }
-    }
+/// Write binary witness + prefix + seed bundle (`0x53464732`) consumed by `cuda/sortforge_surf64.cu`.
+pub fn write_gpu_bin<P: AsRef<Path>>(
+    path: P,
+    n: usize,
+    mode: Mode,
+    sym: bool,
+    prefix: &[CE],
+    seed_ops: &[Op],
+    states: (&[u64], &[u64]),
+) -> usize {
+    let (s1, s2) = states;
+    let mut buf = Vec::with_capacity(32 + 4 * (prefix.len() + seed_ops.len()) + 8 * (s1.len() + s2.len()));
+    let push_u32 = |b: &mut Vec<u8>, v: u32| b.extend_from_slice(&v.to_le_bytes());
+    push_u32(&mut buf, 0x53464732);
+    push_u32(&mut buf, n as u32);
+    push_u32(&mut buf, if mode == Mode::Sort { 0 } else { 1 });
+    push_u32(&mut buf, if sym { 1 } else { 0 });
+    push_u32(&mut buf, prefix.len() as u32);
+    push_u32(&mut buf, seed_ops.len() as u32);
+    push_u32(&mut buf, s1.len() as u32);
+    push_u32(&mut buf, s2.len() as u32);
+    for &ce in prefix { push_u32(&mut buf, (ce.i as u32) | ((ce.j as u32) << 8)); }
+    for &op in seed_ops { push_u32(&mut buf, op.to_u32()); }
+    for &x in s1 { buf.extend_from_slice(&x.to_le_bytes()); }
+    for &x in s2 { buf.extend_from_slice(&x.to_le_bytes()); }
+    fs::write(path, &buf).expect("failed to write GPU state binary");
+    buf.len()
 }

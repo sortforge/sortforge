@@ -16,7 +16,6 @@
 #include <string>
 #include <fstream>
 #include <chrono>
-#include <unordered_set>
 #include <algorithm>
 
 #define WARP_SIZE 32
@@ -372,6 +371,8 @@ __global__ void surf64_kernel(
             } else if (cfg.max_depth < 999) {
                 int nd = ops_depth_dev(cfg, s_cand, clen);
                 if (nd > cfg.max_depth + 1 || (over_d && nd > cur_d_now)) skip = 1;
+                // Bridge-Floor guard (v0.8): never spiral below best_ce - 1 at D+1!
+                else if (nd > cfg.max_depth && ops_ce_dev(cfg.pref_len, s_cand, clen) + 1 < st->best_ce) skip = 1;
             }
             cand_len = clen;
             st->steps_since_esc++;
@@ -476,16 +477,12 @@ int main(int argc, char **argv) {
     std::string bin_path = argv[1];
     double seconds = atof(argv[2]);
     std::string out_dir = argv[3];
-    int max_depth = 999;
-    int n_islands = 0;
+    int max_depth = 999, n_islands = 0, steps_per_batch = 25000;
     uint32_t escape_rate = 1000;
-    int steps_per_batch = 25000;
-    int dump_top = 0;
     std::string tag = "SURF64";
     for (int i = 4; i < argc; i++) {
         std::string a = argv[i];
         if (a == "--max-depth" && i + 1 < argc) max_depth = atoi(argv[++i]);
-        else if (a == "--dump-top" && i + 1 < argc) dump_top = atoi(argv[++i]);
         else if (a == "--islands" && i + 1 < argc) n_islands = atoi(argv[++i]);
         else if (a == "--escape" && i + 1 < argc) escape_rate = (uint32_t)atoi(argv[++i]);
         else if (a == "--steps-per-batch" && i + 1 < argc) steps_per_batch = atoi(argv[++i]);
@@ -599,7 +596,7 @@ int main(int argc, char **argv) {
     CUDA_CHECK(cudaMemcpy(d_cat, catalog.data(), catalog.size() * sizeof(Op), cudaMemcpyHostToDevice));
     CUDA_CHECK(cudaMemcpy(d_islands, h_islands.data(), (size_t)n_islands * sizeof(IslandSurfState), cudaMemcpyHostToDevice));
 
-    printf("=== SORTFORGE v0.4 CUDA SURF64 (%s, %d SMs): N=%d mode=%s sym=%d seed=(%d,%d) maxD=%d |O|=%d (%d words) islands=%d time=%.1fs ===\n",
+    printf("=== SORTFORGE v0.8 CUDA SURF64 (%s, %d SMs): N=%d mode=%s sym=%d seed=(%d,%d) maxD=%d |O|=%d (%d words) islands=%d time=%.1fs ===\n",
         prop.name, prop.multiProcessorCount, n, mode == 0 ? "Sort" : "Median", sym, init_ce, (int)init_d, max_depth, s1_len + s2_len, n_words, n_islands, seconds);
     fflush(stdout);
 
@@ -622,58 +619,48 @@ int main(int argc, char **argv) {
         uint64_t tot_acc = 0;
         int best_b = -1;
         bool any_dirty = false;
+        auto record_pareto = [&](int ce, int cd, const Op *ops, int len, int b, bool is_bridge) {
+            if (cd >= 128) return;
+            for (int dd = 0; dd <= cd; dd++) if (pareto_min_l[dd] <= ce) return;
+            for (int dd = cd; dd < 128; dd++) if (ce < pareto_min_l[dd]) pareto_min_l[dd] = ce;
+            if (!is_bridge) {
+                int cur_over = (cd > max_depth) ? 1 : 0, best_over = (g_best_d > max_depth) ? 1 : 0;
+                if (cur_over < best_over || (cur_over == best_over && (ce < g_best_ce || (ce == g_best_ce && cd < g_best_d)))) {
+                    g_best_ce = ce; g_best_d = cd; best_b = b;
+                }
+            }
+            char buf[256];
+            snprintf(buf, sizeof(buf), "%s/%s_GPUSURF_N%d_L%d_D%d.json", out_dir.c_str(), tag.c_str(), n, ce, cd);
+            save_json_host(buf, n, pref, ops, len);
+            printf("  ****** [@%5.1fs] GPU SURF64 NEW %sPARETO (%d, %d) on island %d -> %s ******\n",
+                std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(),
+                is_bridge ? "BRIDGE " : "", ce, cd, b, buf);
+            fflush(stdout);
+        };
         for (int b = 0; b < n_islands; b++) {
             tot_acc += h_islands[b].accepts;
             if (h_islands[b].improved_flag) {
                 h_islands[b].improved_flag = 0;
                 any_dirty = true;
-                int ce = h_islands[b].best_ce;
-                int cd = h_islands[b].best_depth;
-                bool dominated = false;
-                for (int dd = 0; dd <= cd && dd < 128; dd++) if (pareto_min_l[dd] <= ce) dominated = true;
-                if (!dominated && cd < 128) {
-                    for (int dd = cd; dd < 128; dd++) if (ce < pareto_min_l[dd]) pareto_min_l[dd] = ce;
-                    int cur_over = (cd > max_depth) ? 1 : 0;
-                    int best_over = (g_best_d > max_depth) ? 1 : 0;
-                    if (cur_over < best_over || (cur_over == best_over && (ce < g_best_ce || (ce == g_best_ce && cd < g_best_d)))) {
-                        g_best_ce = ce; g_best_d = cd; best_b = b;
-                    }
-                    char buf[256];
-                    snprintf(buf, sizeof(buf), "%s/%s_GPUSURF_N%d_L%d_D%d.json", out_dir.c_str(), tag.c_str(), n, ce, cd);
-                    save_json_host(buf, n, pref, h_islands[b].best, h_islands[b].best_len);
-                    printf("  ****** [@%5.1fs] GPU SURF64 NEW PARETO (%d, %d) on island %d -> %s ******\n",
-                        std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(), ce, cd, b, buf);
-                    fflush(stdout);
-                }
+                record_pareto(h_islands[b].best_ce, h_islands[b].best_depth, h_islands[b].best, h_islands[b].best_len, b, false);
             }
             if (h_islands[b].bridge_flag) {
                 h_islands[b].bridge_flag = 0;
                 any_dirty = true;
-                int ce = h_islands[b].bridge_ce;
-                int cd = h_islands[b].bridge_depth;
-                bool dominated = false;
-                for (int dd = 0; dd <= cd && dd < 128; dd++) if (pareto_min_l[dd] <= ce) dominated = true;
-                if (!dominated && cd < 128) {
-                    for (int dd = cd; dd < 128; dd++) if (ce < pareto_min_l[dd]) pareto_min_l[dd] = ce;
-                    char buf[256];
-                    snprintf(buf, sizeof(buf), "%s/%s_GPUSURF_N%d_L%d_D%d.json", out_dir.c_str(), tag.c_str(), n, ce, cd);
-                    save_json_host(buf, n, pref, h_islands[b].bridge, h_islands[b].bridge_len);
-                    printf("  ****** [@%5.1fs] GPU SURF64 NEW BRIDGE PARETO (%d, %d) on island %d -> %s ******\n",
-                        std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(), ce, cd, b, buf);
-                    fflush(stdout);
-                }
+                record_pareto(h_islands[b].bridge_ce, h_islands[b].bridge_depth, h_islands[b].bridge, h_islands[b].bridge_len, b, true);
             }
         }
-        // Elite migration: copy new global best to 10% of islands that drifted too high!
+        // Elite migration: copy new global best to 10% of islands that drifted too high
         if (best_b >= 0) {
             for (int b = 0; b < n_islands; b += 10) {
                 if (b != best_b && h_islands[b].best_ce > g_best_ce) {
                     h_islands[b].cur_len = h_islands[best_b].best_len;
-                    for (int i = 0; i < h_islands[b].cur_len; i++) h_islands[b].cur[i] = h_islands[best_b].best[i];
+                    h_islands[b].best_len = h_islands[best_b].best_len;
                     h_islands[b].best_ce = g_best_ce;
                     h_islands[b].best_depth = g_best_d;
-                    h_islands[b].best_len = h_islands[best_b].best_len;
-                    for (int i = 0; i < h_islands[b].best_len; i++) h_islands[b].best[i] = h_islands[best_b].best[i];
+                    for (int i = 0; i < h_islands[b].best_len; i++) {
+                        h_islands[b].cur[i] = h_islands[b].best[i] = h_islands[best_b].best[i];
+                    }
                 }
             }
         }
@@ -685,22 +672,6 @@ int main(int argc, char **argv) {
         printf("  [@%5.1fs] %.2fM steps (%.2fM/s) | accepts=%llu | best=(%d, %d)\n",
             dt, tot_steps / 1e6, tot_steps / dt / 1e6, (unsigned long long)tot_acc, g_best_ce, g_best_d);
         fflush(stdout);
-    }
-    if (dump_top > 0) {
-        std::vector<int> order(n_islands);
-        for (int b = 0; b < n_islands; b++) order[b] = b;
-        std::sort(order.begin(), order.end(), [&](int a, int b) {
-            if (h_islands[a].best_ce != h_islands[b].best_ce) return h_islands[a].best_ce < h_islands[b].best_ce;
-            return h_islands[a].best_depth < h_islands[b].best_depth;
-        });
-        int dumped = 0;
-        for (int b : order) {
-            if (dumped >= dump_top) break;
-            char buf[256];
-            snprintf(buf, sizeof(buf), "%s/cand_%02d_L%d_D%d.json", out_dir.c_str(), dumped, h_islands[b].best_ce, h_islands[b].best_depth);
-            save_json_host(buf, n, pref, h_islands[b].best, h_islands[b].best_len);
-            dumped++;
-        }
     }
     double dt = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     printf("=== SURF64 GPU DONE (%.2fs): %.2fM steps (%.2fM/s) | best=(%d, %d) ===\n",

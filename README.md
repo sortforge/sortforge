@@ -44,16 +44,15 @@ Additional reproduction highlights:
 - `super-sat --min-size` synthesizes all 7 remaining layers of **`Sort 28 (159, 13)`** from scratch in **41s on 1 core** (tying Wang 2025's Nov 2025 world record).
 - `surf` independently hits **`Sort 39 (262, 16)`** in **24s** (matching Dec 2026 Issue #21).
 
-## Core Architecture (`v0.7.1`)
+## Core Architecture (`v0.8.0` — 2,295 LOC Rust + 680 LOC CUDA)
 
-1. **Weight-Windowed `ClusterGroup64` (`src/prefix_beam.rs`)** — Exact connected-component prefix output enumerator for `N <= 64` using minimum-product ready-CE scheduling and exact Hamming-weight reachability pruning during every cluster merge (`[w_lo - rem ..= w_hi]`). Cuts intermediate cluster sizes by `50x–1000x` on `N = 45..64`, computing exact `Median 64` (`142` free tail gates) in **0.17s** where standard `ClusterGroup` OOMs. Also includes Bundala–Závodný Corollary 2 subsumption-pruned Prefix Beam Search (Sort & Median).
-2. **`u64` Valid-Manifold Surfing (`src/surf64.rs` + `cuda/sortforge_surf64.cu`)** — Strictly `F = 0` valid-network surfing up to `N = 64` (CPU multi-island + 696-island 1-warp-per-island CUDA kernel with 8 KB SMEM & adaptive 32-word killer promotion):
+1. **Weight-Windowed `ClusterGroup64` (`src/cluster.rs`)** — Exact connected-component prefix output enumerator for `N <= 64` using minimum-product ready-CE scheduling and exact Hamming-weight reachability pruning during every cluster merge (`[w_lo - rem ..= w_hi]`). Cuts intermediate cluster sizes by `50x–1000x` on `N = 45..64`, computing exact `Median 64` (`142` free tail gates) in **0.17s** where standard `ClusterGroup` OOMs.
+2. **`u64` Valid-Manifold Surfing (`src/surf64.rs` + `cuda/sortforge_surf64.cu`)** — Strictly `F = 0` valid-network surfing up to `N = 64` (CPU multi-island + 1-warp-per-island CUDA kernel with 8 KB SMEM & adaptive 32-word killer promotion):
    - **Drain-to-Best** delete pressure (`38%` above `best_l`, uphill escape capped at `best_l + 2`).
-   - **`+1` Depth Bridge + Bridge-Floor Guard + 70% Critical-Path Depth-Snap:** lets islands drop `(L, D) -> (L-1, D+1)` without spiraling below `best_l_at_D - 1`, then fires critical-path-biased mutations to snap `(L-1, D+1) -> (L-1, D)`.
+   - **`+1` Depth Bridge + Bridge-Floor Guard + Critical-Path Depth-Snap:** lets islands drop `(L, D) -> (L-1, D+1)` without spiraling below `best_l_at_D - 1`, then fires critical-path-biased mutations to snap `(L-1, D+1) -> (L-1, D)`.
    - Automatic exact dead-gate stripping and full-Pareto + bridge capture.
-3. **Zero-Prefix Full-Network `CEGIS-SURF64` (`src/cegis_surf.rs`)** — Mines gate-ablation sniper witnesses in parallel with in-process CaDiCaL, surfs all layers without prefix freezing, and certifies candidates live with counterexample broadcast across threads.
-4. **Wang/Codish Layer-Parallel Super-SAT, Slab-LNS & Partial-Cone `RUIN-SAT` (`src/super_sat.rs`)** — Recursive $O(n^2)$ `one_up`/`one_down` encoding over in-process CaDiCaL 3.1.0, greedy `OptimizeWindowSize` + forward Knuth standardization, Codish Last-Two-Layers + Median Last-Layer lemmas, Active-Pair SAT variable elimination, incremental Sinz `AtMostK` size minimization, and compile-time `FLit::True`-folded partial-cone/wire-subset ruin-and-recreate (`ruin-sat`).
-5. **Exact Cross-Pollination & Verification (`src/xpollinate.rs`, `scripts/verify_sat.py`, `scripts/verify_exact_median.cpp`)** — Forward permutation-pushing `N -> N-1` wire-fixing, Sorter→Median backward cones, in-process CaDiCaL exact verifier (`Sort` & `Median`, `N <= 64`), and standalone clean-room verifiers.
+3. **Wang/Codish Layer-Parallel Super-SAT (`src/super_sat.rs` + `src/sat.rs`)** — Recursive $O(n^2)$ `one_up`/`one_down` encoding over single-source in-process CaDiCaL 3.1.0 C FFI, greedy `OptimizeWindowSize` + forward Knuth standardization, Codish Last-Two-Layers + Median Last-Layer lemmas, Active-Pair SAT variable elimination, and incremental Sinz `AtMostK` size minimization.
+4. **Exact Cross-Pollination & Verification (`src/xpollinate.rs`, `src/sat.rs`, `scripts/verify_exact_median.cpp`, `scripts/verify_sat.py`)** — Forward permutation-pushing `N -> N-1` wire-fixing, Sorter→Median backward cones, in-process CaDiCaL exact verifier (`Sort` & `Median`, `N <= 64`), and standalone clean-room verifiers.
 
 ## Build & Run
 
@@ -85,32 +84,29 @@ python3 scripts/verify_sat.py median records/world_records/Median_48_229_18.json
 ./target/release/sortforge export median 61 /tmp/m61.bin --seed records/world_records/Median_61_323_20.json --prefix-len 204 --sym 0
 ./target/sortforge_surf64 /tmp/m61.bin 120 ./gpu_out --max-depth 20 --escape 4000
 
-# Zero-prefix full-network CEGIS surfing (Sort N <= 64)
-./target/release/sortforge cegis-surf sort 58 180 --seed Sort_58_477_19.json --pin-layers 2 --max-depth 19
-
-# Wang/Codish Super-SAT & Partial-Cone RUIN-SAT
+# Wang/Codish Super-SAT & Cross-Pollination
 ./target/release/sortforge super-sat sort 28 7 120 --seed Sort_28_159_13.json --prefix-len 83 --sym 1 --min-size
-./target/release/sortforge ruin-sat median 28 6 20 20 --seed Median_28_109_12.json
+./target/release/sortforge xpollinate median records/world_records/Median_38_171_15.json
 ```
 
 ## Layout
 
 ```text
 cuda/
-  sortforge_surf64.cu       # 1-warp-per-island CUDA u64 valid-manifold surfer (N <= 64, Depth-Snap, Full-Pareto)
+  sortforge_surf64.cu       # 1-warp-per-island CUDA u64 valid-manifold surfer (680 LOC)
 records/
-  world_records/            # 29 verified new Median world records (N = 29..61, SorterHunter JSON format)
+  world_records/            # 29 verified new Median world records (N = 29..61, SorterHunter JSON)
 scripts/
   build-cadical.sh          # Builds arminbiere/cadical locally
   build-gpu.sh              # Compiles cuda/sortforge_surf64.cu
   verify_exact_median.cpp   # Clean-room standalone C++17 exact 2^N Median verifier
   verify_sat.py             # Clean-room Tseitin CNF + CaDiCaL UNSAT verifier (Sort & Median)
 src/
-  cegis_surf.rs             # Zero-prefix full-network CEGIS-SURF64 with parallel gate-ablation mining
-  main.rs                   # CLI (surf, cegis-surf, super-sat, ruin-sat, lns, beam, xpollinate, export, verify)
-  network.rs                # u64 CE/Op, PrefixDepth, critical-path analysis, Lemire Rng, JSON I/O
-  prefix_beam.rs            # Weight-Windowed ClusterGroup64 + Corollary 2 subsumption Prefix Beam
-  super_sat.rs              # Wang/Codish layer-parallel Super-SAT, Slab-LNS, Partial-Cone RUIN-SAT
-  surf64.rs                 # Multi-thread u64 Valid-Manifold Surfer + Bridge-Floor Depth-Snap
-  xpollinate.rs             # Wire-fixing (N -> N-1), Sorter->Median cone, in-process CaDiCaL verifier
+  cluster.rs                # Exact Weight-Windowed ClusterGroup64 prefix enumerator (314 LOC)
+  main.rs                   # CLI: surf, super-sat, xpollinate, export, verify (228 LOC)
+  network.rs                # u64 CE/Op, PrefixDepth, critical-path, Lemire Rng, JSON/bin I/O (342 LOC)
+  sat.rs                    # CaDiCaL 3.1.0 C FFI, FLit, Sinz counter, exact Tseitin verifier (257 LOC)
+  super_sat.rs              # Wang/Codish layer-parallel Super-SAT suffix synthesizer (558 LOC)
+  surf64.rs                 # Multi-thread u64 Valid-Manifold Surfer + Bridge-Floor Depth-Snap (500 LOC)
+  xpollinate.rs             # Wire-fixing (N -> N-1), Sorter->Median cone, SAT dead-gate pruner (96 LOC)
 ```
