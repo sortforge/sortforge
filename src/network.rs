@@ -353,14 +353,29 @@ pub fn load_json<P: AsRef<Path>>(path: P) -> Network {
 }
 
 pub fn save_json<P: AsRef<Path>>(path: P, n: usize, nw: &[CE]) {
-    let body: Vec<String> = nw.iter().map(|c| format!("[{}, {}]", c.i, c.j)).collect();
-    let out = format!(
-        "{{\"N\": {}, \"L\": {}, \"D\": {}, \"nw\": [{}]}}\n",
+    let mut layers = split_layers(nw);
+    for layer in &mut layers {
+        layer.sort_unstable_by_key(|c| (c.i, c.j));
+    }
+    let symmetric = layers.iter().all(|layer| {
+        layer.iter().all(|c| {
+            let mirror = CE::new(n - 1 - c.j as usize, n - 1 - c.i as usize);
+            layer.contains(&mirror)
+        })
+    });
+    let mut out = format!(
+        "{{\n  \"N\": {},\n  \"L\": {},\n  \"D\": {},\n  \"symmetric\": {},\n  \"nw\": [\n",
         n,
         nw.len(),
-        compute_depth(nw),
-        body.join(", ")
+        layers.len(),
+        symmetric
     );
+    for (idx, layer) in layers.iter().enumerate() {
+        let row: Vec<String> = layer.iter().map(|c| format!("[{},{}]", c.i, c.j)).collect();
+        let comma = if idx + 1 < layers.len() { "," } else { "" };
+        out.push_str(&format!("    {}{}\n", row.join(", "), comma));
+    }
+    out.push_str("  ]\n}\n");
     fs::write(path, out).expect("failed to write network JSON");
 }
 

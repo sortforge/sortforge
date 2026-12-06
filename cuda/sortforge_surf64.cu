@@ -454,19 +454,38 @@ static void save_json_host(const std::string &path, int n, const std::vector<std
         nw.push_back({ops[i].ai, ops[i].aj});
         if (ops[i].nce() == 2) nw.push_back({ops[i].bi, ops[i].bj});
     }
-    int wl[MAX_N] = {0}, d = 0;
+    int wl[MAX_N] = {0};
+    std::vector<std::vector<std::pair<int,int>>> layers;
     for (auto &c : nw) {
-        int ly = std::max(wl[c.first], wl[c.second]) + 1;
-        wl[c.first] = wl[c.second] = ly;
-        if (ly > d) d = ly;
+        int a = std::min(c.first, c.second), b = std::max(c.first, c.second);
+        int ly = std::max(wl[a], wl[b]);
+        if ((int)layers.size() <= ly) layers.resize(ly + 1);
+        layers[ly].push_back({a, b});
+        wl[a] = wl[b] = ly + 1;
+    }
+    bool symmetric = true;
+    for (auto &layer : layers) {
+        std::sort(layer.begin(), layer.end());
+        for (auto &c : layer) {
+            std::pair<int,int> m = {n - 1 - c.second, n - 1 - c.first};
+            if (!std::binary_search(layer.begin(), layer.end(), m)) symmetric = false;
+        }
     }
     std::ofstream out(path);
-    out << "{\n  \"N\": " << n << ",\n  \"L\": " << nw.size() << ",\n  \"D\": " << d << ",\n  \"nw\": [";
-    for (size_t i = 0; i < nw.size(); i++) {
-        if (i) out << ",";
-        out << "[" << nw[i].first << "," << nw[i].second << "]";
+    out << "{\n  \"N\": " << n << ",\n  \"L\": " << nw.size()
+        << ",\n  \"D\": " << layers.size()
+        << ",\n  \"symmetric\": " << (symmetric ? "true" : "false")
+        << ",\n  \"nw\": [\n";
+    for (size_t li = 0; li < layers.size(); li++) {
+        out << "    ";
+        for (size_t k = 0; k < layers[li].size(); k++) {
+            if (k) out << ", ";
+            out << "[" << layers[li][k].first << "," << layers[li][k].second << "]";
+        }
+        if (li + 1 < layers.size()) out << ",";
+        out << "\n";
     }
-    out << "]\n}\n";
+    out << "  ]\n}\n";
 }
 
 int main(int argc, char **argv) {
