@@ -35,4 +35,4 @@ Pass `--features kissat` to enable Kissat alongside CaDiCaL, or `--no-default-fe
 - `cuda/`: GPU bit-parallel evaluator (`sortforge_surf64.cu`).
 - `proofs/`: Lean 4 optimality proofs and proof certificates.
 - `records/`: Verified classical and hardware-constrained network catalog.
-- `scripts/`: Solver build helpers and standalone C++/Python verifiers.
+- `scripts/`: Solver build helpers, standalone verifiers, and next-wave research engines (`ckks_nextwave.py`, `bose_nelson_lower_bounds.cpp`, `symsinkhorn_sat.cpp`).

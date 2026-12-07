@@ -176,6 +176,11 @@ fn e2e_verify_records_and_reject_corrupted() {
             "records/dpx/Merge_12x12_D3_I92.json",
             "records/dpx/Merge_32x32_D4_I316.json",
             "records/dpx/Merge3_9x9x9_D5_I120.json",
+            "records/dpx/Median_15_D5_I70.json",
+            "records/dpx/SortedTop2_27_D4_I76.json",
+            "records/dpx/SortedTop3_81_D7_I356.json",
+            "records/dpx/TopKMerge_9x9_K9_D3_I42.json",
+            "records/dpx/TopKMerge_32x32_K32_D4_I204.json",
         ] {
             let ok = assert_ok(&run(&["verify", "dpx", path]), path);
             assert!(ok.contains("EXACT_DPX_PASS"), "{ok}");

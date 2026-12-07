@@ -368,7 +368,7 @@ mod imp {
             (inputs, wires)
         }
 
-        fn encode_exact_weight(&mut self, bits: &[i32], target: usize) {
+        pub(crate) fn encode_exact_weight(&mut self, bits: &[i32], target: usize) {
             let n = bits.len();
             let mut prev: Vec<Option<i32>> = vec![None; target + 1];
             for (idx, &x) in bits.iter().enumerate() {

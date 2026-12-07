@@ -64,3 +64,17 @@ Each layer $t \in D \subset \mathbb{Z}_m$ shifts ciphertext $C_B$ in its relativ
 | `SingerHalver_PG2_3_N26_D4_R3.json` | $PG(2,3)$ | 26 | **4** | **3** | `{0, 1, 3, 9}` mod 13 | `2^26` UNSAT (0-stray Top-4) |
 | `SingerHalver_PG2_4_N42_D5_R4.json` | $PG(2,4)$ | 42 | **5** | **4** | `{0, 1, 4, 14, 16}` mod 21 | `2^42` UNSAT (0-stray Top-5) |
 | `SingerHalver_PG2_5_N62_D6_R5.json` | $PG(2,5)$ | 62 | **6** | **5** | `{0, 1, 3, 8, 12, 18}` mod 31 | `2^62` UNSAT (0-stray Top-6) |
+
+## Next-Wave CKKS Polynomial Engines (`scripts/ckks_nextwave.py`, Pure Python Stdlib)
+
+Verified end-to-end with actual Cheon/Lee (CKK19/LLKK21) Remez composite `EvalSign` polynomials and exact folded-leaf BSGS CKKS level accounting (run standalone in ~8s via `python3 scripts/ckks_nextwave.py`):
+
+1. **Tie-Safe, Shift-Invariant, Zero-Slot-Expansion 1-`EvalSign` `Sort3` Engine** (wired directly to `records/dpx/Sort_*.json`):
+   - `Sort_9`: **80** vs 190 Bitonic (**-57.9%**); `Sort_27`: **180** vs 285 (**-36.8%**); `Sort_81`: **320** vs 532 (**-39.8%**); `Sort_128`: **396** vs 532 (**-25.6%**); `Sort_256`: **516** vs 684 (**-24.6%**), with `~1e-5` LLKK21 Remez max error and exact tie/shift preservation.
+2. **$m$-ary Overlapping Value-Range Quantile Search (1 Single 32,768-Slot Ciphertext):**
+   - `Median(256)`: **D = 65** (`47` rots) vs `684` Bitonic (**10.5×**); `Median(512)`: **D = 62** vs `855` (**13.8×**); `Median(1024)`: **D = 104** vs `1045` (**10.0×**); `Median(4096)`: **D = 132** vs `1482` (**11.2×**, 1 ct vs 512 cts Mazzone!).
+   - `Top-16` threshold + 1-`EvalSign` extraction mask: `N=256` at **D = 85** (`47` rots); `N=1024` at **D = 122** (`73` rots).
+3. **Fused Leaf Rank-Block ($B$) $\oplus$ Direct Minimax-$|x|$ / `AntipodalMerge3` / 3-Pass Hybrid Compiler (1 Ciphertext):**
+   - Exact Bernstein minimax-$|x|$ Remez verification: depth 8 (`deg=256`, $E^*=1.094\times 10^{-3}$) is provably impossible for $\le 10^{-3}$; **exact CKKS level 9** folded-leaf BSGS (`deg=510`, $E^* = 5.49\times 10^{-4}$, `max_diff=1.78e-15` vs Clenshaw) succeeds!
+   - **`Sort(256)` in 1 ct:** **D = 99** (`RB128 + Minimax-|x|`, **6.91×** vs Bitonic `684`, max err `1.66e-3`) or **D = 123** (`RB128 + AM3`, **5.56×**, max err `5.08e-4`).
+   - **`TopK(1024, 16)` in 1 ct:** **D = 80** (`3-Pass RB32->64->128`, **13.06×** vs Bitonic `1045`, max err `6.30e-5`).

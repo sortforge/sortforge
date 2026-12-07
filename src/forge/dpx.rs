@@ -27,12 +27,34 @@ pub enum DpxTask {
     Sort,
     Merge(usize, usize),
     Merge3(usize, usize, usize),
+    Median,
+    SortedTopK(usize),
+    SortedTopKMerge(usize, usize, usize),
 }
 
 impl DpxTask {
     pub fn parse(s: &str) -> Self {
         if s == "sort" {
             return DpxTask::Sort;
+        }
+        if s == "median" {
+            return DpxTask::Median;
+        }
+        if let Some(rest) = s.strip_prefix("sorted_topk:") {
+            let k: usize = rest.parse().expect("invalid sorted_topk:K");
+            return DpxTask::SortedTopK(k);
+        }
+        if let Some(rest) = s.strip_prefix("sorted_topk_merge:") {
+            let parts: Vec<&str> = rest.split(':').collect();
+            if parts.len() == 2 {
+                let ab: Vec<&str> = parts[0].split('x').collect();
+                if ab.len() == 2 {
+                    let a: usize = ab[0].parse().expect("invalid sorted_topk_merge:AxB:K");
+                    let b: usize = ab[1].parse().expect("invalid sorted_topk_merge:AxB:K");
+                    let k: usize = parts[1].parse().expect("invalid sorted_topk_merge:AxB:K");
+                    return DpxTask::SortedTopKMerge(a, b, k);
+                }
+            }
         }
         if let Some(rest) = s.strip_prefix("merge:") {
             let parts: Vec<&str> = rest.split('x').collect();
@@ -51,7 +73,9 @@ impl DpxTask {
                 return DpxTask::Merge3(a, b, c);
             }
         }
-        panic!("unknown dpx task: {s} (use sort, merge:AxB, or merge3:AxBxC)");
+        panic!(
+            "unknown dpx task: {s} (use sort, merge:AxB, merge3:AxBxC, median, sorted_topk:K, or sorted_topk_merge:AxB:K)"
+        );
     }
 
     pub fn label(self) -> String {
@@ -59,6 +83,9 @@ impl DpxTask {
             DpxTask::Sort => "sort".to_string(),
             DpxTask::Merge(a, b) => format!("merge:{a}x{b}"),
             DpxTask::Merge3(a, b, c) => format!("merge3:{a}x{b}x{c}"),
+            DpxTask::Median => "median".to_string(),
+            DpxTask::SortedTopK(k) => format!("sorted_topk:{k}"),
+            DpxTask::SortedTopKMerge(a, b, k) => format!("sorted_topk_merge:{a}x{b}:{k}"),
         }
     }
 }
@@ -134,7 +161,7 @@ const BASIS_64: [u64; 6] = [
 
 /// Evaluate a DPX network on 64 binary inputs in parallel (bit-parallel SWAR).
 #[inline]
-fn eval_dpx_64(layers: &[Vec<DpxGate>], wires: &mut [u64; 24], descending: bool) {
+fn eval_dpx_64(layers: &[Vec<DpxGate>], wires: &mut [u64], descending: bool) {
     if !descending {
         for layer in layers {
             for &g in layer {
@@ -256,10 +283,13 @@ fn sorted_bits_u64(n: usize, ones: u32, descending: bool) -> u64 {
 }
 
 #[cfg(feature = "sat")]
-fn verify_dpx_sort_sat(n: usize, layers: &[Vec<DpxGate>]) -> Result<(), String> {
-    use crate::sat::Sat;
-    let mut sat = Sat::new(120_000);
-    let mut w: Vec<i32> = (0..n).map(|_| sat.new_var()).collect();
+fn encode_dpx_network_sat(
+    sat: &mut crate::sat::Sat,
+    n: usize,
+    layers: &[Vec<DpxGate>],
+) -> (Vec<i32>, Vec<i32>) {
+    let inputs: Vec<i32> = (0..n).map(|_| sat.new_var()).collect();
+    let mut w = inputs.clone();
     for layer in layers {
         for &g in layer {
             match g {
@@ -302,6 +332,14 @@ fn verify_dpx_sort_sat(n: usize, layers: &[Vec<DpxGate>]) -> Result<(), String> 
             }
         }
     }
+    (inputs, w)
+}
+
+#[cfg(feature = "sat")]
+fn verify_dpx_sort_sat(n: usize, layers: &[Vec<DpxGate>]) -> Result<(), String> {
+    use crate::sat::Sat;
+    let mut sat = Sat::new(120_000);
+    let (_inputs, w) = encode_dpx_network_sat(&mut sat, n, layers);
     let mut bads = Vec::with_capacity(n.saturating_sub(1));
     for i in 0..n.saturating_sub(1) {
         let bv = sat.new_var();
@@ -318,6 +356,99 @@ fn verify_dpx_sort_sat(n: usize, layers: &[Vec<DpxGate>]) -> Result<(), String> 
     } else {
         Err(format!("DPX Sort({n}) CaDiCaL returned unknown ({rc})"))
     }
+}
+
+#[cfg(feature = "sat")]
+fn verify_dpx_sorted_topk_sat(n: usize, k: usize, layers: &[Vec<DpxGate>]) -> Result<(), String> {
+    use crate::sat::Sat;
+    for wt in 1..=k {
+        let mut sat = Sat::new(120_000);
+        let (inputs, w) = encode_dpx_network_sat(&mut sat, n, layers);
+        sat.encode_exact_weight(&inputs, wt);
+        let bad: Vec<i32> = ((n - wt)..n).map(|idx| -w[idx]).collect();
+        sat.add_clause(&bad);
+        let rc = sat.solve();
+        if rc == 10 {
+            return Err(format!(
+                "DPX SortedTopK({n}, {k}) failed on Hamming-weight slice {wt}"
+            ));
+        } else if rc != 20 {
+            return Err(format!(
+                "DPX SortedTopK({n}, {k}) CaDiCaL returned unknown ({rc}) on slice {wt}"
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn verify_dpx_median_swar(n: usize, layers: &[Vec<DpxGate>]) -> Result<(), String> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    if n % 2 == 0 {
+        return Err(format!("DPX Median currently expects odd N, got {n}"));
+    }
+    if !(6..=28).contains(&n) {
+        return Err(format!("DPX Median SWAR supports 6 <= N <= 28, got {n}"));
+    }
+    let med = n / 2;
+    let thresh = (n + 1) / 2;
+    let mut lo_pop = [0usize; 64];
+    for (lane, slot) in lo_pop.iter_mut().enumerate() {
+        *slot = lane.count_ones() as usize;
+    }
+    let mut exp_mask = vec![0u64; n - 5];
+    for (u, slot) in exp_mask.iter_mut().enumerate() {
+        let mut m = 0u64;
+        for (lane, &lp) in lo_pop.iter().enumerate() {
+            if u + lp >= thresh {
+                m |= 1u64 << lane;
+            }
+        }
+        *slot = m;
+    }
+    let hi_count = 1u64 << (n - 6);
+    let n_threads = if hi_count >= 4096 {
+        std::thread::available_parallelism()
+            .map(|x| x.get())
+            .unwrap_or(4)
+            .min(8)
+    } else {
+        1
+    };
+    let failed = AtomicBool::new(false);
+    let exp_ref = &exp_mask;
+    std::thread::scope(|s| {
+        let chunk = hi_count.div_ceil(n_threads as u64);
+        for t in 0..n_threads {
+            let start = (t as u64) * chunk;
+            let end = (start + chunk).min(hi_count);
+            if start >= end {
+                continue;
+            }
+            let failed_ref = &failed;
+            s.spawn(move || {
+                let mut wires = [0u64; 32];
+                for hi in start..end {
+                    if (hi & 0x3FFF) == 0 && failed_ref.load(Ordering::Relaxed) {
+                        return;
+                    }
+                    wires[..6].copy_from_slice(&BASIS_64);
+                    for w in 6..n {
+                        wires[w] = if ((hi >> (w - 6)) & 1) != 0 { !0u64 } else { 0 };
+                    }
+                    eval_dpx_64(layers, &mut wires[..n], false);
+                    let u = hi.count_ones() as usize;
+                    if wires[med] != exp_ref[u] {
+                        failed_ref.store(true, Ordering::Relaxed);
+                        return;
+                    }
+                }
+            });
+        }
+    });
+    if failed.load(Ordering::Relaxed) {
+        return Err(format!("DPX Median({n}) failed SWAR verification"));
+    }
+    Ok(())
 }
 
 /// Exhaustively (for small `N`) or via exact `2^N` CaDiCaL Tseitin UNSAT verifies a 3-input + 2-input DPX network,
@@ -436,6 +567,79 @@ pub fn verify_dpx_exhaustive(net: &DpxNetwork) -> Result<(usize, usize, usize, u
                                 ));
                             }
                         }
+                    }
+                }
+            }
+        }
+        DpxTask::Median => {
+            verify_dpx_median_swar(net.n, &net.layers)?;
+        }
+        DpxTask::SortedTopK(k) => {
+            if k == 0 || k > net.n {
+                return Err(format!("SortedTopK({k}) out of bounds for N={}", net.n));
+            }
+            #[cfg(feature = "sat")]
+            {
+                verify_dpx_sorted_topk_sat(net.n, k, &net.layers)?;
+            }
+            #[cfg(not(feature = "sat"))]
+            {
+                if net.n > 18 {
+                    return Err(format!(
+                        "DPX SortedTopK({}, {k}) requires SAT feature for N > 18",
+                        net.n
+                    ));
+                }
+                for mask in 0u64..(1u64 << net.n) {
+                    let ones = mask.count_ones() as usize;
+                    let out = eval_dpx_u64(&net.layers, mask, false);
+                    let top_ones = ones.min(k);
+                    let top_mask = ((1u64 << k) - 1) << (net.n - k);
+                    let want_top = if top_ones == 0 {
+                        0u64
+                    } else {
+                        ((1u64 << top_ones) - 1) << (net.n - top_ones)
+                    };
+                    if (out & top_mask) != want_top {
+                        return Err(format!(
+                            "SortedTopK({}, {k}) failed on mask=0x{mask:x}",
+                            net.n
+                        ));
+                    }
+                }
+            }
+        }
+        DpxTask::SortedTopKMerge(a, b, k) => {
+            if a + b != net.n || k == 0 || k > net.n {
+                return Err(format!(
+                    "SortedTopKMerge({a},{b},{k}) invalid for N={}",
+                    net.n
+                ));
+            }
+            if net.n > 64 {
+                return Err(format!(
+                    "SortedTopKMerge({a},{b},{k}) verifier supports N <= 64"
+                ));
+            }
+            let top_mask = if k >= 64 {
+                !0u64
+            } else {
+                ((1u64 << k) - 1) << (net.n - k)
+            };
+            for ones_a in 0..=a {
+                let va = sorted_bits_u64(a, ones_a as u32, false);
+                for ones_b in 0..=b {
+                    let vb = sorted_bits_u64(b, ones_b as u32, false);
+                    let mask = va | (vb << a);
+                    let out = eval_dpx_u64(&net.layers, mask, false);
+                    let top_ones = (ones_a + ones_b).min(k) as u32;
+                    let want_top = sorted_bits_u64(net.n, top_ones, false);
+                    if (out & top_mask) != want_top {
+                        return Err(format!(
+                            "SortedTopKMerge({a},{b},{k}) failed on ({ones_a},{ones_b}): got 0x{:x}, want 0x{:x}",
+                            out & top_mask,
+                            want_top
+                        ));
                     }
                 }
             }
@@ -588,6 +792,7 @@ pub fn run_dpx_forge(cfg: DpxForgeConfig) {
             assert_eq!(a + b + c, n, "merge3:AxBxC must satisfy A + B + C == N")
         }
         DpxTask::Sort => {}
+        other => panic!("dpx-forge synthesis supports sort/merge/merge3; got {other:?}"),
     }
 
     // Enumerate candidate 2-input and 3-input gates per layer
@@ -612,6 +817,7 @@ pub fn run_dpx_forge(cfg: DpxForgeConfig) {
             DpxTask::Merge(ma, _) => !(b < ma || a >= ma),
             DpxTask::Merge3(ma, mb, _) => !((b < ma) || (a >= ma && b < ma + mb) || (a >= ma + mb)),
             DpxTask::Sort => true,
+            _ => true,
         }
     };
     let l0_g3_allowed = |a: usize, _b: usize, c: usize| -> bool {
@@ -619,6 +825,7 @@ pub fn run_dpx_forge(cfg: DpxForgeConfig) {
             DpxTask::Merge(ma, _) => !(c < ma || a >= ma),
             DpxTask::Merge3(ma, mb, _) => !((c < ma) || (a >= ma && c < ma + mb) || (a >= ma + mb)),
             DpxTask::Sort => true,
+            _ => true,
         }
     };
 
@@ -892,6 +1099,7 @@ pub fn run_dpx_forge(cfg: DpxForgeConfig) {
                 added += 2;
             }
         }
+        other => unreachable!("unsupported dpx-forge task {other:?}"),
     }
 
     println!(
@@ -997,6 +1205,7 @@ pub fn run_dpx_forge(cfg: DpxForgeConfig) {
                 }
                 found
             }
+            other => unreachable!("unsupported dpx-forge task {other:?}"),
         };
 
         if cexs.is_empty() {
