@@ -1,0 +1,17 @@
+{
+  "task": "mmerge_2x8_utopk",
+  "backend": "xor",
+  "n": 16,
+  "k_out": 8,
+  "depth": 1,
+  "sort2_gates": 8,
+  "sort3_gates": 0,
+  "live_dpx_insns": 8,
+  "verified_states": 81,
+  "xor_layers": [
+    {"mask": 15, "dir_mask": "0xff00"}
+  ],
+  "layers": [
+    [[0,15], [1,14], [2,13], [3,12], [4,11], [5,10], [6,9], [7,8]]
+  ]
+}

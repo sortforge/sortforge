@@ -1,0 +1,16 @@
+{
+  "task": "mmerge_3x4_topk",
+  "backend": "dpx",
+  "n": 12,
+  "k_out": 4,
+  "depth": 3,
+  "sort2_gates": 4,
+  "sort3_gates": 7,
+  "live_dpx_insns": 24,
+  "verified_states": 125,
+  "layers": [
+    [[0,6,8], [1,4,9], [2,5,10]],
+    [[0,1], [10,11], [2,4,6], [3,7,8]],
+    [[0,6], [8,11], [1,2,5], [3,4,10]]
+  ]
+}
