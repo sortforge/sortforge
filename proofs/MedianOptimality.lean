@@ -304,11 +304,82 @@ decreasing_by
 /-- Theorem 7 (Double-Deletion Monotonicity — Abstract Depth Lower Bound):
     If every valid depth-`d` `Median(n)` network induces a valid depth-`≤ d` `Median(n-2)`
     network (by fixing two distinct input wires to `0` and `1`), then
-    `DM(n - 2) ≥ D → DM(n) ≥ D`. In particular, `DM(14) ≥ 8` implies `DM(16) ≥ 8`
-    (which combined with the known depth-8 `Median(16)` circuit proves `DM(16) = 8`). -/
+    `DM(n - 2) ≥ D → DM(n) ≥ D`. In particular:
+    - `DM(14) ≥ 8` implies `DM(16) ≥ 8`, proving `DM(14) = 8 ∧ DM(16) = 8`.
+    - `DM(13) ≥ 9` implies `DM(15) ≥ 9`, proving `DM(13) = 9 ∧ DM(15) = 9`. -/
 theorem dm_monotonicity_corollary {dm14 dm16 : Nat}
     (h_mono : dm14 ≤ dm16) (h_lb : 8 ≤ dm14) (h_ub14 : dm14 ≤ 8) (h_ub16 : dm16 ≤ 8) :
     dm14 = 8 ∧ dm16 = 8 := by
   omega
+
+theorem dm13_dm15_corollary {dm13 dm15 : Nat}
+    (h_mono : dm13 ≤ dm15) (h_lb : 9 ≤ dm13) (h_ub13 : dm13 ≤ 9) (h_ub15 : dm15 ≤ 9) :
+    dm13 = 9 ∧ dm15 = 9 := by
+  omega
+
+/-- Theorem 8 (Channel-Permutation Equivariance for Prefix Window Optimization):
+    Relabeling the wires of any network `net` by any bijection `(π, π⁻¹)` commutes
+    exactly with evaluation on permuted Boolean vectors. Combined with `stdTail`,
+    reordering prefix output wires to minimize SAT window width is 100% lossless. -/
+theorem net_permute_commute {n : Nat} (pi piInv : Fin n → Fin n)
+    (h1 : ∀ w, pi (piInv w) = w) (h2 : ∀ w, piInv (pi w) = w)
+    (net : Net n) (v : Fin n → Bool) :
+    applyNet (net.map (CE.permute pi)) (permVec piInv v) = permVec piInv (applyNet net v) := by
+  induction net generalizing v with
+  | nil => rfl
+  | cons c cs ih =>
+    simp only [List.map_cons, applyNet]
+    rw [ce_permute_commute pi piInv h1 h2 c v]
+    exact ih (c.apply v)
+
+/-- Reverse wire index `w ↦ n - 1 - w`. -/
+def revFin {n : Nat} (w : Fin n) : Fin n :=
+  ⟨n - 1 - w.val, by omega⟩
+
+theorem revFin_involutive {n : Nat} (w : Fin n) : revFin (revFin w) = w := by
+  apply Fin.ext
+  simp only [revFin]
+  omega
+
+/-- Complement-reversal action on Boolean vectors: `revCompVec v w = !(v (n - 1 - w))`. -/
+def revCompVec {n : Nat} (v : Fin n → Bool) : Fin n → Bool :=
+  compVec (permVec revFin v)
+
+/-- Standard dual comparator `⟨n - 1 - hi, n - 1 - lo⟩`: preserves standardness! -/
+def CE.stdDual {n : Nat} (c : CE n) : CE n :=
+  (c.permute revFin).rev
+
+theorem ce_stdDual_isStandard {n : Nat} (c : CE n) (hstd : c.isStandard) :
+    c.stdDual.isStandard := by
+  unfold CE.stdDual CE.isStandard CE.rev CE.permute revFin at *
+  dsimp only
+  omega
+
+/-- Theorem 9 (Self-Dual Last-Layer Symmetry for Odd Median):
+    Conjugating any standard comparator network by `CE.stdDual` stays 100% standard
+    and commutes exactly with `revCompVec`. Thus on any self-dual prefix `O(A)`,
+    every odd-median tail with final comparator `(k, j)` (`j > k`) maps to a standard
+    odd-median tail with final comparator `(2k - j, k)` (`2k - j < k`), cutting
+    last-layer branch cubes in half losslessly. -/
+theorem ce_stdDual_commute {n : Nat} (c : CE n) (hneq : c.lo ≠ c.hi) (v : Fin n → Bool) :
+    c.stdDual.apply (revCompVec v) = revCompVec (c.apply v) := by
+  unfold CE.stdDual revCompVec
+  have hneq' : (c.permute revFin).lo ≠ (c.permute revFin).hi := by
+    intro heq
+    apply hneq
+    have h := congrArg revFin heq
+    simpa [CE.permute, revFin_involutive] using h
+  rw [ce_comp_dual (c.permute revFin) hneq' (permVec revFin v)]
+  rw [ce_permute_commute revFin revFin revFin_involutive revFin_involutive c v]
+
+theorem net_stdDual_commute {n : Nat} (net : Net n) (hneq : ∀ c ∈ net, c.lo ≠ c.hi)
+    (v : Fin n → Bool) :
+    applyNet (net.map CE.stdDual) (revCompVec v) = revCompVec (applyNet net v) := by
+  induction net generalizing v with
+  | nil => rfl
+  | cons c cs ih =>
+    simp only [List.map_cons, applyNet]
+    rw [ce_stdDual_commute c (hneq c (List.mem_cons_self ..)) v]
+    exact ih (fun x hx => hneq x (List.mem_cons_of_mem c hx)) (c.apply v)
 
 end MedianOptimality

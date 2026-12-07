@@ -14,9 +14,9 @@
 //!    100%-sound Median backward-cone pruning on the final two layers.
 
 use crate::cluster::compute_prefix_outputs_u64;
-use crate::network::{compute_depth, full_wire_mask_u64, save_json, Mode, CE};
+use crate::network::{compute_depth, full_wire_mask_u64, save_json, sorted_target_u64, Mode, CE};
 use crate::sat::{verify_cadical_exact, FLit, Sat};
-use crate::super_sat::state_window;
+use crate::super_sat::{permute_suffix_standard, state_window};
 use std::collections::{HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -521,6 +521,8 @@ struct CubeSpec {
     forced: Vec<(usize, usize, usize)>,
     /// Wires `(layer_k, w)` forced to have NO comparator on tail layer `layer_k`
     unmatched: Vec<(usize, usize)>,
+    /// Forbidden comparators `(layer_k, u, v)` (`u < v`) on tail layers `0..d_rem`
+    forbidden: Vec<(usize, usize, usize)>,
 }
 
 /// Exact 100%-sound Wang/Codish Median tail solver for a fixed prefix (`d_rem` remaining layers),
@@ -537,8 +539,7 @@ fn solve_median_prefix_exact(
 ) -> Option<Option<Vec<CE>>> {
     let o_lo = &rec.o_lo;
     let o_hi = &rec.o_hi;
-    let mut sat = Sat::new(timeout_ms);
-    sat.set_unsat_mode();
+    let mut sat = Sat::new_unsat_oneshot(timeout_ms, drat_path.is_some());
     if let Some(p) = drat_path {
         sat.enable_drat_proof(p);
     }
@@ -601,6 +602,9 @@ fn solve_median_prefix_exact(
                 g_allowed[k][a][b] = false;
             }
         }
+    }
+    for &(k, u, v) in &cube.forbidden {
+        g_allowed[k][u][v] = false;
     }
     for &(k, u, v) in &cube.forced {
         if !g_allowed[k][u][v] || busy_wire[k][u] || busy_wire[k][v] {
@@ -725,6 +729,7 @@ fn solve_median_prefix_exact(
         }
     }
 
+    // Build `one_down`/`one_up` only for k >= 1 (k = 0 uses exact constant-folded direct clauses!).
     let mut one_down = vec![vec![vec![FLit::False; n]; n]; d_rem];
     let mut one_up = vec![vec![vec![FLit::False; n]; n]; d_rem];
     for k in 0..d_rem {
@@ -880,14 +885,64 @@ fn solve_median_prefix_exact(
                     } else {
                         FLit::True
                     }
+                } else if k == 1 && ck == 1 && ((x >> i) & 1) != 0 {
+                    // If x[i]=1 and no allowed (i, j) with j>i, x[j]=0 exists in L0, v[1][i] is constant True!
+                    let can_drop =
+                        ((i + 1)..ch_end).any(|j| ((x >> j) & 1) == 0 && g[0][i][j] != FLit::False);
+                    if can_drop {
+                        FLit::Lit(sat.new_var())
+                    } else {
+                        FLit::True
+                    }
+                } else if k == 1 && ck == 2 && ((x >> i) & 1) == 0 {
+                    // If x[i]=0 and no allowed (j, i) with j<i, x[j]=1 exists in L0, v[1][i] is constant False!
+                    let can_lift =
+                        (ch_beg..i).any(|j| ((x >> j) & 1) != 0 && g[0][j][i] != FLit::False);
+                    if can_lift {
+                        FLit::Lit(sat.new_var())
+                    } else {
+                        FLit::False
+                    }
                 } else {
                     FLit::Lit(sat.new_var())
                 };
             }
         }
         if ck == 1 {
-            // 1-propagation ONLY (cuts clauses in half, 100% equisatisfiable!)
-            for k in 0..d_rem {
+            // Exact constant-folded Layer 0 (k = 0) direct clauses:
+            for i in ch_beg..ch_end {
+                if !static_live[1][i] {
+                    continue;
+                }
+                let vn = v[1][i];
+                if ((x >> i) & 1) != 0 {
+                    // Wire i starts at 1: stays 1 unless an allowed (i, j) with x[j]=0 fires.
+                    if vn != FLit::True {
+                        let mut cl = Vec::with_capacity(n);
+                        for (j, &gij) in g[0][i].iter().enumerate().take(ch_end).skip(i + 1) {
+                            if ((x >> j) & 1) == 0 && gij != FLit::False {
+                                cl.push(gij);
+                            }
+                        }
+                        if vn != FLit::False {
+                            cl.push(vn);
+                        }
+                        if cl.is_empty() {
+                            return false;
+                        }
+                        sat.add_fclause(&cl);
+                    }
+                } else {
+                    // Wire i starts at 0: becomes 1 if any allowed (j, i) with j<i, x[j]=1 fires.
+                    for (j, row) in g[0].iter().enumerate().take(i).skip(ch_beg) {
+                        if ((x >> j) & 1) != 0 && row[i] != FLit::False {
+                            sat.add_fclause(&[row[i].neg(), vn]);
+                        }
+                    }
+                }
+            }
+            // 1-propagation ONLY for k >= 1 (cuts clauses in half, 100% equisatisfiable!)
+            for k in 1..d_rem {
                 for i in ch_beg..ch_end {
                     if !static_live[k + 1][i] {
                         continue;
@@ -911,8 +966,40 @@ fn solve_median_prefix_exact(
                 }
             }
         } else {
-            // 0-propagation ONLY (cuts clauses in half, 100% equisatisfiable!)
-            for k in 0..d_rem {
+            // Exact constant-folded Layer 0 (k = 0) direct clauses:
+            for i in ch_beg..ch_end {
+                if !static_live[1][i] {
+                    continue;
+                }
+                let vn = v[1][i];
+                if ((x >> i) & 1) == 0 {
+                    // Wire i starts at 0: stays 0 unless an allowed (j, i) with x[j]=1 fires.
+                    if vn != FLit::False {
+                        let mut cl = Vec::with_capacity(n);
+                        for (j, row) in g[0].iter().enumerate().take(i).skip(ch_beg) {
+                            if ((x >> j) & 1) != 0 && row[i] != FLit::False {
+                                cl.push(row[i]);
+                            }
+                        }
+                        if vn != FLit::True {
+                            cl.push(vn.neg());
+                        }
+                        if cl.is_empty() {
+                            return false;
+                        }
+                        sat.add_fclause(&cl);
+                    }
+                } else {
+                    // Wire i starts at 1: becomes 0 if any allowed (i, j) with j>i, x[j]=0 fires.
+                    for (j, &gij) in g[0][i].iter().enumerate().take(ch_end).skip(i + 1) {
+                        if ((x >> j) & 1) == 0 && gij != FLit::False {
+                            sat.add_fclause(&[gij.neg(), vn.neg()]);
+                        }
+                    }
+                }
+            }
+            // 0-propagation ONLY for k >= 1 (cuts clauses in half, 100% equisatisfiable!)
+            for k in 1..d_rem {
                 for i in ch_beg..ch_end {
                     if !static_live[k + 1][i] {
                         continue;
@@ -989,6 +1076,160 @@ pub struct ProveMedianConfig {
     pub tag: String,
 }
 
+/// Ehlers-Muller / Wang channel-permutation window optimizer for a prefix `rec`:
+/// Finds a wire bijection `perm` that minimizes `sum (ch_end - ch_beg)^2` across `o_lo U o_hi`
+/// (directly minimizing SAT clauses and variables across all `d_rem` layers) while strictly
+/// preserving the two sorted boundary vectors `sorted_lo in perm(o_lo)` and `sorted_hi in perm(o_hi)`
+/// so Left-to-Right Tail Standardization + median-wire pinning remain 100% exact.
+fn optimize_prefix_window(n: usize, rec: &PrefixRec) -> (PrefixRec, Vec<usize>, usize, usize) {
+    let mid = n >> 1;
+    let sorted_lo = if (n & 1) == 1 {
+        sorted_target_u64(n, mid)
+    } else {
+        sorted_target_u64(n, mid - 1)
+    };
+    let sorted_hi = sorted_target_u64(n, mid + 1);
+
+    let score_sets = |lo: &[u64], hi: &[u64]| -> usize {
+        lo.iter()
+            .chain(hi.iter())
+            .map(|&x| {
+                let (b, e) = state_window(n, x);
+                let w = e.saturating_sub(b);
+                w * w
+            })
+            .sum()
+    };
+    let orig_score = score_sets(&rec.o_lo, &rec.o_hi);
+
+    // Candidate 1: sort wires by column-ones ascending (places L2-mins left, L2-maxes right).
+    let mut order: Vec<usize> = (0..n).collect();
+    order.sort_by_key(|&w| (rec.lo_col[w] + rec.hi_col[w], w));
+    let mut col_perm = vec![0usize; n];
+    for (slot, &old_w) in order.iter().enumerate() {
+        col_perm[old_w] = slot;
+    }
+
+    // Candidate 2: Kahn topological sort of `rec.nw` keyed by column-ones ascending.
+    // Every comparator (u, v) in `rec.nw` satisfies topo_perm[u] < topo_perm[v], so
+    // `topo_perm(rec.nw)` is guaranteed standard and ALWAYS preserves sorted_lo/sorted_hi!
+    let mut indeg = vec![0usize; n];
+    let mut adj = vec![Vec::<usize>::new(); n];
+    for &ce in &rec.nw {
+        let (u, v) = (ce.i as usize, ce.j as usize);
+        adj[u].push(v);
+        indeg[v] += 1;
+    }
+    let mut topo_perm = vec![0usize; n];
+    let mut picked = vec![false; n];
+    for slot in 0..n {
+        let w = (0..n)
+            .filter(|&u| !picked[u] && indeg[u] == 0)
+            .min_by_key(|&u| (rec.lo_col[u] + rec.hi_col[u], u))
+            .expect("prefix DAG must be acyclic");
+        picked[w] = true;
+        topo_perm[w] = slot;
+        for &v in &adj[w] {
+            indeg[v] -= 1;
+        }
+    }
+
+    let apply_sets = |p: &[usize]| -> (Vec<u64>, Vec<u64>) {
+        let lo: Vec<u64> = rec.o_lo.iter().map(|&x| apply_perm_u64(n, x, p)).collect();
+        let hi: Vec<u64> = rec.o_hi.iter().map(|&x| apply_perm_u64(n, x, p)).collect();
+        (lo, hi)
+    };
+
+    let mut perm: Vec<usize> = (0..n).collect();
+    let mut cur_lo = rec.o_lo.clone();
+    let mut cur_hi = rec.o_hi.clone();
+    let mut best_score = orig_score;
+    for cand_p in [col_perm, topo_perm] {
+        let (lo, hi) = apply_sets(&cand_p);
+        if lo.contains(&sorted_lo) && hi.contains(&sorted_hi) {
+            let sc = score_sets(&lo, &hi);
+            if sc < best_score {
+                best_score = sc;
+                perm = cand_p;
+                cur_lo = lo;
+                cur_hi = hi;
+            }
+        }
+    }
+
+    // Greedy steepest-descent pairwise slot swaps preserving sorted_lo and sorted_hi
+    let swap_bits = |x: u64, a: usize, b: usize| -> u64 {
+        let ba = (x >> a) & 1;
+        let bb = (x >> b) & 1;
+        if ba != bb {
+            x ^ (1u64 << a) ^ (1u64 << b)
+        } else {
+            x
+        }
+    };
+    for _ in 0..16 {
+        let mut best_swap: Option<(usize, usize, usize)> = None;
+        for a in 0..n {
+            for b in (a + 1)..n {
+                let mut has_lo = false;
+                let mut has_hi = false;
+                let mut sc = 0usize;
+                for &x in &cur_lo {
+                    let y = swap_bits(x, a, b);
+                    if y == sorted_lo {
+                        has_lo = true;
+                    }
+                    let (wb, we) = state_window(n, y);
+                    let w = we.saturating_sub(wb);
+                    sc += w * w;
+                }
+                if !has_lo || sc >= best_score {
+                    continue;
+                }
+                for &x in &cur_hi {
+                    let y = swap_bits(x, a, b);
+                    if y == sorted_hi {
+                        has_hi = true;
+                    }
+                    let (wb, we) = state_window(n, y);
+                    let w = we.saturating_sub(wb);
+                    sc += w * w;
+                }
+                if has_hi && sc < best_score && best_swap.is_none_or(|bs| sc < bs.2) {
+                    best_swap = Some((a, b, sc));
+                }
+            }
+        }
+        if let Some((a, b, sc)) = best_swap {
+            best_score = sc;
+            for x in &mut cur_lo {
+                *x = swap_bits(*x, a, b);
+            }
+            for x in &mut cur_hi {
+                *x = swap_bits(*x, a, b);
+            }
+            for p in &mut perm {
+                if *p == a {
+                    *p = b;
+                } else if *p == b {
+                    *p = a;
+                }
+            }
+        } else {
+            break;
+        }
+    }
+
+    assert!(
+        cur_lo.contains(&sorted_lo) && cur_hi.contains(&sorted_hi),
+        "bug: window perm lost sorted pinning vector"
+    );
+    cur_lo.sort_unstable();
+    cur_hi.sort_unstable();
+    let opt = PrefixRec::new(n, rec.nw.clone(), cur_lo, cur_hi);
+    (opt, perm, orig_score, best_score)
+}
+
 pub fn run_prove_median_depth(cfg: ProveMedianConfig) {
     let t0 = Instant::now();
     let _ = std::fs::create_dir_all(&cfg.out_dir);
@@ -1038,12 +1279,31 @@ pub fn run_prove_median_depth(cfg: ProveMedianConfig) {
         .unwrap()
         .into_inner()
         .unwrap();
-    let frontier = prune_frontier_parallel(cfg.n, all_l2, cfg.threads, size_bounded);
+    let raw_frontier = prune_frontier_parallel(cfg.n, all_l2, cfg.threads, size_bounded);
     println!(
         "  [2] Exact Layer-2 subsumption: {} -> {} surviving prefixes ({:.2}s)",
         raw_l2.len(),
-        frontier.len(),
+        raw_frontier.len(),
         t0.elapsed().as_secs_f64()
+    );
+
+    // Apply 100%-exact channel-permutation window optimization to every surviving prefix!
+    let mut frontier = Vec::with_capacity(raw_frontier.len());
+    let mut prefix_perms: Vec<Vec<usize>> = Vec::with_capacity(raw_frontier.len());
+    let mut sum_orig_w2 = 0usize;
+    let mut sum_opt_w2 = 0usize;
+    for rec in &raw_frontier {
+        let (opt, perm, os, bs) = optimize_prefix_window(cfg.n, rec);
+        sum_orig_w2 += os;
+        sum_opt_w2 += bs;
+        frontier.push(opt);
+        prefix_perms.push(perm);
+    }
+    println!(
+        "  [3] Exact window-perm optimization: sum(W^2) {} -> {} ({:.2}x clause reduction!)",
+        sum_orig_w2,
+        sum_opt_w2,
+        sum_orig_w2 as f64 / sum_opt_w2.max(1) as f64
     );
 
     let min_st = frontier.iter().map(|r| r.total_states()).min().unwrap_or(0);
@@ -1121,32 +1381,75 @@ pub fn run_prove_median_depth(cfg: ProveMedianConfig) {
         if resumed_done.contains(&idx) {
             continue;
         }
-        if presplit_odd_last {
+        if presplit_odd_last && mid >= 2 {
+            // Zero-waste hot-edge pre-peel of final two layers (`bk = d_rem - 1`, `bk2 = d_rem - 2`):
+            // - Outer edges + unmatched combined into ONE fast cube (`L5_outer`).
+            // - `(mid-2, mid)` and `(mid, mid+2)` solved directly at depth=2 (skip upper half if self-dual).
+            // - `(mid-1, mid)` and `(mid, mid+1)` pre-peeled in `L4` (2 hot edges + 1 rest cube each).
+            // Partition is 100% disjoint and exhaustive (adjacent duplicate edges are already forbidden).
             let bk = d_rem - 1;
-            let mut c0 = CubeSpec::default();
-            c0.unmatched.push((bk, mid));
-            init_q.push_back(WorkItem {
-                prefix_idx: idx,
-                cube_id: format!("L{bk}w{mid}_none"),
-                cube: c0,
-                split_depth: 1,
-            });
-            let v_hi = if is_self_dual[idx] { mid } else { cfg.n };
-            let mut cnt = 1usize;
-            for v in 0..v_hi {
-                if v == mid {
-                    continue;
-                }
-                let (a, b) = if mid < v { (mid, v) } else { (v, mid) };
-                let mut cv = CubeSpec::default();
-                cv.forced.push((bk, a, b));
+            let bk2 = d_rem - 2;
+            let mut cnt = 0usize;
+            let mut push_cube = |cube_id: String, cube: CubeSpec, split_depth: usize| {
                 init_q.push_back(WorkItem {
                     prefix_idx: idx,
-                    cube_id: format!("L{bk}e{a}_{b}"),
-                    cube: cv,
-                    split_depth: 1,
+                    cube_id,
+                    cube,
+                    split_depth,
                 });
                 cnt += 1;
+            };
+
+            // 1. All outer edges + unmatched in one single cube
+            let mut c_out = CubeSpec::default();
+            c_out.forbidden.push((bk, mid - 2, mid));
+            c_out.forbidden.push((bk, mid - 1, mid));
+            if is_self_dual[idx] {
+                for v in (mid + 1)..cfg.n {
+                    c_out.forbidden.push((bk, mid, v));
+                }
+            } else {
+                c_out.forbidden.push((bk, mid, mid + 1));
+                c_out.forbidden.push((bk, mid, mid + 2));
+            }
+            push_cube(format!("L{bk}w{mid}_outer"), c_out, 1);
+
+            // 2. (mid-2, mid)
+            let mut c_m2 = CubeSpec::default();
+            c_m2.forced.push((bk, mid - 2, mid));
+            push_cube(format!("L{bk}e{}_{mid}", mid - 2), c_m2, 2);
+
+            // 3. (mid-1, mid) pre-peeled in L4 on mid
+            for &(a, b) in &[(mid - 2, mid), (mid, mid + 1)] {
+                let mut c = CubeSpec::default();
+                c.forced.push((bk, mid - 1, mid));
+                c.forced.push((bk2, a, b));
+                push_cube(format!("L{bk}e{}_{mid}_L{bk2}e{a}_{b}", mid - 1), c, 2);
+            }
+            let mut c_m1_r = CubeSpec::default();
+            c_m1_r.forced.push((bk, mid - 1, mid));
+            c_m1_r.forbidden.push((bk2, mid - 2, mid));
+            c_m1_r.forbidden.push((bk2, mid, mid + 1));
+            push_cube(format!("L{bk}e{}_{mid}_L{bk2}r", mid - 1), c_m1_r, 2);
+
+            if !is_self_dual[idx] {
+                // 4. (mid, mid+2)
+                let mut c_p2 = CubeSpec::default();
+                c_p2.forced.push((bk, mid, mid + 2));
+                push_cube(format!("L{bk}e{mid}_{}", mid + 2), c_p2, 2);
+
+                // 5. (mid, mid+1) pre-peeled in L4 on mid
+                for &(a, b) in &[(mid - 1, mid), (mid - 2, mid)] {
+                    let mut c = CubeSpec::default();
+                    c.forced.push((bk, mid, mid + 1));
+                    c.forced.push((bk2, a, b));
+                    push_cube(format!("L{bk}e{mid}_{}_L{bk2}e{a}_{b}", mid + 1), c, 2);
+                }
+                let mut c_p1_r = CubeSpec::default();
+                c_p1_r.forced.push((bk, mid, mid + 1));
+                c_p1_r.forbidden.push((bk2, mid - 1, mid));
+                c_p1_r.forbidden.push((bk2, mid - 2, mid));
+                push_cube(format!("L{bk}e{mid}_{}_L{bk2}r", mid + 1), c_p1_r, 2);
             }
             *rem_cnt = cnt;
         } else {
@@ -1195,12 +1498,14 @@ pub fn run_prove_median_depth(cfg: ProveMedianConfig) {
     let timeout_ms = (cfg.per_prefix_timeout_sec * 1000.0) as u64;
 
     // Pick next exhaustive branching (layer_k, wire_w) for back-to-front Cube-and-Conquer
+    let max_split_depth = if presplit_odd_last { 7 } else { 4 };
     let choose_branch = |item: &WorkItem, rec: &PrefixRec| -> Option<(usize, usize)> {
-        if item.split_depth >= 4 || d_rem < 2 {
+        if item.split_depth >= max_split_depth || d_rem < 2 {
             return None;
         }
-        let is_decided = |k: usize, w: usize| -> bool {
-            item.cube
+        let has_allowed_edge = |k: usize, w: usize| -> bool {
+            if item
+                .cube
                 .unmatched
                 .iter()
                 .any(|&(lk, lw)| lk == k && lw == w)
@@ -1209,6 +1514,39 @@ pub fn run_prove_median_depth(cfg: ProveMedianConfig) {
                     .forced
                     .iter()
                     .any(|&(lk, u, v)| lk == k && (u == w || v == w))
+            {
+                return false;
+            }
+            for v in 0..cfg.n {
+                if v == w {
+                    continue;
+                }
+                let v_busy = item
+                    .cube
+                    .unmatched
+                    .iter()
+                    .any(|&(lk, lw)| lk == k && lw == v)
+                    || item
+                        .cube
+                        .forced
+                        .iter()
+                        .any(|&(lk, a, b)| lk == k && (a == v || b == v));
+                if v_busy {
+                    continue;
+                }
+                let (a, b) = if w < v { (w, v) } else { (v, w) };
+                if item.cube.forbidden.contains(&(k, a, b)) {
+                    continue;
+                }
+                if k == 0 && ((rec.lo_pats[a][b] | rec.hi_pats[a][b]) & 4) == 0 {
+                    continue;
+                }
+                if k == d_rem - 1 && (cfg.n & 1) == 0 && a == mid - 1 && b == mid {
+                    continue;
+                }
+                return true;
+            }
+            false
         };
         let mut candidates: Vec<(usize, usize)> = Vec::new();
         if (cfg.n & 1) == 1 {
@@ -1231,14 +1569,16 @@ pub fn run_prove_median_depth(cfg: ProveMedianConfig) {
         let mut best_w = 0usize;
         let mut best_deg = 0usize;
         for w in 0..cfg.n {
-            if is_decided(0, w) {
+            if !has_allowed_edge(0, w) {
                 continue;
             }
             let mut deg = 0usize;
             for v in 0..cfg.n {
                 if v != w {
                     let (a, b) = if w < v { (w, v) } else { (v, w) };
-                    if ((rec.lo_pats[a][b] | rec.hi_pats[a][b]) & 4) != 0 {
+                    if !item.cube.forbidden.contains(&(0, a, b))
+                        && ((rec.lo_pats[a][b] | rec.hi_pats[a][b]) & 4) != 0
+                    {
                         deg += 1;
                     }
                 }
@@ -1251,7 +1591,7 @@ pub fn run_prove_median_depth(cfg: ProveMedianConfig) {
         candidates.push((0, best_w));
 
         for (k, w) in candidates {
-            if !is_decided(k, w) {
+            if has_allowed_edge(k, w) {
                 return Some((k, w));
             }
         }
@@ -1261,6 +1601,7 @@ pub fn run_prove_median_depth(cfg: ProveMedianConfig) {
     std::thread::scope(|s| {
         for tid in 0..cfg.threads {
             let f_ref = &frontier;
+            let perms_ref = &prefix_perms;
             let self_dual_ref = &is_self_dual;
             let drat_dir_ref = &cfg.drat_dir;
             let resume_ref = &cfg.resume_file;
@@ -1317,8 +1658,8 @@ pub fn run_prove_median_depth(cfg: ProveMedianConfig) {
                     match item.split_depth {
                         0 | 1 => timeout_ms,
                         2 => timeout_ms.saturating_mul(2),
-                        3 => timeout_ms.saturating_mul(15),
-                        _ => timeout_ms.saturating_mul(40),
+                        3 | 4 => timeout_ms.saturating_mul(3),
+                        _ => timeout_ms.saturating_mul(15),
                     }
                 } else {
                     match item.split_depth {
@@ -1344,8 +1685,8 @@ pub fn run_prove_median_depth(cfg: ProveMedianConfig) {
 
                 match res {
                     Some(Some(tail)) => {
-                        let mut full = rec.nw.clone();
-                        full.extend_from_slice(&tail);
+                        let full =
+                            permute_suffix_standard(cfg.n, &rec.nw, &perms_ref[idx], &tail);
                         let ok = verify_cadical_exact(cfg.n, Mode::Median, &full, 30_000);
                         println!(
                             "  [T{:02} P{:04}{}] *** SAT FOUND! *** N={} L={} D={} verified={:?} ({:.2}s)",
@@ -1421,58 +1762,115 @@ pub fn run_prove_median_depth(cfg: ProveMedianConfig) {
                             let _ = std::fs::remove_file(cp);
                         }
                         if let Some((bk, bw)) = choose_branch(&item, rec) {
-                            let mut children = Vec::new();
-                            // Child 0: wire bw unmatched in layer bk
-                            let mut c0 = item.cube.clone();
-                            c0.unmatched.push((bk, bw));
-                            children.push(WorkItem {
-                                prefix_idx: idx,
-                                cube_id: if item.cube_id.is_empty() {
-                                    format!("L{bk}w{bw}_none")
-                                } else {
-                                    format!("{}_L{bk}w{bw}_none", item.cube_id)
-                                },
-                                cube: c0,
-                                split_depth: item.split_depth + 1,
-                            });
-                            // Children v: wire bw matched with v in layer bk
-                            // For self-dual odd-N prefixes on an untouched root, (mid, v) with v > mid
-                            // is 100% dual-isomorphic to (u, mid) with u < mid via Tail Standardization.
                             let half_dual_last = bk == d_rem - 1
                                 && bw == mid
                                 && self_dual_ref[idx]
                                 && item.cube.forced.is_empty()
-                                && item.cube.unmatched.is_empty();
+                                && item.cube.unmatched.is_empty()
+                                && item.cube.forbidden.is_empty();
                             let v_hi = if half_dual_last { mid } else { cfg.n };
+                            let mut cands: Vec<(usize, usize)> = Vec::new();
                             for v in 0..v_hi {
                                 if v == bw {
                                     continue;
                                 }
-                                // Skip if v already forced or unmatched in layer bk
-                                let v_busy = item.cube.unmatched.iter().any(|&(lk, lw)| lk == bk && lw == v)
-                                    || item.cube.forced.iter().any(|&(lk, a, b)| lk == bk && (a == v || b == v));
+                                let v_busy = item
+                                    .cube
+                                    .unmatched
+                                    .iter()
+                                    .any(|&(lk, lw)| lk == bk && lw == v)
+                                    || item
+                                        .cube
+                                        .forced
+                                        .iter()
+                                        .any(|&(lk, a, b)| lk == bk && (a == v || b == v));
                                 if v_busy {
                                     continue;
                                 }
                                 let (a, b) = if bw < v { (bw, v) } else { (v, bw) };
+                                if item.cube.forbidden.contains(&(bk, a, b)) {
+                                    continue;
+                                }
                                 if bk == 0 && ((rec.lo_pats[a][b] | rec.hi_pats[a][b]) & 4) == 0 {
                                     continue;
                                 }
                                 if bk == d_rem - 1 && (cfg.n & 1) == 0 && a == mid - 1 && b == mid {
                                     continue;
                                 }
-                                let mut cv = item.cube.clone();
-                                cv.forced.push((bk, a, b));
+                                // Skip consecutive duplicate of an already-forced edge in adjacent layer
+                                let adj_dup = item.cube.forced.iter().any(|&(lk, fa, fb)| {
+                                    fa == a && fb == b && lk.abs_diff(bk) == 1
+                                });
+                                if adj_dup {
+                                    continue;
+                                }
+                                cands.push((a, b));
+                            }
+                            let mut children = Vec::new();
+                            if presplit_odd_last && cands.len() > 3 {
+                                // Hot-edge peeling: peel only the 2 centermost edges + 1 "rest" cube
+                                // so all 8-10 easy outer edges solve together in one fast SAT call!
+                                cands.sort_by_key(|&(a, b)| {
+                                    let da = a.abs_diff(mid);
+                                    let db = b.abs_diff(mid);
+                                    (da + db, da.max(db), a, b)
+                                });
+                                let peel = &cands[..2];
+                                for &(a, b) in peel {
+                                    let mut cv = item.cube.clone();
+                                    cv.forced.push((bk, a, b));
+                                    children.push(WorkItem {
+                                        prefix_idx: idx,
+                                        cube_id: if item.cube_id.is_empty() {
+                                            format!("L{bk}e{a}_{b}")
+                                        } else {
+                                            format!("{}_L{bk}e{a}_{b}", item.cube_id)
+                                        },
+                                        cube: cv,
+                                        split_depth: item.split_depth + 1,
+                                    });
+                                }
+                                let mut c_rest = item.cube.clone();
+                                for &(a, b) in peel {
+                                    c_rest.forbidden.push((bk, a, b));
+                                }
                                 children.push(WorkItem {
                                     prefix_idx: idx,
                                     cube_id: if item.cube_id.is_empty() {
-                                        format!("L{bk}e{a}_{b}")
+                                        format!("L{bk}w{bw}_r{}", item.split_depth + 1)
                                     } else {
-                                        format!("{}_L{bk}e{a}_{b}", item.cube_id)
+                                        format!("{}_L{bk}w{bw}_r{}", item.cube_id, item.split_depth + 1)
                                     },
-                                    cube: cv,
+                                    cube: c_rest,
                                     split_depth: item.split_depth + 1,
                                 });
+                            } else {
+                                let mut c0 = item.cube.clone();
+                                c0.unmatched.push((bk, bw));
+                                children.push(WorkItem {
+                                    prefix_idx: idx,
+                                    cube_id: if item.cube_id.is_empty() {
+                                        format!("L{bk}w{bw}_none")
+                                    } else {
+                                        format!("{}_L{bk}w{bw}_none", item.cube_id)
+                                    },
+                                    cube: c0,
+                                    split_depth: item.split_depth + 1,
+                                });
+                                for &(a, b) in &cands {
+                                    let mut cv = item.cube.clone();
+                                    cv.forced.push((bk, a, b));
+                                    children.push(WorkItem {
+                                        prefix_idx: idx,
+                                        cube_id: if item.cube_id.is_empty() {
+                                            format!("L{bk}e{a}_{b}")
+                                        } else {
+                                            format!("{}_L{bk}e{a}_{b}", item.cube_id)
+                                        },
+                                        cube: cv,
+                                        split_depth: item.split_depth + 1,
+                                    });
+                                }
                             }
                             let n_ch = children.len();
                             prefix_rem_ref[idx].fetch_add(n_ch - 1, Ordering::AcqRel);

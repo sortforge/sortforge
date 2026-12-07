@@ -29,4 +29,20 @@ fn main() {
     println!("cargo:rustc-link-search=native={}", lib_dir.display());
     println!("cargo:rustc-link-lib=static=cadical");
     println!("cargo:rustc-link-lib=dylib=stdc++");
+
+    if std::env::var_os("CARGO_FEATURE_KISSAT").is_some() {
+        println!("cargo:rerun-if-env-changed=KISSAT_LIB_DIR");
+        let k_candidates = [
+            std::env::var_os("KISSAT_LIB_DIR").map(PathBuf::from),
+            Some(manifest.join("third_party/kissat/build")),
+            Some(PathBuf::from("/root/kissat/build")),
+        ];
+        let k_dir = k_candidates
+            .into_iter()
+            .flatten()
+            .find(|d| d.join("libkissat.a").exists())
+            .expect("libkissat.a not found (set KISSAT_LIB_DIR or build third_party/kissat)");
+        println!("cargo:rustc-link-search=native={}", k_dir.display());
+        println!("cargo:rustc-link-lib=static=kissat");
+    }
 }

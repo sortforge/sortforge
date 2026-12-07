@@ -161,7 +161,7 @@ fn optimize_window_size(n: usize, outputs: &[u64], sym: bool, seed: u64) -> Vec<
 
 /// Forward Knuth standardization: pushes `inv_perm` through `suffix` so `prefix ++ new_suffix`
 /// is 100% standard with identical size and depth.
-fn permute_suffix_standard(n: usize, prefix: &[CE], perm: &[usize], suffix: &[CE]) -> Vec<CE> {
+pub fn permute_suffix_standard(n: usize, prefix: &[CE], perm: &[usize], suffix: &[CE]) -> Vec<CE> {
     let mut inv = vec![0usize; n];
     for (i, &pi) in perm.iter().enumerate() {
         inv[pi] = i;

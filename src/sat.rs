@@ -64,8 +64,37 @@ mod imp {
         }
     }
 
+    #[cfg(feature = "kissat")]
+    #[repr(C)]
+    struct CKissat {
+        _private: [u8; 0],
+    }
+
+    #[cfg(feature = "kissat")]
+    extern "C" {
+        fn kissat_init() -> *mut CKissat;
+        fn kissat_release(ptr: *mut CKissat);
+        fn kissat_add(ptr: *mut CKissat, lit: c_int);
+        fn kissat_solve(ptr: *mut CKissat) -> c_int;
+        fn kissat_value(ptr: *mut CKissat, lit: c_int) -> c_int;
+        fn kissat_set_terminate(
+            ptr: *mut CKissat,
+            state: *mut c_void,
+            cb: extern "C" fn(*mut c_void) -> c_int,
+        );
+        fn kissat_set_configuration(ptr: *mut CKissat, name: *const std::ffi::c_char) -> c_int;
+        fn kissat_set_option(ptr: *mut CKissat, name: *const std::ffi::c_char, val: c_int)
+            -> c_int;
+    }
+
+    enum RawSolver {
+        CaDiCaL(*mut CCaDiCaL),
+        #[cfg(feature = "kissat")]
+        Kissat(*mut CKissat),
+    }
+
     pub struct Sat {
-        raw: *mut CCaDiCaL,
+        raw: RawSolver,
         nvars: i32,
         deadline: Box<Instant>,
         proof_file: *mut c_void,
@@ -85,7 +114,7 @@ mod imp {
                 );
             }
             Self {
-                raw,
+                raw: RawSolver::CaDiCaL(raw),
                 nvars: 0,
                 deadline,
                 proof_file: std::ptr::null_mut(),
@@ -94,14 +123,55 @@ mod imp {
             }
         }
 
+        /// One-shot UNSAT-tuned solver: uses Kissat `--plain` when the `kissat` feature is enabled
+        /// and no DRAT trace is requested, otherwise CaDiCaL `--unsat`.
+        pub fn new_unsat_oneshot(timeout_ms: u64, want_drat: bool) -> Self {
+            #[cfg(feature = "kissat")]
+            if !want_drat {
+                let raw = unsafe { kissat_init() };
+                let mut deadline = Box::new(Instant::now() + Duration::from_millis(timeout_ms));
+                unsafe {
+                    kissat_set_configuration(raw, c"plain".as_ptr());
+                    kissat_set_option(raw, c"quiet".as_ptr(), 1);
+                    kissat_set_terminate(
+                        raw,
+                        (&mut *deadline as *mut Instant) as *mut c_void,
+                        term_cb,
+                    );
+                }
+                return Self {
+                    raw: RawSolver::Kissat(raw),
+                    nvars: 0,
+                    deadline,
+                    proof_file: std::ptr::null_mut(),
+                    cnf_path: None,
+                    cnf_clauses: Vec::new(),
+                };
+            }
+            let _ = want_drat;
+            let mut s = Self::new(timeout_ms);
+            s.set_unsat_mode();
+            s
+        }
+
         pub fn set_unsat_mode(&mut self) {
-            unsafe {
-                ccadical_set_option(self.raw, c"stabilize".as_ptr(), 0);
-                ccadical_set_option(self.raw, c"walk".as_ptr(), 0);
+            match self.raw {
+                RawSolver::CaDiCaL(raw) => unsafe {
+                    ccadical_set_option(raw, c"stabilize".as_ptr(), 0);
+                    ccadical_set_option(raw, c"walk".as_ptr(), 0);
+                },
+                #[cfg(feature = "kissat")]
+                RawSolver::Kissat(_) => {}
             }
         }
 
         pub fn enable_drat_proof(&mut self, path: &std::path::Path) -> bool {
+            #[allow(clippy::infallible_destructuring_match)]
+            let raw = match self.raw {
+                RawSolver::CaDiCaL(r) => r,
+                #[cfg(feature = "kissat")]
+                RawSolver::Kissat(_) => return false,
+            };
             let Ok(cpath) = std::ffi::CString::new(path.to_string_lossy().as_bytes()) else {
                 return false;
             };
@@ -115,15 +185,21 @@ mod imp {
             cnf_p.set_extension("cnf");
             self.cnf_path = Some(cnf_p);
             unsafe {
-                ccadical_set_option(self.raw, c"binary".as_ptr(), 0);
-                ccadical_trace_proof(self.raw, fp, cpath.as_ptr()) != 0
+                ccadical_set_option(raw, c"binary".as_ptr(), 0);
+                ccadical_trace_proof(raw, fp, cpath.as_ptr()) != 0
             }
         }
 
         pub fn close_drat_proof(&mut self) {
             if !self.proof_file.is_null() {
+                match self.raw {
+                    RawSolver::CaDiCaL(raw) => unsafe {
+                        ccadical_close_proof(raw);
+                    },
+                    #[cfg(feature = "kissat")]
+                    RawSolver::Kissat(_) => {}
+                }
                 unsafe {
-                    ccadical_close_proof(self.raw);
                     fclose(self.proof_file);
                 }
                 self.proof_file = std::ptr::null_mut();
@@ -159,11 +235,20 @@ mod imp {
             if self.cnf_path.is_some() {
                 self.cnf_clauses.push(lits.to_vec());
             }
-            unsafe {
-                for &l in lits {
-                    ccadical_add(self.raw, l);
-                }
-                ccadical_add(self.raw, 0);
+            match self.raw {
+                RawSolver::CaDiCaL(raw) => unsafe {
+                    for &l in lits {
+                        ccadical_add(raw, l);
+                    }
+                    ccadical_add(raw, 0);
+                },
+                #[cfg(feature = "kissat")]
+                RawSolver::Kissat(raw) => unsafe {
+                    for &l in lits {
+                        kissat_add(raw, l);
+                    }
+                    kissat_add(raw, 0);
+                },
             }
         }
 
@@ -181,24 +266,43 @@ mod imp {
                 }
                 self.cnf_clauses.push(cl);
             }
-            unsafe {
-                for &fl in lits {
-                    if let FLit::Lit(l) = fl {
-                        ccadical_add(self.raw, l);
+            match self.raw {
+                RawSolver::CaDiCaL(raw) => unsafe {
+                    for &fl in lits {
+                        if let FLit::Lit(l) = fl {
+                            ccadical_add(raw, l);
+                        }
                     }
-                }
-                ccadical_add(self.raw, 0);
+                    ccadical_add(raw, 0);
+                },
+                #[cfg(feature = "kissat")]
+                RawSolver::Kissat(raw) => unsafe {
+                    for &fl in lits {
+                        if let FLit::Lit(l) = fl {
+                            kissat_add(raw, l);
+                        }
+                    }
+                    kissat_add(raw, 0);
+                },
             }
         }
 
         #[inline(always)]
         pub fn solve(&mut self) -> i32 {
-            unsafe { ccadical_solve(self.raw) }
+            match self.raw {
+                RawSolver::CaDiCaL(raw) => unsafe { ccadical_solve(raw) },
+                #[cfg(feature = "kissat")]
+                RawSolver::Kissat(raw) => unsafe { kissat_solve(raw) },
+            }
         }
 
         #[inline(always)]
         pub fn val_true(&self, var: i32) -> bool {
-            unsafe { ccadical_val(self.raw, var) > 0 }
+            match self.raw {
+                RawSolver::CaDiCaL(raw) => unsafe { ccadical_val(raw, var) > 0 },
+                #[cfg(feature = "kissat")]
+                RawSolver::Kissat(raw) => unsafe { kissat_value(raw, var) > 0 },
+            }
         }
 
         /// Incremental Sinz Sequential Counter up to `k_max`.
@@ -312,8 +416,10 @@ mod imp {
     impl Drop for Sat {
         fn drop(&mut self) {
             self.close_drat_proof();
-            unsafe {
-                ccadical_release(self.raw);
+            match self.raw {
+                RawSolver::CaDiCaL(raw) => unsafe { ccadical_release(raw) },
+                #[cfg(feature = "kissat")]
+                RawSolver::Kissat(raw) => unsafe { kissat_release(raw) },
             }
         }
     }

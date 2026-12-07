@@ -8,6 +8,7 @@ license = "MIT"
 [features]
 default = ["sat"]
 sat = []
+kissat = ["sat"]
 
 [profile.release]
 opt-level = 3
