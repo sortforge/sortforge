@@ -165,11 +165,16 @@ fn e2e_verify_records_and_reject_corrupted() {
             combined_out(&out)
         );
 
-        // Large-N DPX SAT UNSAT + Mod-3 3-way merge verification (plus negative mutation check)
+        // Large-N DPX SAT UNSAT + Antipodal Mod-3 + Mod-3 3-way merge verification (plus negative mutation check)
         for path in [
+            "records/dpx/Sort_18_D7_I132.json",
+            "records/dpx/Sort_24_D8_I232.json",
             "records/dpx/Sort_27_D9_I228.json",
-            "records/dpx/Sort_32_D11_I350.json",
+            "records/dpx/Sort_48_D12_I690.json",
+            "records/dpx/Sort_64_D15_I1016.json",
             "records/dpx/Sort_81_D16_I1200.json",
+            "records/dpx/Merge_12x12_D3_I92.json",
+            "records/dpx/Merge_32x32_D4_I316.json",
             "records/dpx/Merge3_9x9x9_D5_I120.json",
         ] {
             let ok = assert_ok(&run(&["verify", "dpx", path]), path);

@@ -1,6 +1,6 @@
 # Verified CKKS SIMD FHE Comparator Networks
 
-56 formally verified (`2^N` CaDiCaL Tseitin UNSAT + exact compositional proofs for `N=128, 256`) comparator networks minimizing both CKKS `EvalSign` depth (`D`) and Galois rotation count (`R = 2 * sum_k (#distinct strides in layer k)`).
+60 formally verified (`2^N` CaDiCaL Tseitin UNSAT + exact compositional proofs for `N=128, 256`) comparator networks minimizing both CKKS `EvalSign` depth (`D`) and Galois rotation count (`R = 2 * sum_k (#distinct strides in layer k)`), including super-Ramanujan `PG(2,q)` Singer Difference-Set telescoping halvers (`1` rotation/layer!).
 
 ## Complete Base `N = 8` Single-Stride Suite (vs. Bitonic-8 `D=6, R=12, L=24`)
 
@@ -53,3 +53,14 @@ Built by composing the Kissat-optimal `N=16` blocks (`SortedTopK2 D=6 R=14`, `So
 
 ### Odd/Even Decimated `MergeMedian(N, N)` Theorem (Zero `stride=1` Layer)
 Given sorted `A[0..N-1]` (ascending) and `B[0..N-1]` mapped via parity-preserving reversal `map_b(x) = N + ((N - 2 - (x & ~1)) | (x & 1))`, running only `log2(N)` constant-stride layers `[N, N/2, ..., 2]` (dropping the final `stride=1` layer completely) places the exact unordered middle-2 `{x_(N-1), x_(N)}` on `{N-1, N}` (exact statistical median `0.5*(y[N-1] + y[N])` for all real vectors). Using Bitonic-`N` prefixes preserves every single stride identically (`D = D_Bitonic - 1`, `R = R_Bitonic - 2`); using sub-Bitonic `Sort(N)` prefixes achieves `D = D_Bitonic - 2`.
+
+## Super-Ramanujan `PG(2, q)` Singer Difference-Set Telescoping Halvers (`1` Rotation / Layer)
+
+Each layer $t \in D \subset \mathbb{Z}_m$ shifts ciphertext $C_B$ in its relative frame by $\Delta_j = (t_j - t_{j-1}) \bmod m$ (**only $q$ rotations total!**), achieving $\lambda_2 = \sqrt{q}$ (**half the Ramanujan bound**) and **100% exact 0-stray Top-$(q+1)$ & Bottom-$(q+1)$ separation**:
+
+| File | Geometry | `N` | Depth `D` | Telescoping Rots | Singer Shifts $D$ | Proof |
+|---|---|---:|---:|---:|---|---|
+| `SingerHalver_PG2_2_N14_D3_R2.json` | $PG(2,2)$ | 14 | **3** | **2** | `{0, 1, 3}` mod 7 | `2^14` UNSAT (0-stray Top-3) |
+| `SingerHalver_PG2_3_N26_D4_R3.json` | $PG(2,3)$ | 26 | **4** | **3** | `{0, 1, 3, 9}` mod 13 | `2^26` UNSAT (0-stray Top-4) |
+| `SingerHalver_PG2_4_N42_D5_R4.json` | $PG(2,4)$ | 42 | **5** | **4** | `{0, 1, 4, 14, 16}` mod 21 | `2^42` UNSAT (0-stray Top-5) |
+| `SingerHalver_PG2_5_N62_D6_R5.json` | $PG(2,5)$ | 62 | **6** | **5** | `{0, 1, 3, 8, 12, 18}` mod 31 | `2^62` UNSAT (0-stray Top-6) |

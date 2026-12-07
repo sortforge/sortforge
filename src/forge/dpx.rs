@@ -243,7 +243,11 @@ fn sorted_bits_u64(n: usize, ones: u32, descending: bool) -> u64 {
     if ones == 0 {
         return 0;
     }
-    let block = (1u64 << ones) - 1;
+    let block = if ones >= 64 {
+        !0u64
+    } else {
+        (1u64 << ones) - 1
+    };
     if descending {
         block
     } else {
