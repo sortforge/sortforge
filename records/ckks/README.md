@@ -1,6 +1,6 @@
 # Verified CKKS SIMD FHE Comparator Networks
 
-42 formally verified (`2^N` CaDiCaL Tseitin UNSAT + exhaustive 0-1 verification) comparator networks minimizing both CKKS `EvalSign` depth (`D`) and Galois rotation count (`R = 2 * sum_k (#distinct strides in layer k)`).
+56 formally verified (`2^N` CaDiCaL Tseitin UNSAT + exact compositional proofs for `N=128, 256`) comparator networks minimizing both CKKS `EvalSign` depth (`D`) and Galois rotation count (`R = 2 * sum_k (#distinct strides in layer k)`).
 
 ## Complete Base `N = 8` Single-Stride Suite (vs. Bitonic-8 `D=6, R=12, L=24`)
 
@@ -20,7 +20,7 @@ Every multi-stride layer fuses all disjoint strides into a single packed `diff` 
 | Primitive | Depth `D` | CKKS Rots `R` | CEs `L` | Strides per Layer | Notes |
 |---|---:|---:|---:|---|---|
 | `Sort(16)` | **9** | **26** | 63 | `[1],[2],[4],[8],[1,2,6,7],[4,9],[3],[2],[1]` | **-43.5% rots vs Green** (exact min over `H_4`) |
-| `Median(16)` | **8** | **24** | 50 | `[1],[2],[4],[8],[1,2,3,6],[4,9],[2],[3]` | **-33% rots vs `Med_16_49_8`** (exact min over `H_4`) |
+| `Median(16)` (min-depth / min-rot) | **8 / 9** | **24 / 18** | 50 / 62 | `[1],[2],[4],[8],...` / Bitonic-8 + `[8],[4],[2]` | **-33% rots (`D=8`) / beats Bitonic on BOTH `D` & `R` (`D=9, R=18`)** |
 | `Trimmed4(16)` (IQM) | **7** | **18** | 49 | `[1],[2],[4],[8],[7],[1,6],[3,5]` | **Strictly beats Bitonic on D, R, and L** |
 | `Trimmed2(16)` | **5** | **16** | 38 | `[1],[2],[1,4],[4,12],[3,9]` | **-50% depth, -20% rots vs Bitonic** |
 | `TopK2(16)` | **5** | **16** | 29 | `[1],[2],[1,4],[3,10],[4,9]` | **-50% depth, -20% rots vs Bitonic** |
@@ -40,10 +40,16 @@ Built by composing the Kissat-optimal `N=16` blocks (`SortedTopK2 D=6 R=14`, `So
 | `TopK4(32)` / `SortedTopK4(32)` | **9 / 11** | 15 | 10 / 12 | **22 / 26** | 94 / 98 | `2^32` UNSAT |
 | `TopK8(32)` / `SortedTopK8(32)` (1-stride) | **11 / 15** | 15 | 11 / 15 | **22 / 30** | 124 / 209 | `2^32` UNSAT |
 | `Trimmed4(32)` / `Trimmed8(32)` (1-stride) | **11 / 11** | 15 | 11 / 11 | **22 / 22** | 156 / 156 | `2^32` UNSAT (**-27% D & R vs Bitonic**) |
-| `TopK16(32)` | **10** | 15 | 11 | **28** | 142 | `2^32` UNSAT |
+| `TopK16(32)` / `SortedTopK16(32)` | **10 / 14** | 15 | 11 / 15 | **28 / 36** | 142 / 174 | `2^32` UNSAT |
+| **`Median(32)` [Odd/Even Decimated]** | **13 / 14** | 15 | 15 | **44 / 28** | 156 / 190 | `2^32` UNSAT (**`-2D` vs Bitonic** / **beats Bitonic on BOTH `D` & `R`**) |
 | **`Sort(32)` [Sub-Bitonic]** | **14** | 15 | 15 | **36** | 206 | `2^32` UNSAT |
 | `TopK2(64)` / `TopK4(64)` / `TopK8(64)` | **9 / 12 / 15** | 21 | 10 / 13 / 15 | **20 / 28 / 30** | 172 / 200 / 280 | `2^64` UNSAT |
-| `TopK16(64)` | **15** | 21 | 16 | **38** | 364 | `2^64` UNSAT |
+| `TopK16(64)` / `TopK32(64)` / `SortedTopK32(64)` | **15 / 15 / 20** | 21 | 16 / 16 / 21 | **38 / 38 / 48** | 364 / 444 / 524 | `2^64` UNSAT |
+| **`Median(64)` [Odd/Even Decimated]** | **19 / 20** | 21 | 21 | **56 / 40** | 474 / 542 | `2^64` UNSAT (**`-2D` vs Bitonic** / **beats Bitonic on BOTH `D` & `R`**) |
 | **`Sort(64)` [Sub-Bitonic]** | **20** | 21 | 21 | **48** | 604 | `2^64` UNSAT |
-| **`Sort(128)` [Sub-Bitonic]** | **27** | 28 | 28 | **62** | 1656 | `2^128` UNSAT |
-| `TopK2(256)` / `TopK4(256)` / `TopK16(256)` | **13 / 18 / 25** | 36 | 14 / 19 / 26 | **28 / 40 / 58** | 700 / 836 / 1696 | `2^256` UNSAT |
+| `TopK64(128)` / **`Median(128)`** / **`Sort(128)`** | **21 / 26,27 / 27** | 28 | 22 / 28 / 28 | **50 / 70,54 / 62** | 1272 / 1334,1470 / 1656 | `2^128` UNSAT + exact compositional tail proof |
+| `TopK2(256)` / `TopK4(256)` / `TopK16(256)` / `TopK128(256)` | **13 / 18 / 25 / 28** | 36 | 14 / 19 / 26 / 29 | **28 / 40 / 58 / 64** | 700 / 836 / 1696 / 3440 | `2^256` UNSAT + compositional |
+| **`Median(256)` [Odd/Even Decimated]** | **34 / 35** | 36 | 36 | **86 / 70** | 3566 / 3838 | Exact compositional (`Sort_128` `2^128` + `129×129` tail) |
+
+### Odd/Even Decimated `MergeMedian(N, N)` Theorem (Zero `stride=1` Layer)
+Given sorted `A[0..N-1]` (ascending) and `B[0..N-1]` mapped via parity-preserving reversal `map_b(x) = N + ((N - 2 - (x & ~1)) | (x & 1))`, running only `log2(N)` constant-stride layers `[N, N/2, ..., 2]` (dropping the final `stride=1` layer completely) places the exact unordered middle-2 `{x_(N-1), x_(N)}` on `{N-1, N}` (exact statistical median `0.5*(y[N-1] + y[N])` for all real vectors). Using Bitonic-`N` prefixes preserves every single stride identically (`D = D_Bitonic - 1`, `R = R_Bitonic - 2`); using sub-Bitonic `Sort(N)` prefixes achieves `D = D_Bitonic - 2`.

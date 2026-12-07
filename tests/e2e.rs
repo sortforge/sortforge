@@ -164,6 +164,28 @@ fn e2e_verify_records_and_reject_corrupted() {
             "corrupted Sort network must fail verify:\n{}",
             combined_out(&out)
         );
+
+        // Large-N DPX SAT UNSAT + Mod-3 3-way merge verification (plus negative mutation check)
+        for path in [
+            "records/dpx/Sort_27_D9_I228.json",
+            "records/dpx/Sort_32_D11_I350.json",
+            "records/dpx/Sort_81_D16_I1200.json",
+            "records/dpx/Merge3_9x9x9_D5_I120.json",
+        ] {
+            let ok = assert_ok(&run(&["verify", "dpx", path]), path);
+            assert!(ok.contains("EXACT_DPX_PASS"), "{ok}");
+        }
+        let bad_dpx27 = tmp.path().join("bad_dpx27.json");
+        corrupt_last_gate(
+            &repo_root().join("records/dpx/Sort_27_D9_I228.json"),
+            &bad_dpx27,
+        );
+        let out = run(&["verify", "dpx", bad_dpx27.to_str().unwrap()]);
+        assert!(
+            !out.status.success(),
+            "corrupted large-N DPX Sort_27 must fail SAT verify:\n{}",
+            combined_out(&out)
+        );
     }
 }
 

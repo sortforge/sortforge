@@ -1,0 +1,125 @@
+{
+  "model": "simd-2reg",
+  "lanes": 8,
+  "n": 16,
+  "task": "topk8",
+  "rounds": 8,
+  "total_shuffles": 7,
+  "intra_lane_shuffles": 6,
+  "cross_lane_shuffles": 1,
+  "blends": 0,
+  "steps": [
+    {
+      "round": 0,
+      "r1_perm": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "dir_mask": "0x0"
+    },
+    {
+      "round": 1,
+      "r1_perm": [
+        1,
+        2,
+        3,
+        0,
+        5,
+        6,
+        7,
+        4
+      ],
+      "dir_mask": "0x0"
+    },
+    {
+      "round": 2,
+      "r1_perm": [
+        1,
+        2,
+        3,
+        0,
+        5,
+        6,
+        7,
+        4
+      ],
+      "dir_mask": "0x0"
+    },
+    {
+      "round": 3,
+      "r1_perm": [
+        1,
+        2,
+        3,
+        0,
+        5,
+        6,
+        7,
+        4
+      ],
+      "dir_mask": "0x0"
+    },
+    {
+      "round": 4,
+      "r1_perm": [
+        4,
+        5,
+        6,
+        7,
+        0,
+        1,
+        2,
+        3
+      ],
+      "dir_mask": "0x0"
+    },
+    {
+      "round": 5,
+      "r1_perm": [
+        1,
+        2,
+        3,
+        0,
+        5,
+        6,
+        7,
+        4
+      ],
+      "dir_mask": "0x0"
+    },
+    {
+      "round": 6,
+      "r1_perm": [
+        1,
+        2,
+        3,
+        0,
+        5,
+        6,
+        7,
+        4
+      ],
+      "dir_mask": "0x0"
+    },
+    {
+      "round": 7,
+      "r1_perm": [
+        1,
+        2,
+        3,
+        0,
+        5,
+        6,
+        7,
+        4
+      ],
+      "dir_mask": "0x0"
+    }
+  ]
+}

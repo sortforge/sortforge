@@ -26,6 +26,7 @@ impl DpxGate {
 pub enum DpxTask {
     Sort,
     Merge(usize, usize),
+    Merge3(usize, usize, usize),
 }
 
 impl DpxTask {
@@ -41,13 +42,23 @@ impl DpxTask {
                 return DpxTask::Merge(a, b);
             }
         }
-        panic!("unknown dpx task: {s} (use sort or merge:AxB)");
+        if let Some(rest) = s.strip_prefix("merge3:") {
+            let parts: Vec<&str> = rest.split('x').collect();
+            if parts.len() == 3 {
+                let a: usize = parts[0].parse().expect("invalid merge3:AxBxC");
+                let b: usize = parts[1].parse().expect("invalid merge3:AxBxC");
+                let c: usize = parts[2].parse().expect("invalid merge3:AxBxC");
+                return DpxTask::Merge3(a, b, c);
+            }
+        }
+        panic!("unknown dpx task: {s} (use sort, merge:AxB, or merge3:AxBxC)");
     }
 
     pub fn label(self) -> String {
         match self {
             DpxTask::Sort => "sort".to_string(),
             DpxTask::Merge(a, b) => format!("merge:{a}x{b}"),
+            DpxTask::Merge3(a, b, c) => format!("merge3:{a}x{b}x{c}"),
         }
     }
 }
@@ -240,22 +251,86 @@ fn sorted_bits_u64(n: usize, ones: u32, descending: bool) -> u64 {
     }
 }
 
-/// Exhaustively verifies a 3-input + 2-input DPX network across all 0-1 inputs
-/// (both ascending and descending), checking wire disjointness per layer.
+#[cfg(feature = "sat")]
+fn verify_dpx_sort_sat(n: usize, layers: &[Vec<DpxGate>]) -> Result<(), String> {
+    use crate::sat::Sat;
+    let mut sat = Sat::new(120_000);
+    let mut w: Vec<i32> = (0..n).map(|_| sat.new_var()).collect();
+    for layer in layers {
+        for &g in layer {
+            match g {
+                DpxGate::Sort2(a, b) => {
+                    let (va, vb) = (w[a], w[b]);
+                    let lo = sat.new_var();
+                    let hi = sat.new_var();
+                    sat.add_clause(&[-lo, va]);
+                    sat.add_clause(&[-lo, vb]);
+                    sat.add_clause(&[-va, -vb, lo]);
+                    sat.add_clause(&[hi, -va]);
+                    sat.add_clause(&[hi, -vb]);
+                    sat.add_clause(&[va, vb, -hi]);
+                    w[a] = lo;
+                    w[b] = hi;
+                }
+                DpxGate::Sort3(a, b, c) => {
+                    let (va, vb, vc) = (w[a], w[b], w[c]);
+                    let lo = sat.new_var();
+                    let mid = sat.new_var();
+                    let hi = sat.new_var();
+                    sat.add_clause(&[-lo, va]);
+                    sat.add_clause(&[-lo, vb]);
+                    sat.add_clause(&[-lo, vc]);
+                    sat.add_clause(&[-va, -vb, -vc, lo]);
+                    sat.add_clause(&[hi, -va]);
+                    sat.add_clause(&[hi, -vb]);
+                    sat.add_clause(&[hi, -vc]);
+                    sat.add_clause(&[va, vb, vc, -hi]);
+                    sat.add_clause(&[-va, -vb, mid]);
+                    sat.add_clause(&[-va, -vc, mid]);
+                    sat.add_clause(&[-vb, -vc, mid]);
+                    sat.add_clause(&[va, vb, -mid]);
+                    sat.add_clause(&[va, vc, -mid]);
+                    sat.add_clause(&[vb, vc, -mid]);
+                    w[a] = lo;
+                    w[b] = mid;
+                    w[c] = hi;
+                }
+            }
+        }
+    }
+    let mut bads = Vec::with_capacity(n.saturating_sub(1));
+    for i in 0..n.saturating_sub(1) {
+        let bv = sat.new_var();
+        sat.add_clause(&[-bv, w[i]]);
+        sat.add_clause(&[-bv, -w[i + 1]]);
+        bads.push(bv);
+    }
+    sat.add_clause(&bads);
+    let rc = sat.solve();
+    if rc == 20 {
+        Ok(())
+    } else if rc == 10 {
+        Err(format!("DPX Sort({n}) SAT counterexample found"))
+    } else {
+        Err(format!("DPX Sort({n}) CaDiCaL returned unknown ({rc})"))
+    }
+}
+
+/// Exhaustively (for small `N`) or via exact `2^N` CaDiCaL Tseitin UNSAT verifies a 3-input + 2-input DPX network,
+/// checking per-layer wire disjointness and monotone 0-1 correctness.
 pub fn verify_dpx_exhaustive(net: &DpxNetwork) -> Result<(usize, usize, usize, usize), String> {
-    assert!(net.n <= 24, "exhaustive DPX verifier supports N <= 24");
     for (li, layer) in net.layers.iter().enumerate() {
-        let mut used = 0u64;
+        let mut used = vec![false; net.n];
         for &g in layer {
             let ws = g.wires();
             for &w in &ws {
                 if w >= net.n {
                     return Err(format!("layer {li}: wire {w} >= N={}", net.n));
                 }
-                if (used >> w) & 1 != 0 {
+                if used[w] {
                     return Err(format!("layer {li}: wire {w} used twice in same layer"));
                 }
-                used |= 1u64 << w;
+                used[w] = true;
             }
             if ws.windows(2).any(|p| p[0] >= p[1]) {
                 return Err(format!("layer {li}: non-standard wire order {ws:?}"));
@@ -265,21 +340,51 @@ pub fn verify_dpx_exhaustive(net: &DpxNetwork) -> Result<(usize, usize, usize, u
 
     match net.task {
         DpxTask::Sort => {
-            for desc in [false, true] {
-                let cexs = find_dpx_sort_cexs(net.n, &net.layers, desc, 1);
-                if let Some(&mask) = cexs.first() {
-                    let out = eval_dpx_u64(&net.layers, mask, desc);
-                    let want = sorted_bits_u64(net.n, mask.count_ones(), desc);
-                    return Err(format!(
-                        "Sort({}) desc={} failed on mask=0x{:x}: got 0x{:x}, want 0x{:x}",
-                        net.n, desc, mask, out, want
-                    ));
+            if net.n <= 18 {
+                for desc in [false, true] {
+                    let cexs = find_dpx_sort_cexs(net.n, &net.layers, desc, 1);
+                    if let Some(&mask) = cexs.first() {
+                        let out = eval_dpx_u64(&net.layers, mask, desc);
+                        let want = sorted_bits_u64(net.n, mask.count_ones(), desc);
+                        return Err(format!(
+                            "Sort({}) desc={} failed on mask=0x{:x}: got 0x{:x}, want 0x{:x}",
+                            net.n, desc, mask, out, want
+                        ));
+                    }
+                }
+            } else {
+                #[cfg(feature = "sat")]
+                {
+                    verify_dpx_sort_sat(net.n, &net.layers)?;
+                }
+                #[cfg(not(feature = "sat"))]
+                {
+                    if net.n > 24 {
+                        return Err(format!(
+                            "DPX Sort({}) requires SAT feature for N > 24",
+                            net.n
+                        ));
+                    }
+                    for desc in [false, true] {
+                        let cexs = find_dpx_sort_cexs(net.n, &net.layers, desc, 1);
+                        if let Some(&mask) = cexs.first() {
+                            let out = eval_dpx_u64(&net.layers, mask, desc);
+                            let want = sorted_bits_u64(net.n, mask.count_ones(), desc);
+                            return Err(format!(
+                                "Sort({}) desc={} failed on mask=0x{:x}: got 0x{:x}, want 0x{:x}",
+                                net.n, desc, mask, out, want
+                            ));
+                        }
+                    }
                 }
             }
         }
         DpxTask::Merge(a, b) => {
             if a + b != net.n {
                 return Err(format!("Merge({a},{b}) wire mismatch with N={}", net.n));
+            }
+            if net.n > 64 {
+                return Err(format!("Merge({a},{b}) verifier supports N <= 64"));
             }
             for desc in [false, true] {
                 for ones_a in 0..=a {
@@ -294,6 +399,38 @@ pub fn verify_dpx_exhaustive(net: &DpxNetwork) -> Result<(usize, usize, usize, u
                                 "Merge({a},{b}) desc={} failed on ({ones_a},{ones_b}): got 0x{:x}, want 0x{:x}",
                                 desc, out, want
                             ));
+                        }
+                    }
+                }
+            }
+        }
+        DpxTask::Merge3(a, b, c) => {
+            if a + b + c != net.n {
+                return Err(format!(
+                    "Merge3({a},{b},{c}) wire mismatch with N={}",
+                    net.n
+                ));
+            }
+            if net.n > 64 {
+                return Err(format!("Merge3({a},{b},{c}) verifier supports N <= 64"));
+            }
+            for desc in [false, true] {
+                for ones_a in 0..=a {
+                    let va = sorted_bits_u64(a, ones_a as u32, desc);
+                    for ones_b in 0..=b {
+                        let vb = sorted_bits_u64(b, ones_b as u32, desc);
+                        for ones_c in 0..=c {
+                            let vc = sorted_bits_u64(c, ones_c as u32, desc);
+                            let mask = va | (vb << a) | (vc << (a + b));
+                            let out = eval_dpx_u64(&net.layers, mask, desc);
+                            let want =
+                                sorted_bits_u64(net.n, (ones_a + ones_b + ones_c) as u32, desc);
+                            if out != want {
+                                return Err(format!(
+                                    "Merge3({a},{b},{c}) desc={} failed on ({ones_a},{ones_b},{ones_c}): got 0x{:x}, want 0x{:x}",
+                                    desc, out, want
+                                ));
+                            }
                         }
                     }
                 }
@@ -441,8 +578,12 @@ pub fn run_dpx_forge(cfg: DpxForgeConfig) {
     let n = cfg.n;
     let d_max = cfg.depth;
     assert!((3..=16).contains(&n), "dpx-forge supports 3 <= N <= 16");
-    if let DpxTask::Merge(a, b) = cfg.task {
-        assert_eq!(a + b, n, "merge:AxB must satisfy A + B == N");
+    match cfg.task {
+        DpxTask::Merge(a, b) => assert_eq!(a + b, n, "merge:AxB must satisfy A + B == N"),
+        DpxTask::Merge3(a, b, c) => {
+            assert_eq!(a + b + c, n, "merge3:AxBxC must satisfy A + B + C == N")
+        }
+        DpxTask::Sort => {}
     }
 
     // Enumerate candidate 2-input and 3-input gates per layer
@@ -461,16 +602,18 @@ pub fn run_dpx_forge(cfg: DpxForgeConfig) {
         }
     }
 
-    // For Merge(a, b) on Layer 0, any gate wholly inside 0..a or a..n is a 100%-provable no-op!
+    // For Merge / Merge3 on Layer 0, any gate wholly inside a single sorted run is a 100%-provable no-op!
     let l0_g2_allowed = |a: usize, b: usize| -> bool {
         match cfg.task {
             DpxTask::Merge(ma, _) => !(b < ma || a >= ma),
+            DpxTask::Merge3(ma, mb, _) => !((b < ma) || (a >= ma && b < ma + mb) || (a >= ma + mb)),
             DpxTask::Sort => true,
         }
     };
     let l0_g3_allowed = |a: usize, _b: usize, c: usize| -> bool {
         match cfg.task {
             DpxTask::Merge(ma, _) => !(c < ma || a >= ma),
+            DpxTask::Merge3(ma, mb, _) => !((c < ma) || (a >= ma && c < ma + mb) || (a >= ma + mb)),
             DpxTask::Sort => true,
         }
     };
@@ -707,6 +850,22 @@ pub fn run_dpx_forge(cfg: DpxForgeConfig) {
                 }
             }
         }
+        DpxTask::Merge3(a, b, c) => {
+            for ones_a in 0..=a {
+                let va = sorted_bits_u64(a, ones_a as u32, false);
+                for ones_b in 0..=b {
+                    let vb = sorted_bits_u64(b, ones_b as u32, false);
+                    for ones_c in 0..=c {
+                        let vc = sorted_bits_u64(c, ones_c as u32, false);
+                        let m = va | (vb << a) | (vc << (a + b));
+                        if m != sorted_bits_u64(n, (ones_a + ones_b + ones_c) as u32, false) {
+                            add_pattern(&mut sat, m);
+                            added += 1;
+                        }
+                    }
+                }
+            }
+        }
         DpxTask::Sort => {
             if n <= 6 {
                 for m in 1u64..((1u64 << n) - 1) {
@@ -806,6 +965,28 @@ pub fn run_dpx_forge(cfg: DpxForgeConfig) {
                             found.push(m);
                             if found.len() >= 16 {
                                 break 'outer;
+                            }
+                        }
+                    }
+                }
+                found
+            }
+            DpxTask::Merge3(a, b, c) => {
+                let mut found = Vec::new();
+                'outer3: for ones_a in 0..=a {
+                    let va = sorted_bits_u64(a, ones_a as u32, false);
+                    for ones_b in 0..=b {
+                        let vb = sorted_bits_u64(b, ones_b as u32, false);
+                        for ones_c in 0..=c {
+                            let vc = sorted_bits_u64(c, ones_c as u32, false);
+                            let m = va | (vb << a) | (vc << (a + b));
+                            if eval_dpx_u64(&net.layers, m, false)
+                                != sorted_bits_u64(n, (ones_a + ones_b + ones_c) as u32, false)
+                            {
+                                found.push(m);
+                                if found.len() >= 16 {
+                                    break 'outer3;
+                                }
                             }
                         }
                     }
