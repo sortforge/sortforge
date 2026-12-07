@@ -1266,3 +1266,140 @@ pub fn run_surf64(cfg: Surf64Config) -> Vec<(usize, usize, Vec<CE>)> {
         .map(|(l, d, ops)| (*l, *d, flatten_ops(&prefix, ops)))
         .collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::network::sorted_target_u64;
+
+    fn eval_scalar_ref(n: usize, mode: Mode, ops: &[Op], s1: &[u64], s2: &[u64]) -> bool {
+        let apply = |mut x: u64| -> u64 {
+            for &op in ops {
+                let c = op.a;
+                let sw = ((x >> c.i) & 1) & !((x >> c.j) & 1);
+                x ^= (sw << c.i) ^ (sw << c.j);
+                if op.b != op.a {
+                    let c2 = op.b;
+                    let sw2 = ((x >> c2.i) & 1) & !((x >> c2.j) & 1);
+                    x ^= (sw2 << c2.i) ^ (sw2 << c2.j);
+                }
+            }
+            x
+        };
+        let m = n >> 1;
+        match mode {
+            Mode::Sort => s1.iter().all(|&x| {
+                let y = apply(x);
+                y == sorted_target_u64(n, x.count_ones() as usize)
+            }),
+            Mode::Median => {
+                let ok1 = s1.iter().all(|&x| {
+                    let y = apply(x);
+                    if (n & 1) == 1 {
+                        ((y >> m) & 1) == 0
+                    } else {
+                        (((y >> (m - 1)) | (y >> m)) & 1) == 0
+                    }
+                });
+                let ok2 = s2.iter().all(|&x| {
+                    let y = apply(x);
+                    if (n & 1) == 1 {
+                        ((y >> m) & 1) == 1
+                    } else {
+                        (((y >> (m - 1)) & (y >> m)) & 1) == 1
+                    }
+                });
+                ok1 && ok2
+            }
+            Mode::TopK(k) => {
+                let hi_mask = ((1u64 << k) - 1) << (n - k);
+                s1.iter().all(|&x| (apply(x) & hi_mask) == hi_mask)
+            }
+            Mode::Trimmed(t) => {
+                let hi_mask = ((1u64 << t) - 1) << (n - t);
+                let lo_mask = (1u64 << t) - 1;
+                s1.iter().all(|&x| (apply(x) & hi_mask) == hi_mask)
+                    && s2.iter().all(|&x| (apply(x) & lo_mask) == 0)
+            }
+        }
+    }
+
+    #[test]
+    fn test_avx2_oracle_and_checkpoint_parity_all_modes() {
+        let mut rng = Rng(0xA5A5_1234_5678_9ABC);
+        let cases: &[(usize, Mode, bool)] = &[
+            (10, Mode::Sort, false),
+            (10, Mode::Sort, true),
+            (9, Mode::Median, false),
+            (10, Mode::Median, false),
+            (10, Mode::TopK(3), false),
+            (10, Mode::Trimmed(2), false),
+        ];
+        for &(n, mode, sym) in cases {
+            // Generate >600 patterns per slice so Block 0, Block 1, and bulk lockstep pairs all run!
+            let mask = (1u64 << n) - 1;
+            let (mut s1, mut s2) = (Vec::new(), Vec::new());
+            for x in 1u64..mask {
+                let w = x.count_ones() as usize;
+                match mode {
+                    Mode::Sort => {
+                        if s1.len() < 700 {
+                            s1.push(x);
+                        }
+                    }
+                    Mode::Median => {
+                        let m = n >> 1;
+                        if (n & 1) == 1 {
+                            if w == m {
+                                s1.push(x);
+                            } else if w == m + 1 {
+                                s2.push(x);
+                            }
+                        } else if w == m - 1 {
+                            s1.push(x);
+                        } else if w == m + 1 {
+                            s2.push(x);
+                        }
+                    }
+                    Mode::TopK(k) => {
+                        if w == k {
+                            s1.push(x);
+                        }
+                    }
+                    Mode::Trimmed(t) => {
+                        if w == t {
+                            s1.push(x);
+                        } else if w == n - t {
+                            s2.push(x);
+                        }
+                    }
+                }
+            }
+            let alphabet = all_ops_64(n, sym);
+            let mut oracle = ValidOracle256::new(n, mode, sym, &s1, &s2, rng.next());
+            let mut base_ops = build_valid_init_ops(n, &oracle, &alphabet, &mut rng);
+            oracle.sync_b0_checkpoints(&base_ops, 0);
+            assert!(eval_scalar_ref(n, mode, &base_ops, &s1, &s2));
+            assert!(oracle.is_valid(&base_ops));
+
+            // Check 40 single-op mutations: checkpointed `is_valid_from` MUST match scalar ref!
+            for _ in 0..40 {
+                let mut cand = base_ops.clone();
+                let pos = rng.usize(cand.len());
+                if (rng.next() & 1) == 0 {
+                    cand.remove(pos);
+                } else {
+                    cand[pos] = alphabet[rng.usize(alphabet.len())];
+                }
+                let want = eval_scalar_ref(n, mode, &cand, &s1, &s2);
+                let got = oracle.is_valid_from(&cand, pos);
+                assert_eq!(
+                    got, want,
+                    "parity mismatch for n={n} mode={mode:?} sym={sym} pos={pos}"
+                );
+            }
+            oracle.strip_dead_ops(&mut base_ops);
+            assert!(eval_scalar_ref(n, mode, &base_ops, &s1, &s2));
+        }
+    }
+}

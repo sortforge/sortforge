@@ -1004,7 +1004,8 @@ fn scan_xor_schedules(cfg: &StreamForgeConfig, states: &[u64]) -> Option<StreamN
             let winner = Arc::clone(&winner);
             let masks = masks.clone();
             s.spawn(move || {
-                let mut rng = 0x9e3779b97f4a7c15u64 ^ ((tid as u64 + 1) * 0xbf58476d1ce4e5b9);
+                let mut rng =
+                    0x9e3779b97f4a7c15u64 ^ (tid as u64 + 1).wrapping_mul(0xbf58476d1ce4e5b9);
                 let mut sched = vec![0usize; d];
                 while !found.load(Ordering::Relaxed)
                     && t0.elapsed().as_secs() < timeout_sec

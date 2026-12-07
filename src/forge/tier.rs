@@ -1835,7 +1835,8 @@ fn scan_warp_tier(cfg: &WarpTierConfig) -> bool {
             let trials = cfg.scan_trials;
             let timeout_sec = cfg.timeout_sec;
             s.spawn(move || {
-                let mut rng = 0x1337c0defacebabeu64 ^ ((tid as u64 + 1) * 0x9e3779b97f4a7c15);
+                let mut rng =
+                    0x1337c0defacebabeu64 ^ (tid as u64 + 1).wrapping_mul(0x9e3779b97f4a7c15);
                 let mut sched = vec![0usize; r];
                 while !found.load(Ordering::Relaxed)
                     && t0.elapsed().as_secs() < timeout_sec

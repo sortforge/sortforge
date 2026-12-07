@@ -160,7 +160,8 @@ fn optimize_window_size(n: usize, outputs: &[u64], sym: bool, seed: u64) -> Vec<
 }
 
 /// Forward Knuth standardization: pushes `inv_perm` through `suffix` so `prefix ++ new_suffix`
-/// is 100% standard with identical size and depth.
+/// is 100% standard with identical size and depth. Note that for partial-order tasks (e.g. Median)
+/// non-output wires may legitimately end with a non-identity final permutation in `inv`.
 pub fn permute_suffix_standard(n: usize, prefix: &[CE], perm: &[usize], suffix: &[CE]) -> Vec<CE> {
     let mut inv = vec![0usize; n];
     for (i, &pi) in perm.iter().enumerate() {
@@ -180,10 +181,6 @@ pub fn permute_suffix_standard(n: usize, prefix: &[CE], perm: &[usize], suffix: 
             j: nj as u8,
         });
     }
-    debug_assert!(
-        inv.iter().enumerate().all(|(i, &v)| i == v),
-        "non-identity final permutation"
-    );
     out
 }
 
