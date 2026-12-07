@@ -1,0 +1,37 @@
+# Verified CKKS SIMD FHE Comparator Networks
+
+28 formally verified (`2^N` CaDiCaL Tseitin UNSAT + packed-SIMD float simulator) comparator networks minimizing both CKKS `EvalSign` depth (`D`) and Galois rotation count (`R = 2 * sum_k (#distinct strides in layer k)`).
+
+Every multi-stride layer fuses all disjoint strides into a single packed `diff` vector so it executes with **1 `EvalSign` call per layer** and **2 Galois rotations per active stride**.
+
+## Minimum-Rotation Optimal-Depth `N = 16` Networks (vs. Bitonic `D=10, R=20, L=80` & Green `D=9, R=46, L=61`)
+
+| Primitive | Depth `D` | CKKS Rots `R` | CEs `L` | Strides per Layer | Notes |
+|---|---:|---:|---:|---|---|
+| `Sort(16)` | **9** | **26** | 63 | `[1],[2],[4],[8],[1,2,6,7],[4,9],[3],[2],[1]` | **-43.5% rots vs Green** (exact min over `H_4`) |
+| `Median(16)` | **8** | **24** | 50 | `[1],[2],[4],[8],[1,2,3,6],[4,9],[2],[3]` | **-33% rots vs `Med_16_49_8`** (exact min over `H_4`) |
+| `Trimmed4(16)` (IQM) | **7** | **18** | 49 | `[1],[2],[4],[8],[7],[1,6],[3,5]` | **Strictly beats Bitonic on D, R, and L** |
+| `Trimmed2(16)` | **5** | **16** | 38 | `[1],[2],[1,4],[4,12],[3,9]` | **-50% depth, -20% rots vs Bitonic** |
+| `TopK2(16)` | **5** | **16** | 29 | `[1],[2],[1,4],[3,10],[4,9]` | **-50% depth, -20% rots vs Bitonic** |
+| `SortedTopK2(16)` | **6** | **14** | 41 | `[1],[2],[8],[4],[2,7],[1]` | **-40% depth, -30% rots vs Bitonic** |
+| `TopK4(16)` (dir / std) | **7** | **14 / 16** | 40 / 44 | `[1,2,1,4,2,1,8]` / `[1],[2],[4],[8],[1],[6],[3,5]` | **-30% depth, -30% rots vs Bitonic** |
+| `SortedTopK4(16)` | **8** | **20** | 45 | `[1],[2],[4],[8],[3,6],[1,2],[3],[1]` | **-20% depth at Bitonic rotation count** |
+| `TopK8(16)` (dir / std) | **7** | **14 / 22** | 46 / 47 | `[2,4,1,2,3,1,8]` / `[1],[2],[4],[8],[3,5],[1,9],[3,7,11]` | **-30% depth, -30% rots (dir)** |
+| `Trimmed2(12)` (non-pow2) | **6** | **12** | 28 | `[1,2,1,6,8,7]` | **-40% depth & rots vs padded Bitonic-16** |
+
+## Compositional SAT-Hybrid `N = 32, 64, 128, 256` Networks (All Strictly Sub-Bitonic & Sub-Bitonic-Pruned!)
+
+Built by composing the Kissat-optimal `N=16` blocks (`SortedTopK2 D=6 R=14`, `SortedTopK4 D=8 R=20`, `Sort D=9 R=26`) with constant-stride Bitonic halving/merging — every circuit verified across all `2^N` inputs via CaDiCaL Tseitin UNSAT:
+
+| Circuit | Depth `D` | Bitonic `D` | Bitonic-Pruned `D` | CKKS Rots `R` | CEs `L` | Proof |
+|---|---:|---:|---:|---:|---:|---|
+| `TopK2(32)` / `SortedTopK2(32)` | **7 / 8** | 15 | 8 / 9 | **16 / 18** | 84 / 85 | `2^32` UNSAT |
+| `TopK4(32)` / `SortedTopK4(32)` | **9 / 11** | 15 | 10 / 12 | **22 / 26** | 94 / 98 | `2^32` UNSAT |
+| `TopK8(32)` (1-stride) | **11** | 15 | 11 | **22** | 124 | `2^32` UNSAT |
+| `TopK16(32)` | **10** | 15 | 11 | **28** | 142 | `2^32` UNSAT |
+| **`Sort(32)` [Sub-Bitonic]** | **14** | 15 | 15 | **36** | 206 | `2^32` UNSAT |
+| `TopK2(64)` / `TopK4(64)` / `TopK8(64)` | **9 / 12 / 15** | 21 | 10 / 13 / 15 | **20 / 28 / 30** | 172 / 200 / 280 | `2^64` UNSAT |
+| `TopK16(64)` | **15** | 21 | 16 | **38** | 364 | `2^64` UNSAT |
+| **`Sort(64)` [Sub-Bitonic]** | **20** | 21 | 21 | **48** | 604 | `2^64` UNSAT |
+| **`Sort(128)` [Sub-Bitonic]** | **27** | 28 | 28 | **62** | 1656 | `2^128` UNSAT |
+| `TopK2(256)` / `TopK4(256)` / `TopK16(256)` | **13 / 18 / 25** | 36 | 14 / 19 / 26 | **28 / 40 / 58** | 700 / 836 / 1696 | `2^256` UNSAT |

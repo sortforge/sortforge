@@ -1,0 +1,16 @@
+{
+  "N": 12,
+  "task": "Trimmed2",
+  "D": 6,
+  "L": 28,
+  "ckks_rotations": 12,
+  "standard": false,
+  "layers": [
+    {"stride": 1, "active_lo": "0x0000000000000555", "flip_lo": "0x0000000000000050"},
+    {"stride": 2, "active_lo": "0x0000000000000333", "flip_lo": "0x0000000000000030"},
+    {"stride": 1, "active_lo": "0x0000000000000222", "flip_lo": "0x0000000000000020"},
+    {"stride": 6, "active_lo": "0x0000000000000037", "flip_lo": "0x0000000000000004"},
+    {"stride": 8, "active_lo": "0x000000000000000f", "flip_lo": "0x0000000000000000"},
+    {"stride": 7, "active_lo": "0x000000000000000f", "flip_lo": "0x0000000000000000"}
+  ]
+}
