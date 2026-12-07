@@ -9,8 +9,8 @@
 //!   - Strictly generalizes Bitonic Sort (`d = 2^j`), `Pow2Xor`, and Batcher Odd-Even Merge
 //!     to arbitrary strides `d in 1..(N - 1)` and arbitrary (even non-power-of-2) `N`.
 
+use crate::forge::xor::XorTask;
 use crate::sat::{FLit, Sat};
-use crate::xor_forge::XorTask;
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::time::Instant;

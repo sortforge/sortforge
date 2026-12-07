@@ -13,10 +13,10 @@
 //! 6. Every surviving prefix is solved by exact Wang/Codish layer-parallel CaDiCaL SAT with
 //!    100%-sound Median backward-cone pruning on the final two layers.
 
-use crate::cluster::compute_prefix_outputs_u64;
 use crate::network::{compute_depth, full_wire_mask_u64, save_json, sorted_target_u64, Mode, CE};
 use crate::sat::{verify_cadical_exact, FLit, Sat};
-use crate::super_sat::{permute_suffix_standard, state_window};
+use crate::search::super_sat::{permute_suffix_standard, state_window};
+use crate::verify::cluster::compute_prefix_outputs_u64;
 use std::collections::{HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};

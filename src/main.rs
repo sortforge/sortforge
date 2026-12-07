@@ -1,34 +1,30 @@
-mod cegis_surf;
-mod cluster;
+mod forge;
 mod network;
-#[cfg(feature = "sat")]
-mod prove_median;
+mod prove;
 mod sat;
-#[cfg(feature = "sat")]
-mod stride_forge;
-mod super_sat;
-mod surf64;
-#[cfg(feature = "sat")]
-mod xor_forge;
-mod xpollinate;
+mod search;
+mod verify;
 
-use cegis_surf::{run_cegis_surf, CegisSurfConfig};
-use cluster::compute_prefix_outputs_u64;
+use forge::dpx::{load_dpx_json, verify_dpx_exhaustive};
+#[cfg(feature = "sat")]
+use forge::dpx::{run_dpx_forge, DpxForgeConfig, DpxTask};
+#[cfg(feature = "sat")]
+use forge::stride::{run_stride_forge, StrideForgeConfig, StridePrefix};
+#[cfg(feature = "sat")]
+use forge::xor::{run_xor_forge, XorForgeConfig, XorTask};
 use network::{
     compute_depth, load_json, nw_to_ops, save_json, split_layers, write_gpu_bin, Mode, CE,
 };
 #[cfg(feature = "sat")]
-use prove_median::{run_prove_median_depth, ProveMedianConfig};
+use prove::median::{run_prove_median_depth, ProveMedianConfig};
 use sat::verify_cadical_exact;
+use search::cegis_surf::{run_cegis_surf, CegisSurfConfig};
+use search::super_sat::{synthesize_from_prefix, SuperSatConfig};
+use search::xpollinate::{best_wire_fix_reduction, sat_prune_redundant};
 use std::env;
 use std::path::PathBuf;
-#[cfg(feature = "sat")]
-use stride_forge::{run_stride_forge, StrideForgeConfig, StridePrefix};
-use super_sat::{synthesize_from_prefix, SuperSatConfig};
-use surf64::{run_surf64, Surf64Config};
-#[cfg(feature = "sat")]
-use xor_forge::{run_xor_forge, XorForgeConfig, XorTask};
-use xpollinate::{best_wire_fix_reduction, sat_prune_redundant};
+use verify::cluster::compute_prefix_outputs_u64;
+use verify::surf64::{run_surf64, Surf64Config};
 
 fn parse_mode(s: &str) -> Mode {
     if let Some(rest) = s.strip_prefix("topk:") {
@@ -108,11 +104,14 @@ fn print_usage() {
     eprintln!("  sortforge prove-depth  median <N> <D> [--max-ce L] [--timeout S] [--threads T] [--drat-dir dir] [--resume file] [--shard-mod R M] [--out dir] [--tag TAG]");
     eprintln!("  sortforge xor-forge    <sort|median|topk:K|sorted-topk:K|trimmed:T> <N> <D> [--pow2] [--masks m1,m2,...] [--scan T] [--timeout S] [--out dir]");
     eprintln!("  sortforge stride-forge <sort|median|topk:K|sorted-topk:K|trimmed:T> <N> <D> [--std] [--hypercube] [--strides d1,d2,...] [--scan T] [--timeout S] [--out dir]");
+    eprintln!(
+        "  sortforge dpx-forge    <sort|merge:AxB> <N> <D> [--max-insns K] [--out file.json]"
+    );
     eprintln!("  sortforge xpollinate   <sort|median> <file.json> [--out dir] [--tag TAG]");
     eprintln!(
         "  sortforge export       <sort|median> <N> <out.bin> --seed f [--prefix-len P] [--sym 0|1]"
     );
-    eprintln!("  sortforge verify       <sort|median|topk:K|trimmed:T> <file.json>");
+    eprintln!("  sortforge verify       <sort|median|topk:K|trimmed:T|dpx> <file.json>");
 }
 
 fn cmd_surf(args: &[String]) {
@@ -444,6 +443,27 @@ fn cmd_export(args: &[String]) {
 }
 
 fn cmd_verify(args: &[String]) {
+    if args[2] == "dpx" {
+        let net = load_dpx_json(&args[3]);
+        match verify_dpx_exhaustive(&net) {
+            Ok((d, insns, s3, s2)) => {
+                println!(
+                    "EXACT_DPX_PASS: {} N={} D={} insns={} ({}xSort3 + {}xSort2)",
+                    net.task.label(),
+                    net.n,
+                    d,
+                    insns,
+                    s3,
+                    s2
+                );
+            }
+            Err(e) => {
+                eprintln!("FAIL (DPX): {e}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     let mode = parse_mode(&args[2]);
     let net = load_json(&args[3]);
     let l = net.nw.len();
@@ -787,6 +807,41 @@ fn cmd_stride_forge(_args: &[String]) {
     panic!("stride-forge requires building with the default `sat` feature");
 }
 
+#[cfg(feature = "sat")]
+fn cmd_dpx_forge(args: &[String]) {
+    let task = DpxTask::parse(&args[2]);
+    let n: usize = args[3].parse().unwrap();
+    let depth: usize = args[4].parse().unwrap();
+    let mut max_insns: Option<usize> = None;
+    let mut out_path: Option<PathBuf> = None;
+    let mut i = 5;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--max-insns" => {
+                max_insns = Some(args[i + 1].parse().unwrap());
+                i += 2;
+            }
+            "--out" => {
+                out_path = Some(PathBuf::from(&args[i + 1]));
+                i += 2;
+            }
+            flag => panic!("unknown dpx-forge flag: {flag}"),
+        }
+    }
+    run_dpx_forge(DpxForgeConfig {
+        n,
+        task,
+        depth,
+        max_insns,
+        out_path,
+    });
+}
+
+#[cfg(not(feature = "sat"))]
+fn cmd_dpx_forge(_args: &[String]) {
+    panic!("dpx-forge requires building with the default `sat` feature");
+}
+
 fn main() {
     let args: Vec<String> = env::args().collect();
     if args.len() < 2 {
@@ -800,6 +855,7 @@ fn main() {
         "prove-depth" => cmd_prove_depth(&args),
         "xor-forge" => cmd_xor_forge(&args),
         "stride-forge" => cmd_stride_forge(&args),
+        "dpx-forge" => cmd_dpx_forge(&args),
         "xpollinate" => cmd_xpollinate(&args),
         "export" => cmd_export(&args),
         "verify" => cmd_verify(&args),
