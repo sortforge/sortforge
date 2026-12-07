@@ -1,0 +1,12 @@
+/target
+/.lake
+/third_party
+/forge_records
+/site
+/.pytest_cache
+/.ruff_cache
+__pycache__/
+*.pyc
+*.log
+*.drat
+.DS_Store

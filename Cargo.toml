@@ -1,0 +1,17 @@
+[package]
+name = "sortforge"
+version = "0.8.0"
+edition = "2021"
+description = "Ultra-fast AVX2 + GLS + CaDiCaL SAT sorting and median network synthesizer"
+license = "MIT"
+
+[features]
+default = ["sat"]
+sat = []
+kissat = ["sat"]
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"

@@ -1,0 +1,651 @@
+//! Single source of truth for in-process CaDiCaL 3.1.0 C FFI, constant-folding literals (`FLit`),
+//! incremental Sinz cardinality counters, and exact Sort/Median Tseitin verification (`N <= 64`).
+
+use crate::network::{Mode, CE};
+
+#[cfg(feature = "sat")]
+mod imp {
+    use super::*;
+    use std::ffi::{c_int, c_void};
+    use std::time::{Duration, Instant};
+
+    #[repr(C)]
+    struct CCaDiCaL {
+        _private: [u8; 0],
+    }
+
+    extern "C" {
+        fn ccadical_init() -> *mut CCaDiCaL;
+        fn ccadical_release(ptr: *mut CCaDiCaL);
+        fn ccadical_add(ptr: *mut CCaDiCaL, lit: c_int);
+        fn ccadical_solve(ptr: *mut CCaDiCaL) -> c_int;
+        fn ccadical_val(ptr: *mut CCaDiCaL, lit: c_int) -> c_int;
+        fn ccadical_set_terminate(
+            ptr: *mut CCaDiCaL,
+            state: *mut c_void,
+            cb: extern "C" fn(*mut c_void) -> c_int,
+        );
+        fn ccadical_set_option(ptr: *mut CCaDiCaL, name: *const std::ffi::c_char, val: c_int);
+        fn ccadical_trace_proof(
+            ptr: *mut CCaDiCaL,
+            file: *mut c_void,
+            name: *const std::ffi::c_char,
+        ) -> c_int;
+        fn ccadical_close_proof(ptr: *mut CCaDiCaL);
+        fn fopen(path: *const std::ffi::c_char, mode: *const std::ffi::c_char) -> *mut c_void;
+        fn fclose(file: *mut c_void) -> c_int;
+    }
+
+    extern "C" fn term_cb(state: *mut c_void) -> c_int {
+        let deadline = unsafe { &*(state as *const Instant) };
+        if Instant::now() >= *deadline {
+            1
+        } else {
+            0
+        }
+    }
+
+    /// Constant-folding SAT literal.
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    pub enum FLit {
+        False,
+        True,
+        Lit(i32),
+    }
+
+    impl FLit {
+        #[inline(always)]
+        pub fn neg(self) -> Self {
+            match self {
+                FLit::False => FLit::True,
+                FLit::True => FLit::False,
+                FLit::Lit(l) => FLit::Lit(-l),
+            }
+        }
+    }
+
+    #[cfg(feature = "kissat")]
+    #[repr(C)]
+    struct CKissat {
+        _private: [u8; 0],
+    }
+
+    #[cfg(feature = "kissat")]
+    extern "C" {
+        fn kissat_init() -> *mut CKissat;
+        fn kissat_release(ptr: *mut CKissat);
+        fn kissat_add(ptr: *mut CKissat, lit: c_int);
+        fn kissat_solve(ptr: *mut CKissat) -> c_int;
+        fn kissat_value(ptr: *mut CKissat, lit: c_int) -> c_int;
+        fn kissat_set_terminate(
+            ptr: *mut CKissat,
+            state: *mut c_void,
+            cb: extern "C" fn(*mut c_void) -> c_int,
+        );
+        fn kissat_set_configuration(ptr: *mut CKissat, name: *const std::ffi::c_char) -> c_int;
+        fn kissat_set_option(ptr: *mut CKissat, name: *const std::ffi::c_char, val: c_int)
+            -> c_int;
+    }
+
+    enum RawSolver {
+        CaDiCaL(*mut CCaDiCaL),
+        #[cfg(feature = "kissat")]
+        Kissat(*mut CKissat),
+    }
+
+    pub struct Sat {
+        raw: RawSolver,
+        nvars: i32,
+        deadline: Box<Instant>,
+        proof_file: *mut c_void,
+        cnf_path: Option<std::path::PathBuf>,
+        cnf_clauses: Vec<Vec<i32>>,
+    }
+
+    impl Sat {
+        pub fn new(timeout_ms: u64) -> Self {
+            let raw = unsafe { ccadical_init() };
+            let mut deadline = Box::new(Instant::now() + Duration::from_millis(timeout_ms));
+            unsafe {
+                ccadical_set_terminate(
+                    raw,
+                    (&mut *deadline as *mut Instant) as *mut c_void,
+                    term_cb,
+                );
+            }
+            Self {
+                raw: RawSolver::CaDiCaL(raw),
+                nvars: 0,
+                deadline,
+                proof_file: std::ptr::null_mut(),
+                cnf_path: None,
+                cnf_clauses: Vec::new(),
+            }
+        }
+
+        /// One-shot UNSAT-tuned solver: uses Kissat `--plain` when the `kissat` feature is enabled
+        /// and no DRAT trace is requested, otherwise CaDiCaL `--unsat`.
+        pub fn new_unsat_oneshot(timeout_ms: u64, want_drat: bool) -> Self {
+            #[cfg(feature = "kissat")]
+            if !want_drat {
+                let raw = unsafe { kissat_init() };
+                let mut deadline = Box::new(Instant::now() + Duration::from_millis(timeout_ms));
+                unsafe {
+                    kissat_set_configuration(raw, c"plain".as_ptr());
+                    kissat_set_option(raw, c"quiet".as_ptr(), 1);
+                    kissat_set_terminate(
+                        raw,
+                        (&mut *deadline as *mut Instant) as *mut c_void,
+                        term_cb,
+                    );
+                }
+                return Self {
+                    raw: RawSolver::Kissat(raw),
+                    nvars: 0,
+                    deadline,
+                    proof_file: std::ptr::null_mut(),
+                    cnf_path: None,
+                    cnf_clauses: Vec::new(),
+                };
+            }
+            let _ = want_drat;
+            let mut s = Self::new(timeout_ms);
+            s.set_unsat_mode();
+            s
+        }
+
+        pub fn set_unsat_mode(&mut self) {
+            match self.raw {
+                RawSolver::CaDiCaL(raw) => unsafe {
+                    ccadical_set_option(raw, c"stabilize".as_ptr(), 0);
+                    ccadical_set_option(raw, c"walk".as_ptr(), 0);
+                },
+                #[cfg(feature = "kissat")]
+                RawSolver::Kissat(_) => {}
+            }
+        }
+
+        pub fn enable_drat_proof(&mut self, path: &std::path::Path) -> bool {
+            #[allow(clippy::infallible_destructuring_match)]
+            let raw = match self.raw {
+                RawSolver::CaDiCaL(r) => r,
+                #[cfg(feature = "kissat")]
+                RawSolver::Kissat(_) => return false,
+            };
+            let Ok(cpath) = std::ffi::CString::new(path.to_string_lossy().as_bytes()) else {
+                return false;
+            };
+            let cmode = c"wb";
+            let fp = unsafe { fopen(cpath.as_ptr(), cmode.as_ptr()) };
+            if fp.is_null() {
+                return false;
+            }
+            self.proof_file = fp;
+            let mut cnf_p = path.to_path_buf();
+            cnf_p.set_extension("cnf");
+            self.cnf_path = Some(cnf_p);
+            unsafe {
+                ccadical_set_option(raw, c"binary".as_ptr(), 0);
+                ccadical_trace_proof(raw, fp, cpath.as_ptr()) != 0
+            }
+        }
+
+        pub fn close_drat_proof(&mut self) {
+            if !self.proof_file.is_null() {
+                match self.raw {
+                    RawSolver::CaDiCaL(raw) => unsafe {
+                        ccadical_close_proof(raw);
+                    },
+                    #[cfg(feature = "kissat")]
+                    RawSolver::Kissat(_) => {}
+                }
+                unsafe {
+                    fclose(self.proof_file);
+                }
+                self.proof_file = std::ptr::null_mut();
+            }
+            if let Some(ref cnf_p) = self.cnf_path.take() {
+                use std::io::Write;
+                if let Ok(f) = std::fs::File::create(cnf_p) {
+                    let mut w = std::io::BufWriter::new(f);
+                    let _ = writeln!(w, "p cnf {} {}", self.nvars, self.cnf_clauses.len());
+                    for cl in &self.cnf_clauses {
+                        for &l in cl {
+                            let _ = write!(w, "{l} ");
+                        }
+                        let _ = writeln!(w, "0");
+                    }
+                }
+                self.cnf_clauses.clear();
+            }
+        }
+
+        pub fn set_timeout_ms(&mut self, timeout_ms: u64) {
+            *self.deadline = Instant::now() + Duration::from_millis(timeout_ms);
+        }
+
+        #[inline(always)]
+        pub fn new_var(&mut self) -> i32 {
+            self.nvars += 1;
+            self.nvars
+        }
+
+        #[inline(always)]
+        pub fn add_clause(&mut self, lits: &[i32]) {
+            if self.cnf_path.is_some() {
+                self.cnf_clauses.push(lits.to_vec());
+            }
+            match self.raw {
+                RawSolver::CaDiCaL(raw) => unsafe {
+                    for &l in lits {
+                        ccadical_add(raw, l);
+                    }
+                    ccadical_add(raw, 0);
+                },
+                #[cfg(feature = "kissat")]
+                RawSolver::Kissat(raw) => unsafe {
+                    for &l in lits {
+                        kissat_add(raw, l);
+                    }
+                    kissat_add(raw, 0);
+                },
+            }
+        }
+
+        #[inline(always)]
+        pub fn add_fclause(&mut self, lits: &[FLit]) {
+            if lits.contains(&FLit::True) {
+                return;
+            }
+            if self.cnf_path.is_some() {
+                let mut cl = Vec::with_capacity(lits.len());
+                for &fl in lits {
+                    if let FLit::Lit(l) = fl {
+                        cl.push(l);
+                    }
+                }
+                self.cnf_clauses.push(cl);
+            }
+            match self.raw {
+                RawSolver::CaDiCaL(raw) => unsafe {
+                    for &fl in lits {
+                        if let FLit::Lit(l) = fl {
+                            ccadical_add(raw, l);
+                        }
+                    }
+                    ccadical_add(raw, 0);
+                },
+                #[cfg(feature = "kissat")]
+                RawSolver::Kissat(raw) => unsafe {
+                    for &fl in lits {
+                        if let FLit::Lit(l) = fl {
+                            kissat_add(raw, l);
+                        }
+                    }
+                    kissat_add(raw, 0);
+                },
+            }
+        }
+
+        #[inline(always)]
+        pub fn solve(&mut self) -> i32 {
+            match self.raw {
+                RawSolver::CaDiCaL(raw) => unsafe { ccadical_solve(raw) },
+                #[cfg(feature = "kissat")]
+                RawSolver::Kissat(raw) => unsafe { kissat_solve(raw) },
+            }
+        }
+
+        #[inline(always)]
+        pub fn val_true(&self, var: i32) -> bool {
+            match self.raw {
+                RawSolver::CaDiCaL(raw) => unsafe { ccadical_val(raw, var) > 0 },
+                #[cfg(feature = "kissat")]
+                RawSolver::Kissat(raw) => unsafe { kissat_value(raw, var) > 0 },
+            }
+        }
+
+        /// Encode `sum(vars) == 1` using pairwise clauses for small `m` and a Sinz sequential
+        /// counter (`O(m)` clauses) for larger `m`.
+        pub fn encode_exactly_one(&mut self, vars: &[i32]) {
+            self.add_clause(vars);
+            let m = vars.len();
+            if m <= 8 {
+                for a in 0..m {
+                    for b in (a + 1)..m {
+                        self.add_clause(&[-vars[a], -vars[b]]);
+                    }
+                }
+            } else {
+                let mut sp = self.new_var();
+                self.add_clause(&[-vars[0], sp]);
+                for &vk in &vars[1..(m - 1)] {
+                    let sc = self.new_var();
+                    self.add_clause(&[-vk, sc]);
+                    self.add_clause(&[-sp, sc]);
+                    self.add_clause(&[-vk, -sp]);
+                    sp = sc;
+                }
+                self.add_clause(&[-vars[m - 1], -sp]);
+            }
+        }
+
+        /// Incremental Sinz Sequential Counter up to `k_max`.
+        /// Returns final column `col` where `col[j]` means `sum(vars) >= j + 1`.
+        pub fn build_sinz_counter(&mut self, vars: &[i32], k_max: usize) -> Vec<i32> {
+            let m = vars.len();
+            if m == 0 || k_max == 0 {
+                return Vec::new();
+            }
+            let k = k_max.min(m);
+            let mut prev: Vec<i32> = (0..k).map(|_| self.new_var()).collect();
+            self.add_clause(&[-vars[0], prev[0]]);
+            for &pv in &prev[1..k] {
+                self.add_clause(&[-pv]);
+            }
+            for &v in &vars[1..] {
+                let cur: Vec<i32> = (0..k).map(|_| self.new_var()).collect();
+                self.add_clause(&[-v, cur[0]]);
+                self.add_clause(&[-prev[0], cur[0]]);
+                for j in 1..k {
+                    self.add_clause(&[-v, -prev[j - 1], cur[j]]);
+                    self.add_clause(&[-prev[j], cur[j]]);
+                }
+                prev = cur;
+            }
+            prev
+        }
+
+        /// Encode `a -> (b == (c | d))`.
+        #[inline(always)]
+        pub fn encode_imp_or(&mut self, a: FLit, b: FLit, c: FLit, d: FLit) {
+            self.add_fclause(&[a.neg(), b, c.neg()]);
+            self.add_fclause(&[a.neg(), b, d.neg()]);
+            self.add_fclause(&[a.neg(), b.neg(), c, d]);
+        }
+
+        /// Encode `a -> (b == (c & d))`.
+        #[inline(always)]
+        pub fn encode_imp_and(&mut self, a: FLit, b: FLit, c: FLit, d: FLit) {
+            self.add_fclause(&[a.neg(), b.neg(), c]);
+            self.add_fclause(&[a.neg(), b.neg(), d]);
+            self.add_fclause(&[a.neg(), b, c.neg(), d.neg()]);
+        }
+
+        /// Encode `cond -> (a == b)`.
+        #[inline(always)]
+        pub fn encode_imp_eq(&mut self, cond: FLit, a: FLit, b: FLit) {
+            self.add_fclause(&[cond.neg(), a.neg(), b]);
+            self.add_fclause(&[cond.neg(), a, b.neg()]);
+        }
+
+        /// Constant-folding Tseitin conjunction `a & b`.
+        #[inline(always)]
+        pub fn mk_and(&mut self, a: FLit, b: FLit) -> FLit {
+            match (a, b) {
+                (FLit::False, _) | (_, FLit::False) => FLit::False,
+                (FLit::True, y) | (y, FLit::True) => y,
+                (x, y) if x == y => x,
+                _ => {
+                    let v = FLit::Lit(self.new_var());
+                    self.add_fclause(&[v.neg(), a]);
+                    self.add_fclause(&[v.neg(), b]);
+                    self.add_fclause(&[v, a.neg(), b.neg()]);
+                    v
+                }
+            }
+        }
+
+        /// Constant-folding Tseitin disjunction `a | b`.
+        #[inline(always)]
+        pub fn mk_or(&mut self, a: FLit, b: FLit) -> FLit {
+            match (a, b) {
+                (FLit::True, _) | (_, FLit::True) => FLit::True,
+                (FLit::False, y) | (y, FLit::False) => y,
+                (x, y) if x == y => x,
+                _ => {
+                    let v = FLit::Lit(self.new_var());
+                    self.add_fclause(&[v, a.neg()]);
+                    self.add_fclause(&[v, b.neg()]);
+                    self.add_fclause(&[v.neg(), a, b]);
+                    v
+                }
+            }
+        }
+
+        /// Enforce `sum(vars) <= k` via the incremental Sinz sequential counter.
+        pub fn encode_at_most_k(&mut self, vars: &[i32], k: usize) {
+            if k >= vars.len() {
+                return;
+            }
+            if k == 0 {
+                for &v in vars {
+                    self.add_clause(&[-v]);
+                }
+                return;
+            }
+            let col = self.build_sinz_counter(vars, k + 1);
+            if col.len() > k {
+                self.add_clause(&[-col[k]]);
+            }
+        }
+
+        fn encode_network(&mut self, n: usize, nw: &[CE]) -> (Vec<i32>, Vec<i32>) {
+            let inputs: Vec<i32> = (0..n).map(|_| self.new_var()).collect();
+            let mut wires = inputs.clone();
+            for &ce in nw {
+                let (a, b) = (wires[ce.i as usize], wires[ce.j as usize]);
+                if a == b {
+                    continue;
+                }
+                let (lo, hi) = (self.new_var(), self.new_var());
+                self.add_clause(&[-lo, a]);
+                self.add_clause(&[-lo, b]);
+                self.add_clause(&[-a, -b, lo]);
+                self.add_clause(&[-a, hi]);
+                self.add_clause(&[-b, hi]);
+                self.add_clause(&[-hi, a, b]);
+                wires[ce.i as usize] = lo;
+                wires[ce.j as usize] = hi;
+            }
+            (inputs, wires)
+        }
+
+        pub(crate) fn encode_exact_weight(&mut self, bits: &[i32], target: usize) {
+            let n = bits.len();
+            if target > n / 2 {
+                let neg_bits: Vec<i32> = bits.iter().map(|&v| -v).collect();
+                self.encode_exact_weight(&neg_bits, n - target);
+                return;
+            }
+            let mut prev: Vec<Option<i32>> = vec![None; target + 1];
+            for (idx, &x) in bits.iter().enumerate() {
+                let i = idx + 1;
+                let mut cur = vec![None; target + 1];
+                for s in target.saturating_sub(n - i)..=i.min(target) {
+                    let v = self.new_var();
+                    cur[s] = Some(v);
+                    if i == 1 {
+                        if s == 0 {
+                            self.add_clause(&[-v, -x]);
+                            self.add_clause(&[v, x]);
+                        } else {
+                            self.add_clause(&[-v, x]);
+                            self.add_clause(&[v, -x]);
+                        }
+                    } else {
+                        match (prev[s], s.checked_sub(1).and_then(|p| prev[p])) {
+                            (Some(a), Some(b)) => {
+                                self.add_clause(&[x, -a, v]);
+                                self.add_clause(&[x, a, -v]);
+                                self.add_clause(&[-x, -b, v]);
+                                self.add_clause(&[-x, b, -v]);
+                            }
+                            (Some(a), None) => {
+                                self.add_clause(&[-v, -x]);
+                                self.add_clause(&[-v, a]);
+                                self.add_clause(&[x, -a, v]);
+                            }
+                            (None, Some(b)) => {
+                                self.add_clause(&[-v, x]);
+                                self.add_clause(&[-v, b]);
+                                self.add_clause(&[-x, -b, v]);
+                            }
+                            (None, None) => self.add_clause(&[-v]),
+                        }
+                    }
+                }
+                prev = cur;
+            }
+            self.add_clause(&[prev[target].unwrap()]);
+        }
+    }
+
+    impl Drop for Sat {
+        fn drop(&mut self) {
+            self.close_drat_proof();
+            match self.raw {
+                RawSolver::CaDiCaL(raw) => unsafe { ccadical_release(raw) },
+                #[cfg(feature = "kissat")]
+                RawSolver::Kissat(raw) => unsafe { kissat_release(raw) },
+            }
+        }
+    }
+
+    /// Exact Tseitin SAT verification for `Mode::Sort` with counterexample extraction (`N <= 64`).
+    /// Returns `Some(Ok(()))` on UNSAT (100% valid), `Some(Err(cex_in))` on SAT with the failing
+    /// input bitvector, or `None` on timeout.
+    pub fn verify_cadical_sort_cex(
+        n: usize,
+        nw: &[CE],
+        timeout_ms: u64,
+    ) -> Option<Result<(), u64>> {
+        let mut sat = Sat::new(timeout_ms);
+        let (inputs, wires) = sat.encode_network(n, nw);
+        let mut bad = Vec::with_capacity(n - 1);
+        for k in 0..(n - 1) {
+            let b = sat.new_var();
+            sat.add_clause(&[-b, wires[k]]);
+            sat.add_clause(&[-b, -wires[k + 1]]);
+            bad.push(b);
+        }
+        sat.add_clause(&bad);
+        match sat.solve() {
+            20 => Some(Ok(())),
+            10 => {
+                let mut cex = 0u64;
+                for (w, &v) in inputs.iter().enumerate() {
+                    if sat.val_true(v) {
+                        cex |= 1u64 << w;
+                    }
+                }
+                Some(Err(cex))
+            }
+            _ => None,
+        }
+    }
+
+    /// Exact Tseitin SAT verification (`N <= 64`). Returns `Some(true)` on UNSAT, `Some(false)` on
+    /// counterexample, or `None` on timeout. Even-`N` Median uses the exact 2-slice check (`m-1`, `m+1`).
+    pub fn verify_cadical_exact(n: usize, mode: Mode, nw: &[CE], timeout_ms: u64) -> Option<bool> {
+        match mode {
+            Mode::Sort => {
+                let mut sat = Sat::new(timeout_ms);
+                let (_, wires) = sat.encode_network(n, nw);
+                let mut bad = Vec::with_capacity(n - 1);
+                for k in 0..(n - 1) {
+                    let b = sat.new_var();
+                    sat.add_clause(&[-b, wires[k]]);
+                    sat.add_clause(&[-b, -wires[k + 1]]);
+                    bad.push(b);
+                }
+                sat.add_clause(&bad);
+                match sat.solve() {
+                    20 => Some(true),
+                    10 => Some(false),
+                    _ => None,
+                }
+            }
+            Mode::Median => {
+                let m = n / 2;
+                let slices = if n % 2 == 1 {
+                    [(m, false), (m + 1, true)]
+                } else {
+                    [(m - 1, false), (m + 1, true)]
+                };
+                for (wt, expect_ones) in slices {
+                    let mut sat = Sat::new(timeout_ms);
+                    let (inputs, wires) = sat.encode_network(n, nw);
+                    sat.encode_exact_weight(&inputs, wt);
+                    if n % 2 == 1 {
+                        sat.add_clause(&[if expect_ones { -wires[m] } else { wires[m] }]);
+                    } else if expect_ones {
+                        sat.add_clause(&[-wires[m - 1], -wires[m]]);
+                    } else {
+                        sat.add_clause(&[wires[m - 1], wires[m]]);
+                    }
+                    match sat.solve() {
+                        20 => {}
+                        10 => return Some(false),
+                        _ => return None,
+                    }
+                }
+                Some(true)
+            }
+            Mode::TopK(k) => {
+                // Single Hamming-weight slice `wt = k`: all `k` ones must land in `(n - k)..n`.
+                let mut sat = Sat::new(timeout_ms);
+                let (inputs, wires) = sat.encode_network(n, nw);
+                sat.encode_exact_weight(&inputs, k);
+                let bad: Vec<i32> = ((n - k)..n).map(|w| -wires[w]).collect();
+                sat.add_clause(&bad);
+                match sat.solve() {
+                    20 => Some(true),
+                    10 => Some(false),
+                    _ => None,
+                }
+            }
+            Mode::Trimmed(t) => {
+                // Slice 1 (`wt = t`): all `t` ones must land in `(n - t)..n`.
+                // Slice 2 (`wt = n - t`): all `t` zeros must land in `0..t`.
+                {
+                    let mut sat = Sat::new(timeout_ms);
+                    let (inputs, wires) = sat.encode_network(n, nw);
+                    sat.encode_exact_weight(&inputs, t);
+                    let bad: Vec<i32> = ((n - t)..n).map(|w| -wires[w]).collect();
+                    sat.add_clause(&bad);
+                    match sat.solve() {
+                        20 => {}
+                        10 => return Some(false),
+                        _ => return None,
+                    }
+                }
+                {
+                    let mut sat = Sat::new(timeout_ms);
+                    let (inputs, wires) = sat.encode_network(n, nw);
+                    sat.encode_exact_weight(&inputs, n - t);
+                    let bad: Vec<i32> = (0..t).map(|w| wires[w]).collect();
+                    sat.add_clause(&bad);
+                    match sat.solve() {
+                        20 => Some(true),
+                        10 => Some(false),
+                        _ => None,
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(feature = "sat")]
+pub use imp::{verify_cadical_exact, verify_cadical_sort_cex, FLit, Sat};
+
+#[cfg(not(feature = "sat"))]
+pub fn verify_cadical_exact(_n: usize, _mode: Mode, _nw: &[CE], _timeout_ms: u64) -> Option<bool> {
+    None
+}
+
+#[cfg(not(feature = "sat"))]
+pub fn verify_cadical_sort_cex(_n: usize, _nw: &[CE], _timeout_ms: u64) -> Option<Result<(), u64>> {
+    None
+}

@@ -1,0 +1,21 @@
+{
+  "title": "SortForge: Formally Verified Comparator Networks, SAT/DRAT Lower-Bound Provers, and Lean 4 Proofs",
+  "description": "Search, constructive synthesis, SAT/DRAT lower-bound proving, and zero-dependency Lean 4.35.0 formal verification for comparator networks, including constructive sorting networks improving Van Voorhis (1974) and classical median selection records.",
+  "upload_type": "software",
+  "access_right": "open",
+  "license": "MIT",
+  "creators": [
+    {
+      "name": "Totomanov, Anton",
+      "orcid": "0009-0006-9055-602X"
+    }
+  ],
+  "keywords": [
+    "sorting networks",
+    "comparator networks",
+    "Lean 4",
+    "formal verification",
+    "SAT solving",
+    "combinatorics"
+  ]
+}
