@@ -6,6 +6,10 @@ use crate::forge::dpx::{
 };
 #[cfg(feature = "sat")]
 use crate::forge::dpx::{run_dpx_forge, DpxForgeConfig, DpxTask};
+use crate::forge::periodic::{
+    build_constructive_sort, build_promoted_f, compute_depth_pairs, sigma,
+    verify_periodic_exhaustive,
+};
 #[cfg(feature = "sat")]
 use crate::forge::stream::{run_stream_forge, StreamBackend, StreamForgeConfig, StreamTask};
 #[cfg(feature = "sat")]
@@ -1099,5 +1103,94 @@ pub fn cmd_dpx_build(args: &[String]) {
     if let Some(ref p) = out_path {
         save_dpx_json(p, &net);
         println!("Saved to {}", p.display());
+    }
+}
+
+/// Build (and optionally CaDiCaL-verify or save) a constructive multi-way periodic sorting network
+/// (`sortforge construct <N> [--out path.json] [--verify]`, or `sortforge construct periodic <g> <d>`).
+pub fn cmd_construct(args: &[String]) {
+    if args.len() < 3 {
+        eprintln!("Usage: sortforge construct <N> [--out path.json] [--verify]");
+        eprintln!("       sortforge construct periodic <g> <d> [--verify]");
+        std::process::exit(1);
+    }
+    if args[2] == "periodic" {
+        let g: usize = args[3].parse().expect("invalid g");
+        let d: usize = args[4].parse().expect("invalid d");
+        let do_verify = args.iter().any(|a| a == "--verify");
+        let net = build_promoted_f(g, d);
+        let sig = sigma(g, &net);
+        println!(
+            "BUILT PERIODIC F({g}, {d}): C={} sigma={sig} (MethodA={}, +{})",
+            net.len(),
+            (g - 1) * (d - 1),
+            sig.saturating_sub((g - 1) * (d - 1))
+        );
+        if do_verify {
+            let fails = verify_periodic_exhaustive(g, d, &net);
+            if fails == 0 {
+                println!("EXACT_PERIODIC_PASS: F({g}, {d}) 0 fails across all monotone profiles");
+            } else {
+                eprintln!("FAIL (periodic): {fails} failing profiles");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
+    let n: usize = args[2].parse().expect("invalid N");
+    let mut out_path: Option<String> = None;
+    let mut do_verify = false;
+    let mut i = 3;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--out" => {
+                out_path = Some(args[i + 1].clone());
+                i += 2;
+            }
+            "--verify" => {
+                do_verify = true;
+                i += 1;
+            }
+            flag => panic!("unknown construct flag: {flag}"),
+        }
+    }
+    let nw = build_constructive_sort(n).unwrap_or_else(|| {
+        eprintln!("unsupported constructive N={n} (supported: 48, 64, 80, 128, 256, 512, 1024)");
+        std::process::exit(1);
+    });
+    let depth = compute_depth_pairs(n, &nw);
+    println!("BUILT CONSTRUCTIVE Sort_{n}: L={} D={depth}", nw.len());
+    if do_verify {
+        if n <= 256 {
+            let ces: Vec<CE> = nw.iter().map(|&(a, b)| CE::new(a, b)).collect();
+            match verify_cadical_exact(n, Mode::Sort, &ces, 60_000) {
+                Some(true) => println!("EXACT_SAT_PASS: Sort_{n} (2^{n} UNSAT)"),
+                Some(false) => {
+                    eprintln!("FAIL: counterexample found for Sort_{n}");
+                    std::process::exit(1);
+                }
+                None => {
+                    eprintln!("TIMEOUT verifying Sort_{n}");
+                    std::process::exit(1);
+                }
+            }
+        } else {
+            eprintln!("CaDiCaL verification for N > 256 exceeds u8 CE representation; verified by Lean 4 PeriodicMerge.lean");
+        }
+    }
+    if let Some(ref p) = out_path {
+        let mut s = format!(
+            "{{\"n\":{n},\"size\":{},\"depth\":{depth},\"nw\":[",
+            nw.len()
+        );
+        for (idx, &(a, b)) in nw.iter().enumerate() {
+            if idx > 0 {
+                s.push(',');
+            }
+            s.push_str(&format!("[{a},{b}]"));
+        }
+        s.push_str("]}\n");
+        std::fs::write(p, s).expect("write constructive json");
+        println!("Saved to {p}");
     }
 }

@@ -23,6 +23,7 @@ fn main() {
         "stride-forge" => cli::cmd_stride_forge(&args),
         "dpx-forge" => cli::cmd_dpx_forge(&args),
         "dpx-build" => cli::cmd_dpx_build(&args),
+        "construct" => cli::cmd_construct(&args),
         "stream-forge" => cli::cmd_stream_forge(&args),
         "tier-forge" => cli::cmd_tier_forge(&args),
         "xpollinate" => cli::cmd_xpollinate(&args),
