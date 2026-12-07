@@ -11,6 +11,8 @@ Search, synthesis, verification, and optimality proving for comparator networks 
 - **3-input DPX networks** (`records/dpx/`): Sorting and merging networks built from 3-input `Sort3` gates (mapping to SM90+ `VIMNMX3` + `LOP3.LUT`) combined with 2-input gates to reduce depth and instruction count on Hopper/Blackwell GPUs.
 - **Constant-stride SIMD networks** (`records/ckks/`): Networks where each layer uses a fixed lane stride so all comparisons pack into SIMD `EvalSign` calls with minimal Galois rotations under CKKS FHE.
 - **Half-CE oblivious networks** (`records/oblivious/`): Selection, top-k, halver, and trimmed-mean networks that drop unused comparator outputs to cut gate and communication cost in TFHE and MPC.
+- **Stateful streaming & multi-way Top-K merge** (`records/stream/`): Exact loop-invariant streaming Top-K updates (sorted vs. weaker multi-block invariants) and multi-way Top-K merges (`stream-forge`).
+- **Two-tier shuffle-minimal SIMD & warp networks** (`records/tier/`): Single-shuffle permutation-bus CPU SIMD sorts/Top-K (`simd-1reg`, `simd-2reg`) and multi-item GPU warp networks (`tier-forge`).
 
 Every network in `records/` is verified across all `2^N` zero-one inputs (see [records/README.md](records/README.md)).
 

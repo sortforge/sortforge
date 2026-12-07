@@ -9,7 +9,14 @@ use forge::dpx::{load_dpx_json, verify_dpx_exhaustive};
 #[cfg(feature = "sat")]
 use forge::dpx::{run_dpx_forge, DpxForgeConfig, DpxTask};
 #[cfg(feature = "sat")]
+use forge::stream::{run_stream_forge, StreamBackend, StreamForgeConfig, StreamTask};
+#[cfg(feature = "sat")]
 use forge::stride::{run_stride_forge, StrideForgeConfig, StridePrefix};
+#[cfg(feature = "sat")]
+use forge::tier::{
+    run_simd_1reg, run_simd_2reg, run_warp_tier, Simd1RegConfig, Simd2RegConfig, TierTask,
+    WarpTierConfig,
+};
 #[cfg(feature = "sat")]
 use forge::xor::{run_xor_forge, XorForgeConfig, XorTask};
 use network::{
@@ -106,6 +113,12 @@ fn print_usage() {
     eprintln!("  sortforge stride-forge <sort|median|topk:K|sorted-topk:K|trimmed:T> <N> <D> [--std] [--hypercube] [--strides d1,d2,...] [--scan T] [--timeout S] [--out dir]");
     eprintln!(
         "  sortforge dpx-forge    <sort|merge:AxB> <N> <D> [--max-insns K] [--out file.json]"
+    );
+    eprintln!(
+        "  sortforge stream-forge <stream:K+B|stream:MxBLK+B|mmerge:MxK|mmerge-unsorted:MxK|mmerge-full:MxK> <classical|xor|dpx> <D> [--min-gates] [--timeout S] [--masks m1,m2,...] [--out file.json]"
+    );
+    eprintln!(
+        "  sortforge tier-forge   <simd-1reg|simd-2reg|warp-tier> ... [--timeout S] [--out file.json]"
     );
     eprintln!("  sortforge xpollinate   <sort|median> <file.json> [--out dir] [--tag TAG]");
     eprintln!(
@@ -842,6 +855,187 @@ fn cmd_dpx_forge(_args: &[String]) {
     panic!("dpx-forge requires building with the default `sat` feature");
 }
 
+#[cfg(feature = "sat")]
+fn cmd_stream_forge(args: &[String]) {
+    let task = StreamTask::parse(&args[2]);
+    let backend = StreamBackend::parse(&args[3]);
+    let depth: usize = args[4].parse().unwrap();
+    let mut min_gates = false;
+    let mut timeout_sec = 120u64;
+    let mut allowed_masks = Vec::new();
+    let mut scan_trials = 0usize;
+    let mut out_path: Option<String> = None;
+    let mut i = 5;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--min-gates" => {
+                min_gates = true;
+                i += 1;
+            }
+            "--timeout" => {
+                timeout_sec = args[i + 1].parse().unwrap();
+                i += 2;
+            }
+            "--masks" => {
+                allowed_masks = args[i + 1].split(',').map(|x| x.parse().unwrap()).collect();
+                i += 2;
+            }
+            "--scan" => {
+                scan_trials = args[i + 1].parse().unwrap();
+                i += 2;
+            }
+            "--out" => {
+                out_path = Some(args[i + 1].clone());
+                i += 2;
+            }
+            flag => panic!("unknown stream-forge flag: {flag}"),
+        }
+    }
+    run_stream_forge(StreamForgeConfig {
+        task,
+        backend,
+        depth,
+        timeout_sec,
+        min_gates,
+        allowed_masks,
+        scan_trials,
+        out_path,
+    });
+}
+
+#[cfg(not(feature = "sat"))]
+fn cmd_stream_forge(_args: &[String]) {
+    panic!("stream-forge requires building with the default `sat` feature");
+}
+
+#[cfg(feature = "sat")]
+fn cmd_tier_forge(args: &[String]) {
+    let mode = args[2].as_str();
+    match mode {
+        "simd-1reg" => {
+            // tier-forge simd-1reg <L> <task> <D> <max_cross> [--timeout S] [--out f]
+            let lanes: usize = args[3].parse().unwrap();
+            let task = TierTask::parse(&args[4]);
+            let depth: usize = args[5].parse().unwrap();
+            let max_cross: usize = args[6].parse().unwrap();
+            let mut timeout_sec = 120u64;
+            let mut out_path = None;
+            let mut i = 7;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--timeout" => {
+                        timeout_sec = args[i + 1].parse().unwrap();
+                        i += 2;
+                    }
+                    "--out" => {
+                        out_path = Some(args[i + 1].clone());
+                        i += 2;
+                    }
+                    flag => panic!("unknown tier-forge flag: {flag}"),
+                }
+            }
+            run_simd_1reg(Simd1RegConfig {
+                lanes,
+                task,
+                depth,
+                max_cross,
+                timeout_sec,
+                out_path,
+            });
+        }
+        "simd-2reg" => {
+            // tier-forge simd-2reg <L> <task> <rounds> [--scan T] [--timeout S] [--out f]
+            let lanes: usize = args[3].parse().unwrap();
+            let task = TierTask::parse(&args[4]);
+            let rounds: usize = args[5].parse().unwrap();
+            let mut scan_trials = 0usize;
+            let mut timeout_sec = 120u64;
+            let mut out_path = None;
+            let mut i = 6;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--scan" => {
+                        scan_trials = args[i + 1].parse().unwrap();
+                        i += 2;
+                    }
+                    "--timeout" => {
+                        timeout_sec = args[i + 1].parse().unwrap();
+                        i += 2;
+                    }
+                    "--out" => {
+                        out_path = Some(args[i + 1].clone());
+                        i += 2;
+                    }
+                    flag => panic!("unknown tier-forge flag: {flag}"),
+                }
+            }
+            run_simd_2reg(Simd2RegConfig {
+                lanes,
+                task,
+                rounds,
+                scan_trials,
+                timeout_sec,
+                out_path,
+            });
+        }
+        "warp-tier" => {
+            // tier-forge warp-tier <W> <M> <task> <rounds> [--striped] [--scan T] [--masks m1,m2,...] [--timeout S] [--out f]
+            let lanes: usize = args[3].parse().unwrap();
+            let items: usize = args[4].parse().unwrap();
+            let task = TierTask::parse(&args[5]);
+            let rounds: usize = args[6].parse().unwrap();
+            let mut striped_topk = false;
+            let mut scan_trials = 0usize;
+            let mut fixed_masks = Vec::new();
+            let mut timeout_sec = 120u64;
+            let mut out_path = None;
+            let mut i = 7;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--striped" => {
+                        striped_topk = true;
+                        i += 1;
+                    }
+                    "--scan" => {
+                        scan_trials = args[i + 1].parse().unwrap();
+                        i += 2;
+                    }
+                    "--masks" => {
+                        fixed_masks = args[i + 1].split(',').map(|x| x.parse().unwrap()).collect();
+                        i += 2;
+                    }
+                    "--timeout" => {
+                        timeout_sec = args[i + 1].parse().unwrap();
+                        i += 2;
+                    }
+                    "--out" => {
+                        out_path = Some(args[i + 1].clone());
+                        i += 2;
+                    }
+                    flag => panic!("unknown tier-forge flag: {flag}"),
+                }
+            }
+            run_warp_tier(WarpTierConfig {
+                lanes,
+                items,
+                task,
+                rounds,
+                striped_topk,
+                scan_trials,
+                fixed_masks,
+                timeout_sec,
+                out_path,
+            });
+        }
+        other => panic!("unknown tier-forge mode: {other} (use simd-1reg | simd-2reg | warp-tier)"),
+    }
+}
+
+#[cfg(not(feature = "sat"))]
+fn cmd_tier_forge(_args: &[String]) {
+    panic!("tier-forge requires building with the default `sat` feature");
+}
+
 fn main() {
     let args: Vec<String> = env::args().collect();
     if args.len() < 2 {
@@ -856,6 +1050,8 @@ fn main() {
         "xor-forge" => cmd_xor_forge(&args),
         "stride-forge" => cmd_stride_forge(&args),
         "dpx-forge" => cmd_dpx_forge(&args),
+        "stream-forge" => cmd_stream_forge(&args),
+        "tier-forge" => cmd_tier_forge(&args),
         "xpollinate" => cmd_xpollinate(&args),
         "export" => cmd_export(&args),
         "verify" => cmd_verify(&args),

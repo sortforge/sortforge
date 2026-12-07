@@ -12,3 +12,5 @@ Every network in `records/` is formally verified across all `2^N` binary inputs 
 - [`ckks/`](ckks/) — 28 constant-stride CKKS SIMD FHE networks minimizing `EvalSign` depth and Galois rotations (`N=12..256`, including strictly sub-Bitonic `Sort(32/64/128)`).
 - [`dpx/`](dpx/) — 13 Hopper/Blackwell (`sm_90+`) 3-input DPX sorting (`N=3..16`) and merging (`4x4`, `6x6`, `8x8`) networks (up to `+37.6%` on live H200 vs `cub::UnstablePairwiseSort`).
 - [`warp/`](warp/) — 183 Pure-XOR (`__shfl_xor_sync`) GPU warp networks for `cuVS CAGRA`/`FAISS`, `NSA`/`EAGLE-3`, and `DeepSeek-V3`/`Qwen3` MoE (up to `15.77×` vs CUB on live H200).
+- [`stream/`](stream/) — Stateful streaming Top-K (sorted vs. weaker 2-sorted-halves loop invariants) and multi-way Top-K merge networks (`4x8 -> Top-8` in 6 warp shuffles = **`1.77×` live H100 speedup** vs. Bitonic).
+- [`tier/`](tier/) — Two-tier shuffle-minimal CPU SIMD (`2x4=8` proven optimal 6-shuffle sort = **`1.37×`**, `2x8=16 -> Top-8` zero-blend 1-cross-lane cyclic filter = **`2.02×` live AVX2 speedup** vs. Bitonic) and multi-item GPU warp networks.

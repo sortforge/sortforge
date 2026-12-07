@@ -1,0 +1,17 @@
+{
+  "model": "simd-2reg",
+  "lanes": 4,
+  "n": 8,
+  "task": "sort",
+  "rounds": 7,
+  "total_shuffles": 6,
+  "steps": [
+    {"round": 0, "r1_perm": [0, 1, 2, 3], "dir_mask": "0x0"},
+    {"round": 1, "r1_perm": [3, 2, 1, 0], "dir_mask": "0xa"},
+    {"round": 2, "r1_perm": [3, 2, 1, 0], "dir_mask": "0x6"},
+    {"round": 3, "r1_perm": [2, 3, 0, 1], "dir_mask": "0xf"},
+    {"round": 4, "r1_perm": [3, 2, 1, 0], "dir_mask": "0x5"},
+    {"round": 5, "r1_perm": [2, 0, 3, 1], "dir_mask": "0xd"},
+    {"round": 6, "r1_perm": [3, 2, 1, 0], "dir_mask": "0x0"}
+  ]
+}
