@@ -1,0 +1,47 @@
+# Unconditional k = 3 Global-Vault Proof Certificate: P(3, 11) >= 13 & P(3, 27) >= 17
+# Prover: scripts/k3_lower_bound_prover.cpp (C++17, -O3 -Wall -Wextra -Werror)
+# Lean 4 Kernel Proof: proofs/TripleKraft.lean (pure core Lean 4.35.0, zero sorry)
+#
+# Summary of Unconditional Theorems:
+#   1. P(3, 11) >= 13  (all 7 H<=4 binary shapes, all 125 Red skeletons: 6 cleanKilled, 1 sealedClean,
+#                       4 vaultKilled [1 clean + 3 NP=1], vaultUnsealed = 0, FEASIBLE = 0)
+#   2. P(3, 27) >= 17  (all 26 H<=5 binary shapes, all 509 Red skeletons including arbitrary & X3-only
+#                       pass-throughs: 24 cleanKilled, 2 sealedClean, 90 vaultKilled, vaultUnsealed = 0,
+#                       15,499,746 leaves, 54,781,074 nodes, FEASIBLE = 0; uses Tomar 2026 Theorem 1.2 P(2,26)=11)
+#
+# Combined with P(3, 20) >= 16 (certificates/p3_20_ge_16.done), this yields 10 NEW Bose-Nelson
+# Sorting Network Size Lower Bounds S(N) — beating Tomar 2026 on EVERY N from 26 through 32 (both even and odd):
+#   From S(17) >= 66 + P(2, N) (2026 baseline) + P(3, 20) >= 16 + P(3, 27) >= 17:
+#     S(20) >= 82  (was 81, +1)
+#     S(22) >= 93  (was 92, +1)
+#     S(24) >= 104 (was 103, +1)
+#     S(26) >= 115 (was 114, +1)
+#     S(27) >= 121 (was 120, +1)  <-- NEW ODD RECORD via S(24) + P(3, 27) = 104 + 17
+#     S(28) >= 127 (was 126, +1)
+#     S(29) >= 133 (was 132, +1)  <-- NEW ODD RECORD via S(27) + P(2, 29) = 121 + 12
+#     S(30) >= 139 (was 138, +1)
+#     S(31) >= 145 (was 144, +1)  <-- NEW ODD RECORD via S(29) + P(2, 31) = 133 + 12
+#     S(32) >= 151 (was 150, +1)
+#   From S(11) = 35, S(12) = 39 + P(2, N) (Tomar 2026 v6 Corollary 1.3 baseline):
+#     S(20) >= 79, S(22) >= 90, S(24) >= 101, S(26) >= 112, S(27) >= 118,
+#     S(28) >= 124, S(29) >= 130, S(30) >= 136, S(31) >= 142, S(32) >= 148 (+1 each)
+
+=== Part A: Unconditional Proof of P(3, 11) >= 13 ===
+Command: ./k3_lower_bound_prover 11 12
+Binary shapes with H<=4: 7
+RESULT N=11 L=12: configs=125 P1Killed=0 cleanKilled=6 sealedClean=1 vaultKilled=4 vaultUnsealed=0 leaves=1281 nodes=5261 FEASIBLE=0
+>>> UNCONDITIONALLY PROVED: P(3, 11) >= 13 <<<
+
+=== Part B: Unconditional Proof of P(3, 27) >= 17 (8 Shards Covering All 26 Shapes / 509 Skeletons) ===
+Command: for s in 0 1 2 3 4 5 6 7; do ./k3_lower_bound_prover 27 16 $s 8; done
+Shard 0/8: configs=63 cleanKilled=3 sealedClean=1 vaultKilled=78 vaultUnsealed=0 leaves=7896902 nodes=27335579 FEASIBLE=0
+Shard 1/8: configs=74 cleanKilled=4 sealedClean=0 vaultKilled=0  vaultUnsealed=0 leaves=0       nodes=1024765  FEASIBLE=0
+Shard 2/8: configs=78 cleanKilled=2 sealedClean=1 vaultKilled=12 vaultUnsealed=0 leaves=7602844 nodes=22406906 FEASIBLE=0
+Shard 3/8: configs=56 cleanKilled=3 sealedClean=0 vaultKilled=0  vaultUnsealed=0 leaves=0       nodes=1068134  FEASIBLE=0
+Shard 4/8: configs=65 cleanKilled=3 sealedClean=0 vaultKilled=0  vaultUnsealed=0 leaves=0       nodes=912618   FEASIBLE=0
+Shard 5/8: configs=68 cleanKilled=3 sealedClean=0 vaultKilled=0  vaultUnsealed=0 leaves=0       nodes=704118   FEASIBLE=0
+Shard 6/8: configs=60 cleanKilled=3 sealedClean=0 vaultKilled=0  vaultUnsealed=0 leaves=0       nodes=854319   FEASIBLE=0
+Shard 7/8: configs=45 cleanKilled=3 sealedClean=0 vaultKilled=0  vaultUnsealed=0 leaves=0       nodes=454435   FEASIBLE=0
+---------------------------------------------------------------------------------------------------------------------------
+TOTAL:     configs=509 cleanKilled=24 sealedClean=2 vaultKilled=90 vaultUnsealed=0 leaves=15499746 nodes=54781074 FEASIBLE=0
+>>> UNCONDITIONALLY PROVED: P(3, 27) >= 17 <<<

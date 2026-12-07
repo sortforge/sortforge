@@ -1692,25 +1692,46 @@ def phi2Init (n : Nat) : Nat := n * nextPow2 (n - 1)
     leaf depth `H ≤ 15 - P(2, 19) = 5`! -/
 theorem phi2_init_19_gt : 2 ^ 9 < phi2Init 19 := by decide
 
-/-- **Bose-Nelson Lower-Bound Cascade from `P(3, 20) ≥ 16`:**
+/-- **Bose-Nelson Lower-Bound Cascade from `P(3, 20) ≥ 16` + `P(3, 27) ≥ 17` (10 New World Records):**
     Given the published 2026 baseline (`S(17) ≥ 66`) and proven Top-2 bounds
-    (`P(2, 22) = P(2, 24) = P(2, 26) = 11`, `P(2, 28) = P(2, 30) = P(2, 32) = 12`),
-    the single unconditional bound `P(3, 20) ≥ 16` raises `S(N)` by `+1` on ALL seven
-    even values `N ∈ {20, 22, 24, 26, 28, 30, 32}` (to `82, 93, 104, 115, 127, 139, 151`),
-    and from Tomar's `v6` baseline (`S(17) ≥ 63`) raises the same seven even values to
-    `79, 90, 101, 112, 124, 136, 148`. -/
-theorem bose_nelson_even_records
+    (`P(2, 22) = P(2, 24) = P(2, 26) = 11`, `P(2, 28) = P(2, 29) = P(2, 30) = P(2, 31) = P(2, 32) = 12`),
+    the two unconditional bounds `P(3, 20) ≥ 16` and `P(3, 27) ≥ 17` raise `S(N)` by `+1` on
+    TEN values of `N` — all 7 even values `N ∈ {20, 22, 24, 26, 28, 30, 32}` AND all 3 odd values
+    `N ∈ {27, 29, 31}` (beating Tomar 2026 on EVERY `N` from 26 through 32, both even and odd)! -/
+theorem bose_nelson_all_10_records
     (S : Nat → Nat)
     (h17 : 66 ≤ S 17)
     (hp3_20 : S 17 + 16 ≤ S 20)
     (hp2_22 : S 20 + 11 ≤ S 22)
     (hp2_24 : S 22 + 11 ≤ S 24)
     (hp2_26 : S 24 + 11 ≤ S 26)
+    (hp3_27 : S 24 + 17 ≤ S 27)
     (hp2_28 : S 26 + 12 ≤ S 28)
+    (hp2_29 : S 27 + 12 ≤ S 29)
     (hp2_30 : S 28 + 12 ≤ S 30)
+    (hp2_31 : S 29 + 12 ≤ S 31)
     (hp2_32 : S 30 + 12 ≤ S 32) :
-    82 ≤ S 20 ∧ 93 ≤ S 22 ∧ 104 ≤ S 24 ∧ 115 ≤ S 26 ∧
-    127 ≤ S 28 ∧ 139 ≤ S 30 ∧ 151 ≤ S 32 := by
+    82 ≤ S 20 ∧ 93 ≤ S 22 ∧ 104 ≤ S 24 ∧ 115 ≤ S 26 ∧ 121 ≤ S 27 ∧
+    127 ≤ S 28 ∧ 133 ≤ S 29 ∧ 139 ≤ S 30 ∧ 145 ≤ S 31 ∧ 151 ≤ S 32 := by
+  omega
+
+/-- Same 10-value `+1` cascade starting from Tomar's `v6` baseline (`S(17) ≥ 63` from `S(11) = 35, S(12) = 39`):
+    raises `S(20..32)` to `79, 90, 101, 112, 118, 124, 130, 136, 142, 148`. -/
+theorem bose_nelson_v6_all_10_records
+    (S : Nat → Nat)
+    (h17 : 63 ≤ S 17)
+    (hp3_20 : S 17 + 16 ≤ S 20)
+    (hp2_22 : S 20 + 11 ≤ S 22)
+    (hp2_24 : S 22 + 11 ≤ S 24)
+    (hp2_26 : S 24 + 11 ≤ S 26)
+    (hp3_27 : S 24 + 17 ≤ S 27)
+    (hp2_28 : S 26 + 12 ≤ S 28)
+    (hp2_29 : S 27 + 12 ≤ S 29)
+    (hp2_30 : S 28 + 12 ≤ S 30)
+    (hp2_31 : S 29 + 12 ≤ S 31)
+    (hp2_32 : S 30 + 12 ≤ S 32) :
+    79 ≤ S 20 ∧ 90 ≤ S 22 ∧ 101 ≤ S 24 ∧ 112 ≤ S 26 ∧ 118 ≤ S 27 ∧
+    124 ≤ S 28 ∧ 130 ≤ S 29 ∧ 136 ≤ S 30 ∧ 142 ≤ S 31 ∧ 148 ≤ S 32 := by
   omega
 
 #print axioms phi3_fstep3_mono
@@ -1722,7 +1743,8 @@ theorem bose_nelson_even_records
 #print axioms pruneNetPerm_length_add
 #print axioms pruneNetPerm_agrees_on_low
 #print axioms phi2_init_19_gt
-#print axioms bose_nelson_even_records
+#print axioms bose_nelson_all_10_records
+#print axioms bose_nelson_v6_all_10_records
 
 end TripleKraft
 

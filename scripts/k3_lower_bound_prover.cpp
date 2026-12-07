@@ -12,21 +12,31 @@
 //      branch subtree containing ZERO pass-through comparators strictly inside forms a
 //      pairwise-incomparable antichain in the pruned X3 tree C \ E12(x, y), hence:
 //          sum_{v in ClosedAntichain(x, y)} 2^{h(v)} <= 2^{L - |E12(x, y)|}.
-//   5. Full Recursive Sealed-T2 Bound on zero-slack clean trees (NP == 0, sum 2^{-cap(c)} == 1):
-//      Every branch node is pinned to exact depth d_2(c) = cap(c) with zero unary blue pass-throughs,
-//      so every maximal unmarked Blue subtree B_i off P_2(c) is closed in T_3(x, y), hence:
-//          sum_{B_i} 2^{H(B_i)} <= 2^{L - |E12(x, y)|}.
+//   5. Global Sealed Red+Blue Vault Theorem (both NP == 0 and NP >= 1):
+//      Whenever all ports r = 1..NP are non-empty and every active source s (rootOf[s] >= 0) is tight
+//      against evalK3 (incrementing depOf[s] by +1 fails evalK3), the entire Red+Blue subcircuit
+//      V = T_1 U T_2^{(0)} U ... U T_2^{(NP)} has ZERO unary blue pass-throughs and ZERO external
+//      inputs, so every maximal unmarked Blue subtree B_b off P_2(s_last) in T_2^{(0)} is closed in T_3(x, y):
+//          sum_{B_b} 2^{H(B_b)} <= 2^{L - |E12(x, y)|}.
+//   6. Slop-Tolerant Level-1 Vault Theorem:
+//      When all ports r = 1..NP are sealed (eps_r == 0), o_2 has total slop eps_0 < 1/2, and T.root
+//      is pinned in S_0 (with kseg[T.root] == 0), any unary blue pass-through q inside b_1 must sit
+//      at depth dep(q) >= D_min = ceil(log2(1 / eps_0)) - 1 below o_2. Whenever s_last in b_2 forces
+//      lo(o_2) == o_3 via T.root in b_1, any unmarked branch p in S_0 with e12 + pathH(u) + D_min > L
+//      is forbidden from b_2.
 //
 // Build:
-//   g++ -O3 -std=c++17 -Wall -Wextra scripts/k3_lower_bound_prover.cpp -o k3_lower_bound_prover
+//   g++ -O3 -std=c++17 -Wall -Wextra -Werror scripts/k3_lower_bound_prover.cpp -o k3_lower_bound_prover
 //
 // Usage:
 //   ./k3_lower_bound_prover --verify-real-nets [records/optimal_sort]
 //   ./k3_lower_bound_prover <N> <L> [shard nshards]
 //
 // Examples:
+//   ./k3_lower_bound_prover 11 12       # Proves P(3, 11) >= 13 in < 0.02s
 //   ./k3_lower_bound_prover 16 13       # Proves P(3, 16) >= 14 in < 0.01s
 //   ./k3_lower_bound_prover 20 15 0 8   # Runs shard 0/8 of P(3, 20) >= 16 proof
+//   ./k3_lower_bound_prover 27 16 0 8   # Runs shard 0/8 of P(3, 27) >= 17 proof (~57s across 8 cores)
 #include <algorithm>
 #include <cassert>
 #include <cstdint>
@@ -239,7 +249,7 @@ static int run_verify_real_nets(const string& dir) {
 }
 
 // ============================================================================
-// Mode 2: Exhaustive Top-3 Red-Skeleton + Blue-Forest + Closed-Antichain + Sealed-T2 Prover
+// Mode 2: Exhaustive Top-3 Red-Skeleton + Blue-Forest + Closed-Antichain + Global Vault Prover
 // ============================================================================
 
 static constexpr int MAX_D = 16;
@@ -346,7 +356,7 @@ static int escNode_calc(int p, int x) {
     return w;
 }
 
-static uint64_t closedAntichainKraft(const char* node_marked) {
+static uint64_t closedAntichainKraft(const char* node_marked, int* outSubH = nullptr, char* outClosed = nullptr) {
     int subH[64];
     char closed[64];
     for (int u = 0; u < N; ++u) {
@@ -363,6 +373,8 @@ static uint64_t closedAntichainKraft(const char* node_marked) {
             subH[u] = 0;
         }
     }
+    if (outSubH) memcpy(outSubH, subH, TOT * sizeof(int));
+    if (outClosed) memcpy(outClosed, closed, TOT * sizeof(char));
     uint64_t ks = 0;
     for (int u = 0; u < TOT; ++u)
         if (closed[u] && (u == T.root || !closed[T.par[u]])) ks += (1ULL << subH[u]);
@@ -396,59 +408,160 @@ static void computeCapDirect() {
     }
 }
 
-static bool checkSealedT2Clean(const vector<int>& caps) {
-    struct Constr {
-        int D3;
-        vector<pair<int, int>> unm;
-    };
-    vector<vector<Constr>> byC(NB);
-    for (int c = N; c < TOT; ++c) {
-        int ci = c - N;
-        int A = T.lc[c], B = T.rc[c];
-        set<pair<int, vector<pair<int, int>>>> seen;
-        for (int x = 0; x < N; ++x) {
-            if (!isAnc[A][x]) continue;
-            for (int y = 0; y < N; ++y) {
-                if (!isAnc[B][y]) continue;
-                for (int sw = 0; sw < 2; ++sw) {
-                    int xx = sw ? y : x, yy = sw ? x : y;
-                    int e12 = T.depth[xx] + (T.depth[yy] - T.depth[c] - 1) + caps[ci];
-                    int D3 = L - e12;
-                    vector<pair<int, int>> unm;
-                    for (int u = xx; u != T.root; u = T.par[u]) {
-                        int p = T.par[u];
-                        if (p != c) {
-                            int sib = (T.lc[p] == u) ? T.rc[p] : T.lc[p];
-                            unm.push_back({p - N, T.h[sib]});
-                        }
-                    }
-                    for (int u = yy; u != c; u = T.par[u]) {
-                        int p = T.par[u];
-                        if (p != c) {
-                            int sib = (T.lc[p] == u) ? T.rc[p] : T.lc[p];
-                            unm.push_back({p - N, T.h[sib]});
-                        }
-                    }
-                    sort(unm.begin(), unm.end());
-                    if (seen.insert({D3, unm}).second) byC[ci].push_back({D3, move(unm)});
-                }
-            }
+static int memoR[64], lbMemo[64];
+static int curX, lbX;
+static bool bad;
+
+static int route(int s) {
+    if (memoR[s] >= 0) return memoR[s];
+    if (memoR[s] == -2) { bad = true; return 1000; }
+    memoR[s] = -2;
+    int rt = rootOf[s], r;
+    if (rt < 0) { bad = true; r = 1000; }
+    else if (rt == 0) r = depOf[s];
+    else {
+        int p = rt - 1, v = pts[p].v;
+        if (isAnc[v][curX]) r = depOf[s] + route(NB + p);
+        else { int w = escNodeTbl[p][curX]; r = depOf[s] + portCostTbl[p][curX] + route(w - N); }
+    }
+    return memoR[s] = r;
+}
+
+static int routeLastSrc0(int s, int x) {
+    int rt = rootOf[s];
+    if (rt == 0) return s;
+    int p = rt - 1, v = pts[p].v;
+    if (isAnc[v][x]) return routeLastSrc0(NB + p, x);
+    return routeLastSrc0(escNodeTbl[p][x] - N, x);
+}
+
+static int lbRoute(int s) {
+    if (lbMemo[s] >= 0) return lbMemo[s];
+    if (lbMemo[s] == -2) return 0;
+    lbMemo[s] = -2;
+    int rt = rootOf[s], r;
+    if (rt < 0) r = 0;
+    else if (rt == 0) r = depOf[s];
+    else {
+        int p = rt - 1, v = pts[p].v;
+        if (isAnc[v][lbX]) r = depOf[s] + lbRoute(NB + p);
+        else { int w = escNodeTbl[p][lbX]; r = depOf[s] + portCostTbl[p][lbX] + lbRoute(w - N); }
+    }
+    return lbMemo[s] = r;
+}
+
+static bool partialOK() {
+    for (int x = 0; x < N; ++x) {
+        lbX = x;
+        fill(lbMemo, lbMemo + NS, -1);
+        for (int y = 0; y < N; ++y) {
+            if (y == x) continue;
+            int c = lcaTbl[x][y];
+            if (delta[x] + preFTbl[y][c] + lbRoute(c - N) > L12) return false;
         }
     }
+    return true;
+}
 
-    vector<uint64_t> wts(NB);
-    for (int i = 0; i < NB; ++i) wts[i] = (KRAFT_ONE >> caps[i]);
-    vector<vector<char>> prefix(NB);
+static void markRouteClimbs(int s, int x, char* nm) {
+    int rt = rootOf[s];
+    if (rt <= 0) return;
+    int p = rt - 1, v = pts[p].v;
+    if (isAnc[v][x]) markRouteClimbs(NB + p, x, nm);
+    else {
+        int w = T.par[v];
+        while (w >= 0 && !isAnc[w][x]) { nm[w] = 1; w = T.par[w]; }
+        markRouteClimbs(w - N, x, nm);
+    }
+}
+
+static void markRouteClimbsAndSegs(int s, int x, char* nm, char* segM) {
+    int rt = rootOf[s];
+    if (rt <= 0) return;
+    int p = rt - 1, v = pts[p].v;
+    if (isAnc[v][x]) {
+        segM[v] = 1;
+        markRouteClimbsAndSegs(NB + p, x, nm, segM);
+    } else {
+        segM[v] = 1;
+        int w = T.par[v];
+        while (w >= 0 && !isAnc[w][x]) {
+            nm[w] = 1;
+            segM[w] = 1;
+            w = T.par[w];
+        }
+        markRouteClimbsAndSegs(w - N, x, nm, segM);
+    }
+}
+
+static bool evalK3(int& maxL12, int& maxLB3) {
+    maxL12 = 0; maxLB3 = 0;
+    for (int x = 0; x < N; ++x) {
+        curX = x;
+        fill(memoR, memoR + NS, -1);
+        bad = false;
+        for (int y = 0; y < N; ++y) {
+            if (y == x) continue;
+            int c = lcaTbl[x][y];
+            int r = route(c - N);
+            if (bad) return false;
+            int e12 = delta[x] + preFTbl[y][c] + r;
+            if (e12 > L12) return false;
+            if (e12 > maxL12) maxL12 = e12;
+        }
+    }
+    char nm[64];
+    for (int x = 0; x < N; ++x) {
+        curX = x;
+        fill(memoR, memoR + NS, -1);
+        bad = false;
+        for (int y = 0; y < N; ++y) {
+            if (y == x) continue;
+            int c = lcaTbl[x][y];
+            int e12 = delta[x] + preFTbl[y][c] + route(c - N);
+            fill(nm, nm + TOT, 0);
+            for (int u = x; u >= 0; u = T.par[u]) nm[u] = 1;
+            for (int u = y; u != c; u = T.par[u]) nm[u] = 1;
+            markRouteClimbs(c - N, x, nm);
+            uint64_t ks = closedAntichainKraft(nm);
+            int d3 = 0;
+            while ((1ULL << d3) < ks) d3++;
+            int lb3 = e12 + d3;
+            if (lb3 > L) return false;
+            if (lb3 > maxLB3) maxLB3 = lb3;
+        }
+    }
+    return true;
+}
+
+static vector<int> srcOrder, memCnt;
+static vector<uint64_t> kraft;
+static vector<char> closedR;
+static vector<vector<int>> adjR;
+static long long totalConfigs = 0, totalP1Killed = 0, totalCleanKilled = 0, totalSealedCleanKilled = 0;
+static long long totalVaultKilled = 0, totalVaultUnsealed = 0, totalLeaves = 0, totalFeasible = 0, totalNodes = 0;
+static string curShape;
+
+static bool checkSealedT2OnS0(const vector<int>& S0,
+                              const vector<vector<pair<int, vector<pair<int, int>>>>>& byIdx) {
+    int m0 = (int)S0.size();
+    vector<int> caps(m0);
+    vector<uint64_t> wts(m0);
+    for (int i = 0; i < m0; ++i) {
+        caps[i] = depOf[S0[i]];
+        wts[i] = (KRAFT_ONE >> caps[i]);
+    }
+    vector<vector<char>> prefix(m0);
 
     auto checkAll = [&]() -> bool {
-        for (int ci = 0; ci < NB; ++ci) {
+        for (int ci = 0; ci < m0; ++ci) {
             int lcl = (int)prefix[ci].size();
             if (lcl == 0) continue;
-            for (auto& con : byC[ci]) {
+            for (auto& [D3, unm] : byIdx[ci]) {
                 int maxB[20];
                 for (int b = 0; b < 20; ++b) maxB[b] = -1;
                 uint64_t sameSum = 0;
-                for (auto& [ji, hj] : con.unm) {
+                for (auto& [ji, hj] : unm) {
                     int ml = min(lcl, (int)prefix[ji].size());
                     int diff = -1;
                     for (int k = 0; k < ml; ++k)
@@ -463,7 +576,7 @@ static bool checkSealedT2Clean(const vector<int>& caps) {
                 uint64_t tot = sameSum;
                 for (int b = 0; b < lcl; ++b)
                     if (maxB[b] >= 0) tot += (1ULL << maxB[b]);
-                if (tot > (1ULL << con.D3)) return false;
+                if (tot > (1ULL << D3)) return false;
             }
         }
         return true;
@@ -517,88 +630,35 @@ static bool checkSealedT2Clean(const vector<int>& caps) {
         prefix[first].pop_back();
     };
 
-    vector<int> all(NB);
-    for (int i = 0; i < NB; ++i) all[i] = i;
+    vector<int> all(m0);
+    for (int i = 0; i < m0; ++i) all[i] = i;
     solveQ({{0, all}});
     return found;
 }
 
-static int memoR[64], lbMemo[64];
-static int curX, lbX;
-static bool bad;
+static bool checkSlopLevel1Vault(uint64_t eps0, const vector<int>& maxD) {
+    if (eps0 >= (KRAFT_ONE >> 1)) return true;
+    int D_min = 0;
+    while ((KRAFT_ONE >> (D_min + 1)) > eps0) D_min++;
+    int c0_src = T.root - N;
+    if (rootOf[c0_src] != 0 || maxD[c0_src] != depOf[c0_src] || kseg[T.root] != 0) return true;
 
-static int route(int s) {
-    if (memoR[s] >= 0) return memoR[s];
-    if (memoR[s] == -2) { bad = true; return 1000; }
-    memoR[s] = -2;
-    int rt = rootOf[s], r;
-    if (rt < 0) { bad = true; r = 1000; }
-    else if (rt == 0) r = depOf[s];
-    else {
-        int p = rt - 1, v = pts[p].v;
-        if (isAnc[v][curX]) r = depOf[s] + route(NB + p);
-        else { int w = escNodeTbl[p][curX]; r = depOf[s] + portCostTbl[p][curX] + route(w - N); }
+    vector<int> S0;
+    vector<int> sToIdx(NS, -1);
+    for (int s = 0; s < NS; ++s) {
+        if (rootOf[s] == 0) { sToIdx[s] = (int)S0.size(); S0.push_back(s); }
     }
-    return memoR[s] = r;
-}
+    int m0 = (int)S0.size();
+    int rootIdx = sToIdx[c0_src];
+    vector<uint64_t> wts(m0);
+    for (int i = 0; i < m0; ++i) wts[i] = (KRAFT_ONE >> depOf[S0[i]]);
 
-static int lbRoute(int s) {
-    if (lbMemo[s] >= 0) return lbMemo[s];
-    if (lbMemo[s] == -2) return 0;
-    lbMemo[s] = -2;
-    int rt = rootOf[s], r;
-    if (rt < 0) r = 0;
-    else if (rt == 0) r = depOf[s];
-    else {
-        int p = rt - 1, v = pts[p].v;
-        if (isAnc[v][lbX]) r = depOf[s] + lbRoute(NB + p);
-        else { int w = escNodeTbl[p][lbX]; r = depOf[s] + portCostTbl[p][lbX] + lbRoute(w - N); }
-    }
-    return lbMemo[s] = r;
-}
+    vector<char> forbSelf(m0, 0);
+    forbSelf[rootIdx] = 1;
+    vector<uint64_t> conflMask(m0, 0);
 
-static bool partialOK() {
-    for (int x = 0; x < N; ++x) {
-        lbX = x;
-        fill(lbMemo, lbMemo + NS, -1);
-        for (int y = 0; y < N; ++y) {
-            if (y == x) continue;
-            int c = lcaTbl[x][y];
-            if (delta[x] + preFTbl[y][c] + lbRoute(c - N) > L12) return false;
-        }
-    }
-    return true;
-}
-
-static void markRouteClimbs(int s, int x, char* nm) {
-    int rt = rootOf[s];
-    if (rt <= 0) return;
-    int p = rt - 1, v = pts[p].v;
-    if (isAnc[v][x]) markRouteClimbs(NB + p, x, nm);
-    else {
-        int w = T.par[v];
-        while (w >= 0 && !isAnc[w][x]) { nm[w] = 1; w = T.par[w]; }
-        markRouteClimbs(w - N, x, nm);
-    }
-}
-
-static bool evalK3(int& maxL12, int& maxLB3) {
-    maxL12 = 0; maxLB3 = 0;
-    for (int x = 0; x < N; ++x) {
-        curX = x;
-        fill(memoR, memoR + NS, -1);
-        bad = false;
-        for (int y = 0; y < N; ++y) {
-            if (y == x) continue;
-            int c = lcaTbl[x][y];
-            int r = route(c - N);
-            if (bad) return false;
-            int e12 = delta[x] + preFTbl[y][c] + r;
-            if (e12 > L12) return false;
-            if (e12 > maxL12) maxL12 = e12;
-        }
-    }
-    char nm[64];
+    char nm[64], segM[64];
+    int pathH[64];
     for (int x = 0; x < N; ++x) {
         curX = x;
         fill(memoR, memoR + NS, -1);
@@ -607,28 +667,149 @@ static bool evalK3(int& maxL12, int& maxLB3) {
             if (y == x) continue;
             int c = lcaTbl[x][y];
             int e12 = delta[x] + preFTbl[y][c] + route(c - N);
+            int sLast = routeLastSrc0(c - N, x);
+            int ci = sToIdx[sLast];
+            if (ci == rootIdx) continue;
+
+            fill(nm, nm + TOT, 0);
+            fill(segM, segM + TOT, 0);
+            for (int u = x; u >= 0; u = T.par[u]) { nm[u] = 1; segM[u] = 1; }
+            for (int u = y; u != c; u = T.par[u]) { nm[u] = 1; segM[u] = 1; }
+            markRouteClimbsAndSegs(c - N, x, nm, segM);
+
+            for (int u = 0; u < N; ++u) pathH[u] = (!nm[u] && !segM[u]) ? kseg[u] : -1;
+            for (int u = N; u < TOT; ++u) {
+                if (nm[u] || segM[u]) { pathH[u] = -1; continue; }
+                int best = max(pathH[T.lc[u]], pathH[T.rc[u]]);
+                pathH[u] = (best >= 0) ? (best + 1 + kseg[u]) : -1;
+            }
+
+            int h_c0 = max(pathH[T.lc[T.root]], pathH[T.rc[T.root]]);
+            if (h_c0 < 0) continue;
+            int cost_c0 = e12 + h_c0 + (depOf[c0_src] - 1);
+            if (cost_c0 > L) { forbSelf[ci] = 1; continue; }
+            if (cost_c0 == L) {
+                for (int p = N; p < TOT; ++p) {
+                    if (p == T.root || !nm[p]) continue;
+                    if (rootOf[p - N] != 0 || (p - N) == sLast) continue;
+                    int hu = max(pathH[T.lc[p]], pathH[T.rc[p]]);
+                    if (hu < 0) continue;
+                    if (e12 + hu + D_min > L) {
+                        int ji = sToIdx[p - N];
+                        conflMask[ci] |= (1ULL << ji);
+                        conflMask[ji] |= (1ULL << ci);
+                    }
+                }
+            }
+        }
+    }
+
+    uint64_t needW = (KRAFT_ONE >> 1) - eps0;
+    vector<int> cand;
+    for (int i = 0; i < m0; ++i) if (!forbSelf[i]) cand.push_back(i);
+    sort(cand.begin(), cand.end(), [&](int a, int b) { return wts[a] > wts[b]; });
+    int nc = (int)cand.size();
+    vector<uint64_t> rem(nc + 1, 0);
+    for (int k = nc - 1; k >= 0; --k) rem[k] = rem[k + 1] + wts[cand[k]];
+
+    bool ok = false;
+    function<void(int, uint64_t, uint64_t)> bt = [&](int k, uint64_t curW, uint64_t chosenMask) {
+        if (ok) return;
+        if (curW >= needW) { ok = true; return; }
+        if (k == nc || curW + rem[k] < needW) return;
+        int v = cand[k];
+        if ((chosenMask & conflMask[v]) == 0)
+            bt(k + 1, curW + wts[v], chosenMask | (1ULL << v));
+        bt(k + 1, curW, chosenMask);
+    };
+    bt(0, 0, 0);
+    if (!ok) {
+        totalVaultKilled++;
+        return false;
+    }
+    totalVaultUnsealed++;
+    return true;
+}
+
+static bool checkGlobalVaultNP() {
+    for (int r = 1; r <= NP; ++r) {
+        if (memCnt[r] == 0) { totalVaultUnsealed++; return true; }
+    }
+    int ml12, mlb3;
+    vector<int> maxD(NS, 0);
+    uint64_t eps0 = 0;
+    bool portUnsealed = false;
+    for (int s = 0; s < NS; ++s) {
+        if (rootOf[s] < 0) continue;
+        int orig = depOf[s];
+        int md = orig;
+        while (md < MAX_D) {
+            depOf[s] = md + 1;
+            if (!evalK3(ml12, mlb3)) break;
+            md++;
+        }
+        depOf[s] = orig;
+        maxD[s] = md;
+        if (md > orig) {
+            if (rootOf[s] > 0) portUnsealed = true;
+            else eps0 += (KRAFT_ONE >> orig) - (KRAFT_ONE >> md);
+        }
+    }
+    if (portUnsealed) { totalVaultUnsealed++; return true; }
+    if (eps0 > 0) return checkSlopLevel1Vault(eps0, maxD);
+
+    vector<int> S0;
+    vector<int> sToIdx(NS, -1);
+    for (int s = 0; s < NS; ++s) {
+        if (rootOf[s] == 0) { sToIdx[s] = (int)S0.size(); S0.push_back(s); }
+    }
+    int m0 = (int)S0.size();
+    vector<vector<pair<int, vector<pair<int, int>>>>> byIdx(m0);
+    vector<set<pair<int, vector<pair<int, int>>>>> seenIdx(m0);
+
+    char nm[64], closed[64];
+    int subH[64];
+    for (int x = 0; x < N; ++x) {
+        curX = x;
+        fill(memoR, memoR + NS, -1);
+        bad = false;
+        for (int y = 0; y < N; ++y) {
+            if (y == x) continue;
+            int c = lcaTbl[x][y];
+            int e12 = delta[x] + preFTbl[y][c] + route(c - N);
+            int D3 = L - e12;
+            int sLast = routeLastSrc0(c - N, x);
+            int ci = sToIdx[sLast];
+            assert(ci >= 0);
+
             fill(nm, nm + TOT, 0);
             for (int u = x; u >= 0; u = T.par[u]) nm[u] = 1;
             for (int u = y; u != c; u = T.par[u]) nm[u] = 1;
             markRouteClimbs(c - N, x, nm);
-            uint64_t ks = closedAntichainKraft(nm);
-            int d3 = 0;
-            while ((1ULL << d3) < ks) d3++;
-            int lb3 = e12 + d3;
-            if (lb3 > L) return false;
-            if (lb3 > maxLB3) maxLB3 = lb3;
+            closedAntichainKraft(nm, subH, closed);
+
+            vector<pair<int, int>> unm;
+            for (int u = 0; u < TOT; ++u) {
+                if (closed[u] && (u == T.root || !closed[T.par[u]])) {
+                    if (u != T.root && kseg[u] == 0) {
+                        int p = T.par[u];
+                        if (p >= N && nm[p] == 1 && rootOf[p - N] == 0 && (p - N) != sLast)
+                            unm.push_back({sToIdx[p - N], subH[u]});
+                    }
+                }
+            }
+            if (!unm.empty()) {
+                sort(unm.begin(), unm.end());
+                if (seenIdx[ci].insert({D3, unm}).second) byIdx[ci].push_back({D3, move(unm)});
+            }
         }
+    }
+    if (!checkSealedT2OnS0(S0, byIdx)) {
+        totalVaultKilled++;
+        return false;
     }
     return true;
 }
-
-static vector<int> srcOrder, memCnt;
-static vector<uint64_t> kraft;
-static vector<char> closedR;
-static vector<vector<int>> adjR;
-static long long totalConfigs = 0, totalP1Killed = 0, totalCleanKilled = 0, totalSealedKilled = 0;
-static long long totalLeaves = 0, totalFeasible = 0, totalNodes = 0;
-static string curShape;
 
 static bool reach(int a, int b) {
     char vis[128] = {0};
@@ -674,6 +855,7 @@ static void finish() {
     }
     int ml12, mlb3;
     if (!evalK3(ml12, mlb3)) return;
+    if (!checkGlobalVaultNP()) return;
     totalFeasible++;
     if (totalFeasible <= 5) {
         printf("  FEASIBLE #%lld: shape=%s NP=%d maxL12=%d maxLB3=%d\n",
@@ -789,8 +971,9 @@ static void runConfig() {
     computeCapDirect();
 
     if (NP == 0) {
-        NB = N - 1;
-        vector<int> caps(NB);
+        NB = N - 1; NS = NB;
+        rootOf.assign(NS, 0);
+        depOf.assign(NS, 0);
         uint64_t ksum = 0;
         bool ok = true;
         for (int c = N; c < TOT; ++c) {
@@ -798,11 +981,14 @@ static void runConfig() {
             for (int x = 0; x < N; ++x)
                 if (slackCX[c][x] < cap) cap = slackCX[c][x];
             if (cap < 0) { ok = false; break; }
-            caps[c - N] = cap;
+            depOf[c - N] = cap;
             ksum += (KRAFT_ONE >> min(cap, MAX_D));
         }
         if (!ok || ksum > KRAFT_ONE) { totalCleanKilled++; return; }
-        if (ksum == KRAFT_ONE && !checkSealedT2Clean(caps)) { totalSealedKilled++; return; }
+        if (ksum == KRAFT_ONE) {
+            memCnt.assign(1, NB);
+            if (!checkGlobalVaultNP()) { totalSealedCleanKilled++; return; }
+        }
         totalFeasible++;
         if (totalFeasible <= 5) {
             printf("  FEASIBLE CLEAN #%lld: shape=%s ksum=%.6f\n",
@@ -905,7 +1091,7 @@ int main(int argc, char** argv) {
     int nshards = (argc >= 5) ? atoi(argv[4]) : 1;
     H = L - P2_LB(N - 1);
     L12 = L - ceil_log2(N - 2);
-    printf("=== k=3 ClosedAntichain+SealedT2 Prover: N=%d L=%d | H=%d L12=%d (shard %d/%d) ===\n",
+    printf("=== k=3 Global-Vault Prover: N=%d L=%d | H=%d L12=%d (shard %d/%d) ===\n",
            N, L, H, L12, shard, nshards);
     if (H < 1 || L12 < P2_LB(N)) {
         printf("INSTANT PROOF AT ROOT! => P(3, %d) >= %d\n", N, L + 1);
@@ -937,8 +1123,8 @@ int main(int argc, char** argv) {
         seenCfg.clear();
         enumK(0);
     }
-    printf("RESULT N=%d L=%d: configs=%lld P1Killed=%lld cleanKilled=%lld sealedKilled=%lld leaves=%lld nodes=%lld FEASIBLE=%lld\n",
-           N, L, totalConfigs, totalP1Killed, totalCleanKilled, totalSealedKilled, totalLeaves, totalNodes, totalFeasible);
+    printf("RESULT N=%d L=%d: configs=%lld P1Killed=%lld cleanKilled=%lld sealedClean=%lld vaultKilled=%lld vaultUnsealed=%lld leaves=%lld nodes=%lld FEASIBLE=%lld\n",
+           N, L, totalConfigs, totalP1Killed, totalCleanKilled, totalSealedCleanKilled, totalVaultKilled, totalVaultUnsealed, totalLeaves, totalNodes, totalFeasible);
     if (totalFeasible == 0 && nshards == 1) {
         printf(">>> UNCONDITIONALLY PROVED: P(3, %d) >= %d <<<\n", N, L + 1);
     }

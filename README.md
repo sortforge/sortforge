@@ -33,6 +33,6 @@ Pass `--features kissat` to enable Kissat alongside CaDiCaL, or `--no-default-fe
   - `prove/`: Exact SAT/DRAT depth and size lower-bound prover (with Active-Wire Lightcone pruning).
   - `forge/`: Hardware-constrained SAT synthesizers and constructive DPX builders (`xor`, `stride`, `dpx`, `stream`, `tier`).
 - `cuda/`: GPU bit-parallel evaluator (`sortforge_surf64.cu`).
-- `proofs/`: Pure core Lean 4 proofs (`MedianOptimality.lean`, `TripleKraft.lean` — zero external dependencies, zero `sorry`) and lower-bound certificates (`certificates/p3_20_ge_16.done` proving $P(3, 16) \ge 14$, $P(3, 20) \ge 16$, and raising Bose-Nelson lower bounds $S(20..32)$ on all even $N \in [20, 32]$).
+- `proofs/`: Pure core Lean 4 proofs (`MedianOptimality.lean`, `TripleKraft.lean` — zero external dependencies, zero `sorry`) and lower-bound certificates (`certificates/p3_20_ge_16.done`, `certificates/p3_27_ge_17.done` proving $P(3, 11) \ge 13$, $P(3, 16) \ge 14$, $P(3, 20) \ge 16$, $P(3, 27) \ge 17$, and raising 10 Bose–Nelson size lower bounds $S(20..32)$ including every $N \in [26, 32]$ even and odd).
 - `records/`: Verified classical and hardware-constrained network catalog.
 - `scripts/`: Solver build helpers, standalone verifiers, and research engines (`k3_lower_bound_prover.cpp`, `ckks_nextwave.py`, `bose_nelson_lower_bounds.cpp`, `symsinkhorn_sat.cpp`).
