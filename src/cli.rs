@@ -7,8 +7,8 @@ use crate::forge::dpx::{
 #[cfg(feature = "sat")]
 use crate::forge::dpx::{run_dpx_forge, DpxForgeConfig, DpxTask};
 use crate::forge::periodic::{
-    build_constructive_sort, build_promoted_f, compute_depth_pairs, sigma,
-    verify_periodic_exhaustive,
+    batcher_oe_sort_size, build_constructive_sort, build_promoted_f, compute_depth_pairs, sigma,
+    universal_sort_dp_sizes, verify_periodic_exhaustive,
 };
 #[cfg(feature = "sat")]
 use crate::forge::stream::{run_stream_forge, StreamBackend, StreamForgeConfig, StreamTask};
@@ -1106,13 +1106,57 @@ pub fn cmd_dpx_build(args: &[String]) {
     }
 }
 
-/// Build (and optionally CaDiCaL-verify or save) a constructive multi-way periodic sorting network
-/// (`sortforge construct <N> [--out path.json] [--verify]`, or `sortforge construct periodic <g> <d>`).
+/// Build (and optionally CaDiCaL-verify or save) a universal constructive sorting network
+/// for ANY `N >= 2` (`sortforge construct <N> [--out path.json] [--verify]`,
+/// `sortforge construct periodic <g> <d> [--verify]`, or `sortforge construct bench <maxN>`).
 pub fn cmd_construct(args: &[String]) {
     if args.len() < 3 {
         eprintln!("Usage: sortforge construct <N> [--out path.json] [--verify]");
         eprintln!("       sortforge construct periodic <g> <d> [--verify]");
+        eprintln!("       sortforge construct bench <maxN>");
         std::process::exit(1);
+    }
+    if args[2] == "bench" {
+        let max_n: usize = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(1024);
+        let dp = universal_sort_dp_sizes(max_n);
+        let mut beats = 0usize;
+        let mut ties = 0usize;
+        let mut total_saved: i64 = 0;
+        let mut max_saved: (usize, i64) = (0, 0);
+        for (n, &ours) in dp.iter().enumerate().skip(2) {
+            let b = batcher_oe_sort_size(n);
+            let diff = (b as i64) - (ours as i64);
+            if diff > 0 {
+                beats += 1;
+            } else if diff == 0 {
+                ties += 1;
+            }
+            total_saved += diff;
+            if diff > max_saved.1 {
+                max_saved = (n, diff);
+            }
+        }
+        println!(
+            "UNIVERSAL CONSTRUCTIVE BENCHMARK N=2..={max_n}: beats_Batcher={beats}/{} ties={ties} total_gates_saved={total_saved} max_saving=-{} (at N={})",
+            max_n - 1,
+            max_saved.1,
+            max_saved.0
+        );
+        let showcase = [
+            16, 20, 24, 32, 36, 40, 44, 48, 52, 56, 60, 64, 72, 80, 96, 100, 112, 128, 160, 192,
+            200, 208, 240, 256, 320, 384, 500, 512, 761, 768, 1000, 1024, 2048, 4096,
+        ];
+        for n in showcase {
+            if n <= max_n {
+                let ours = dp[n];
+                let b = batcher_oe_sort_size(n);
+                println!(
+                    "  N={n:>4}: ours={ours:>6}  Batcher={b:>6}  delta={:>+6}",
+                    (ours as i64) - (b as i64)
+                );
+            }
+        }
+        return;
     }
     if args[2] == "periodic" {
         let g: usize = args[3].parse().expect("invalid g");
@@ -1155,13 +1199,16 @@ pub fn cmd_construct(args: &[String]) {
         }
     }
     let nw = build_constructive_sort(n).unwrap_or_else(|| {
-        eprintln!(
-            "unsupported constructive N={n} (supported: 48, 52, 56, 60, 64, 80, 112, 128, 192, 208, 240, 256, 512, 1024)"
-        );
+        eprintln!("unsupported constructive N={n} (requires N >= 2)");
         std::process::exit(1);
     });
     let depth = compute_depth_pairs(n, &nw);
-    println!("BUILT CONSTRUCTIVE Sort_{n}: L={} D={depth}", nw.len());
+    let batcher = batcher_oe_sort_size(n);
+    println!(
+        "BUILT CONSTRUCTIVE Sort_{n}: L={} D={depth} (Batcher={batcher}, delta={:+})",
+        nw.len(),
+        (nw.len() as i64) - (batcher as i64)
+    );
     if do_verify {
         if n <= 256 {
             let ces: Vec<CE> = nw.iter().map(|&(a, b)| CE::new(a, b)).collect();

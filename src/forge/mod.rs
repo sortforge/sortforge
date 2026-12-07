@@ -1,5 +1,6 @@
 pub mod dpx;
 pub mod periodic;
+pub mod periodic_kernels;
 #[cfg(feature = "sat")]
 pub mod stream;
 #[cfg(feature = "sat")]

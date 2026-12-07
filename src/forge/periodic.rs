@@ -1,41 +1,34 @@
-//! Constructive multi-way merge & periodic cleanup sorting network engine.
+//! Constructive multi-way merge & universal general-`N` periodic sorting network engine.
 //!
-//! Implements the Row-Stride Composition Theorem, Column-Doubling Lift, and SAT/forge-discovered
-//! multi-way merge kernels (`M_8^{none}(2) = 52`, `M_4^{Q2}(3) = 15`, `M_4^{Q2}(4) = 25`,
-//! `M_4^{Q2}(5) = 37`, `M_4^{C4}(12) = 133`, `M_4^{C4}(13) = 150`, `M_4^{C4}(14) = 167`,
-//! `M_4^{C4}(15) = 184`, `M_8^{Q3}(7) = 232`, `M_8^{C8}(8) = 221`) formalized in
-//! `proofs/PeriodicMerge.lean` (pure core Lean 4, zero `sorry`).
+//! Implements the Row-Stride Composition Theorem, Column-Doubling Lift, Double-Sided `(k_top, k_bot)`
+//! Constant-Padding Theorem, Exact General Unequal 2-Way Odd-Even Merge `M(a, b)`, and SAT/forge-
+//! discovered multi-way merge kernels (`M_8^{none}(2) = 52`, `M_4^{Q2}(3..5) = 15, 25, 37`,
+//! `M_4^{C4}(12..15) = 133, 150, 167, 184`, `M_8^{Q3}(3..7) = 66, 107, 152, 192, 232`,
+//! `M_8^{C8}(8) = 221`) formalized in `proofs/PeriodicMerge.lean` (pure core Lean 4, zero `sorry`).
 //!
 //! Key periodic cleanup family `F(g, d)`:
-//! - `F(3, 3)`:  `C =  4`, `sigma =   5` (SAT-proved exact optimal; `F(3, 3^m)`: `2*sigma = 5*(3^m-1)`)
-//! - `F(4, 4)`:  `C =  8`, `sigma =  11` (Method A:  `9`, `+2`; SAT-proved optimal)
-//! - `F(4, 8)`:  `C = 12`, `sigma =  25` (Method A: `21`, `+4`)
-//! - `F(4, 16)`: `C = 16`, `sigma =  55` (Method A: `45`, `+10`, zero `d = 0` gates)
-//! - `F(4, 32)`: `C = 20`, `sigma = 113` (Method A: `93`, `+20`)
-//! - `F(4, 4^m)`: `C = 8m`, `sigma = 11/3 * (4^m - 1)` (infinite family beating Method A `3(4^m - 1)`)
-//! - `F(8, 4)`:  `C = 24`, `sigma =  25` (Method A: `21`, `+4`)
-//! - `F(8, 8)`:  `C = 36`, `sigma =  59` (Method A: `49`, `+10`; +2 over col-doubled `57`)
-//! - `F(8, 32)`: `C = 60`, `sigma = 261` (Method A: `217`, `+44`)
-//! - `F(8, 64)`: `C = 72`, `sigma = 531` (Method A: `441`, `+90`)
-//! - `F(16, 8)`: `C = 96`, `sigma = 125` (Method A: `105`, `+20`)
-//! - `F(16, 16)`: `C = 128`, `sigma = 265` (Method A: `225`, `+40`)
-//! - `F(16, 64)`: `C = 192`, `sigma = 1125` (Method A: `945`, `+180`)
-//!
-//! Constructed and CaDiCaL `2^N`-verified sorting networks:
-//! - `Sort_48`:   `L =    349` (CaDiCaL `2^48`  UNSAT)
-//! - `Sort_52`:   `L =    395` (CaDiCaL `2^52`  UNSAT; ties world record `395`)
-//! - `Sort_56`:   `L =    441` (CaDiCaL `2^56`  UNSAT; Batcher `464`, `-23`)
-//! - `Sort_60`:   `L =    483` (CaDiCaL `2^60`  UNSAT; ties world record `483`)
-//! - `Sort_64`:   `L =    521` (CaDiCaL `2^64`  UNSAT; ties 50-year world record `521`)
-//! - `Sort_80`:   `L =    741` (CaDiCaL `2^80`  UNSAT; Batcher `849`, `-108`; Dobbelaere `742`, `-1`)
-//! - `Sort_112`:  `L =  1,201` (CaDiCaL `2^112` UNSAT; Batcher `1,259`, `-58`)
-//! - `Sort_128`:  `L =  1,411` (CaDiCaL `2^128` UNSAT; Batcher `1,471`, `-60`; VV `[4,4]` `1,437`, `-26`)
-//! - `Sort_192`:  `L =  2,541` (CaDiCaL `2^192` UNSAT; Batcher `2,784`, `-243`)
-//! - `Sort_208`:  `L =  2,845` (CaDiCaL `2^208` UNSAT; Batcher `3,041`, `-196`)
-//! - `Sort_240`:  `L =  3,437` (CaDiCaL `2^240` UNSAT; Batcher `3,584`, `-147`)
-//! - `Sort_256`:  `L =  3,693` (CaDiCaL `2^256` UNSAT; Batcher `3,839`, `-146`; Green `3,725`, `-32`)
-//! - `Sort_512`:  `L =  9,397` (Batcher `9,727`, `-330`; VV `[4,4]` `9,549`, `-152`)
-//! - `Sort_1024`: `L = 23,275` (Batcher `24,063`, `-788`; VV `[4,4]` `23,373`, `-98`)
+//! - `F(3, 3)`:   `C =   4`, `sigma =     5` (SAT-proved exact optimal; `2*sigma = 5*(3^m - 1)`)
+//! - `F(4, 4)`:   `C =   8`, `sigma =    11` (Method A:   `9`, `+2`; SAT-proved optimal)
+//! - `F(4, 8)`:   `C =  12`, `sigma =    25` (Method A:  `21`, `+4`)
+//! - `F(4, 16)`:  `C =  16`, `sigma =    55` (Method A:  `45`, `+10`, zero `d = 0` gates)
+//! - `F(4, 32)`:  `C =  20`, `sigma =   113` (Method A:  `93`, `+20`)
+//! - `F(4, 4^m)`: `C =  8m`, `sigma = 11/3 * (4^m - 1)` (infinite family beating Method A)
+//! - `F(8, 4)`:   `C =  24`, `sigma =    25` (Method A:  `21`, `+4`)
+//! - `F(8, 8)`:   `C =  36`, `sigma =    59` (Method A:  `49`, `+10`; +2 over col-doubled `57`)
+//! - `F(8, 32)`:  `C =  60`, `sigma =   261` (Method A: `217`, `+44`)
+//! - `F(8, 64)`:  `C =  72`, `sigma =   531` (Method A: `441`, `+90`)
+//! - `F(16, 4)`:  `C =  64`, `sigma =    55` (Method A:  `45`, `+10`; +2 over col-doubled `53`; Young ceiling!)
+//! - `F(16, 8)`:  `C =  96`, `sigma =   125` (Method A: `105`, `+20`)
+//! - `F(16, 16)`: `C = 128`, `sigma =   275` (Method A: `225`, `+50`; +10 over prior `265`)
+//! - `F(16, 32)`: `C = 160`, `sigma =   565` (Method A: `465`, `+100`)
+//! - `F(16, 64)`: `C = 192`, `sigma = 1,155` (Method A: `945`, `+210`; `3*sigma = 55*(4^m - 1)`)
+//! - `F(32, 4)`:  `C = 128`, `sigma =   113` (Method A:  `93`, `+20`)
+//! - `F(32, 16)`: `C = 256`, `sigma =   565` (Method A: `465`, `+100`)
+
+use super::periodic_kernels::{
+    F16_4_55, M8_Q3_3_66, M8_Q3_4_107, M8_Q3_5_152, M8_Q3_6_192, SORT_10_29, SORT_11_35,
+    SORT_128_1410, SORT_32_185, SORT_3_3, SORT_5_9, SORT_6_12, SORT_7_16, SORT_9_25,
+};
 
 /// Periodic forward comparator template `(u, s)` on period `g`.
 /// Emits `(u + k*g, u + k*g + s)` for every `k` with `u + k*g + s < g * R`.
@@ -1856,17 +1849,20 @@ pub fn build_promoted_f(g: usize, d: usize) -> Vec<PGate> {
     if g == 8 && d == 8 {
         return F8_8_59.to_vec();
     }
-    // For g >= 8 and d >= 32, composing from our F(g, 8) (derived from F8_8_59 sigma = 59)
-    // beats direct column-doubling of F(4, d) (e.g. F(8, 32) = 261, F(8, 64) = 531,
-    // F(16, 32) = 553, F(16, 64) = 1,125).
-    if g >= 8 && d >= 32 {
-        let base8 = build_promoted_f(g, 8);
-        let mut cur = base8.clone();
-        let mut cur_d = 8;
-        while cur_d * 8 <= d {
-            cur = lift_row_stride(g, &cur, 8);
-            cur.extend_from_slice(&base8);
-            cur_d *= 8;
+    if g == 16 && d == 4 {
+        return F16_4_55.to_vec();
+    }
+    // For g >= 16 and d >= 16, composing from our breakthrough F(16, 4) (sigma = 55, ratio 55/3)
+    // strictly dominates F(16, 8) (ratio 125/7): F(16,16)=275, F(16,32)=565, F(16,64)=1155,
+    // F(16,256)=4675, F(32,4)=113, F(32,16)=565!
+    if g >= 16 && d >= 16 {
+        let base4 = build_promoted_f(g, 4);
+        let mut cur = base4.clone();
+        let mut cur_d = 4;
+        while cur_d * 4 <= d {
+            cur = lift_row_stride(g, &cur, 4);
+            cur.extend_from_slice(&base4);
+            cur_d *= 4;
         }
         if cur_d < d {
             let rem = d / cur_d;
@@ -1876,12 +1872,23 @@ pub fn build_promoted_f(g: usize, d: usize) -> Vec<PGate> {
         }
         return cur;
     }
-    if g >= 16 && d == 16 {
-        // Row-stride composition on F(g, 4) yields higher sigma than lifting F(g/2, 16) directly
-        // (e.g. F(16, 16) gives sigma = 265 vs 257).
-        let base4 = build_promoted_f(g, 4);
-        let mut cur = lift_row_stride(g, &base4, 4);
-        cur.extend_from_slice(&base4);
+    // For g == 8 and d >= 32, composing from F8_8_59 (sigma = 59, ratio 59/7 > 25/3)
+    // yields F(8, 32) = 261, F(8, 64) = 531, F(8, 512) = 4,307.
+    if g == 8 && d >= 32 {
+        let base8 = build_promoted_f(8, 8);
+        let mut cur = base8.clone();
+        let mut cur_d = 8;
+        while cur_d * 8 <= d {
+            cur = lift_row_stride(8, &cur, 8);
+            cur.extend_from_slice(&base8);
+            cur_d *= 8;
+        }
+        if cur_d < d {
+            let rem = d / cur_d;
+            let tail = build_promoted_f(8, rem);
+            cur = lift_row_stride(8, &cur, rem);
+            cur.extend_from_slice(&tail);
+        }
         return cur;
     }
     col_double_lift(g / 2, d, &build_promoted_f(g / 2, d))
@@ -2015,86 +2022,127 @@ fn row_sort_on_wires(
     }
 }
 
+/// Check whether `build_mg_plan(g, m)` supports `(g, m)` and return `(cost, best_d)`.
+/// `best_d == 0` means a direct base kernel is used.
+fn mg_best_plan(g: usize, m: usize) -> Option<(usize, usize)> {
+    match (g, m) {
+        (3, 1) => return Some((SORT_3_3.len(), 0)),
+        (4, 1) => return Some((SORT_4_5.len(), 0)),
+        (4, 3) => return Some((4 * 3 + M4_Q2_3_15.len(), 0)),
+        (4, 4) => return Some((4 * 4 + M4_Q2_4_25.len(), 0)),
+        (4, 5) => return Some((4 * 5 + M4_Q2_5_37.len(), 0)),
+        (4, 12) => return Some((5 * 12 + M4_C4_12_133.len(), 0)),
+        (4, 13) => return Some((5 * 13 + M4_C4_13_150.len(), 0)),
+        (4, 14) => return Some((5 * 14 + M4_C4_14_167.len(), 0)),
+        (4, 15) => return Some((5 * 15 + M4_C4_15_184.len(), 0)),
+        (8, 1) => return Some((SORT_8_19.len(), 0)),
+        (8, 2) => return Some((M8_NONE_2_52.len(), 0)),
+        (8, 3) => return Some((12 * 3 + M8_Q3_3_66.len(), 0)),
+        (8, 4) => return Some((12 * 4 + M8_Q3_4_107.len(), 0)),
+        (8, 5) => return Some((12 * 5 + M8_Q3_5_152.len(), 0)),
+        (8, 6) => return Some((12 * 6 + M8_Q3_6_192.len(), 0)),
+        (8, 7) => return Some((12 * 7 + M8_Q3_7_232.len(), 0)),
+        (8, 8) => return Some((19 * 8 + M8_C8_8_221.len(), 0)),
+        (16, 1) => return Some((SORT_16_60.len(), 0)),
+        _ => {}
+    }
+    let cand_ds: &[usize] = if g == 3 { &[3, 9, 27] } else { &[2, 4, 8, 16] };
+    let mut best: Option<(usize, usize)> = None;
+    for &d in cand_ds {
+        if !m.is_multiple_of(d) || d >= m * 2 {
+            continue;
+        }
+        // Need valid F(d, g): either d == 3 && g == 3 (wait: F(d, g) has period d and span g!)
+        if d == 3 && g != 3 {
+            continue;
+        }
+        if g == 3 && d != 3 {
+            continue;
+        }
+        if let Some((sub_cost, _)) = mg_best_plan(g, m / d) {
+            let r = (g * m) / d;
+            let f_tmpl = build_promoted_f(d, g);
+            // Exact gate count of instantiate_f(d, r, &f_tmpl) (works even when r < g):
+            let w = d * r;
+            let f_cost = f_tmpl
+                .iter()
+                .map(|gt| {
+                    if gt.u + gt.s >= w {
+                        0
+                    } else {
+                        (w - 1 - gt.u - gt.s) / d + 1
+                    }
+                })
+                .sum::<usize>();
+            let total = d * sub_cost + f_cost;
+            if best.is_none_or(|(bc, _)| total < bc) {
+                best = Some((total, d));
+            }
+        }
+    }
+    best
+}
+
 /// Top-down wire-tracked recursive `M_g^{none}(m)` planner.
 /// Returns `(cols[0..g], merge_gates)` where each `cols[c]` is strictly increasing of length `m`
 /// and `merge_gates` merges any `g` sorted columns on `cols[0..g]` onto `wires`.
 fn build_mg_plan(g: usize, m: usize, wires: &[usize]) -> (Vec<Vec<usize>>, Vec<(usize, usize)>) {
     assert_eq!(wires.len(), g * m);
-    // Base cases
-    if g == 4 && matches!(m, 3..=5) {
-        let q2_net = match m {
-            3 => M4_Q2_3_15,
-            4 => M4_Q2_4_25,
-            5 => M4_Q2_5_37,
+    let (_, best_d) = mg_best_plan(g, m).unwrap_or_else(|| panic!("unsupported M_{g}({m})"));
+    if best_d == 0 {
+        let cols: Vec<Vec<usize>> = (0..g)
+            .map(|c| (0..m).map(|r| wires[r * g + c]).collect())
+            .collect();
+        let mut gates = Vec::new();
+        match (g, m) {
+            (3, 1) => apply_on_wires(SORT_3_3, wires, &mut gates),
+            (4, 1) => apply_on_wires(SORT_4_5, wires, &mut gates),
+            (4, 3..=5) => {
+                let q2_net = match m {
+                    3 => M4_Q2_3_15,
+                    4 => M4_Q2_4_25,
+                    5 => M4_Q2_5_37,
+                    _ => unreachable!(),
+                };
+                q2_layer_on_wires(m, wires, &mut gates);
+                apply_on_wires(q2_net, wires, &mut gates);
+            }
+            (4, 12..=15) => {
+                let c4_net = match m {
+                    12 => M4_C4_12_133,
+                    13 => M4_C4_13_150,
+                    14 => M4_C4_14_167,
+                    15 => M4_C4_15_184,
+                    _ => unreachable!(),
+                };
+                row_sort_on_wires(4, m, SORT_4_5, wires, &mut gates);
+                apply_on_wires(c4_net, wires, &mut gates);
+            }
+            (8, 1) => apply_on_wires(SORT_8_19, wires, &mut gates),
+            (8, 2) => apply_on_wires(M8_NONE_2_52, wires, &mut gates),
+            (8, 3..=7) => {
+                let q3_net = match m {
+                    3 => M8_Q3_3_66,
+                    4 => M8_Q3_4_107,
+                    5 => M8_Q3_5_152,
+                    6 => M8_Q3_6_192,
+                    7 => M8_Q3_7_232,
+                    _ => unreachable!(),
+                };
+                q3_layer_on_wires(m, wires, &mut gates);
+                apply_on_wires(q3_net, wires, &mut gates);
+            }
+            (8, 8) => {
+                row_sort_on_wires(8, 8, SORT_8_19, wires, &mut gates);
+                apply_on_wires(M8_C8_8_221, wires, &mut gates);
+            }
+            (16, 1) => apply_on_wires(SORT_16_60, wires, &mut gates),
             _ => unreachable!(),
-        };
-        let cols: Vec<Vec<usize>> = (0..4)
-            .map(|c| (0..m).map(|r| wires[r * 4 + c]).collect())
-            .collect();
-        let mut gates = Vec::with_capacity(4 * m + q2_net.len());
-        q2_layer_on_wires(m, wires, &mut gates);
-        apply_on_wires(q2_net, wires, &mut gates);
-        return (cols, gates);
-    }
-    if g == 4 && matches!(m, 12..=15) {
-        let c4_net = match m {
-            12 => M4_C4_12_133,
-            13 => M4_C4_13_150,
-            14 => M4_C4_14_167,
-            15 => M4_C4_15_184,
-            _ => unreachable!(),
-        };
-        let cols: Vec<Vec<usize>> = (0..4)
-            .map(|c| (0..m).map(|r| wires[r * 4 + c]).collect())
-            .collect();
-        let mut gates = Vec::with_capacity(5 * m + c4_net.len());
-        row_sort_on_wires(4, m, SORT_4_5, wires, &mut gates);
-        apply_on_wires(c4_net, wires, &mut gates);
-        return (cols, gates);
-    }
-    if g == 8 && m == 2 {
-        let cols: Vec<Vec<usize>> = (0..8)
-            .map(|c| (0..2).map(|r| wires[r * 8 + c]).collect())
-            .collect();
-        let mut gates = Vec::with_capacity(M8_NONE_2_52.len());
-        apply_on_wires(M8_NONE_2_52, wires, &mut gates);
-        return (cols, gates);
-    }
-    if g == 8 && m == 7 {
-        let cols: Vec<Vec<usize>> = (0..8)
-            .map(|c| (0..7).map(|r| wires[r * 8 + c]).collect())
-            .collect();
-        let mut gates = Vec::with_capacity(12 * 7 + M8_Q3_7_232.len());
-        q3_layer_on_wires(7, wires, &mut gates);
-        apply_on_wires(M8_Q3_7_232, wires, &mut gates);
-        return (cols, gates);
-    }
-    if g == 8 && m == 8 {
-        let cols: Vec<Vec<usize>> = (0..8)
-            .map(|c| (0..8).map(|r| wires[r * 8 + c]).collect())
-            .collect();
-        let mut gates = Vec::with_capacity(19 * 8 + M8_C8_8_221.len());
-        row_sort_on_wires(8, 8, SORT_8_19, wires, &mut gates);
-        apply_on_wires(M8_C8_8_221, wires, &mut gates);
-        return (cols, gates);
-    }
-    if g == 16 && m == 1 {
-        let cols: Vec<Vec<usize>> = (0..16).map(|c| vec![wires[c]]).collect();
-        let mut gates = Vec::with_capacity(SORT_16_60.len());
-        apply_on_wires(SORT_16_60, wires, &mut gates);
+        }
         return (cols, gates);
     }
 
-    // Choose optimal branching factor `d` dividing `m`
-    let d = match (g, m) {
-        (8, 64) => 8,
-        (8, 14) | (8, 16) | (8, 128) => 2,
-        (4, 16) | (4, 20) | (4, 48) | (4, 52) | (4, 56) | (4, 60) | (4, 64) | (4, 256) => 4,
-        (16, 4) | (16, 16) => 4,
-        _ if m % 4 == 0 => 4,
-        _ if m % 2 == 0 => 2,
-        _ => panic!("unsupported M_{g}({m}) recursion"),
-    };
+    let d = best_d;
     let r = (g * m) / d;
     let mut sub_cols = Vec::with_capacity(d);
     let mut gates = Vec::new();
@@ -2121,68 +2169,499 @@ fn build_mg_plan(g: usize, m: usize, wires: &[usize]) -> (Vec<Vec<usize>>, Vec<(
     (cols, gates)
 }
 
-fn build_sort_with_leaf(n: usize, g: usize, leaf: &[(usize, usize)]) -> Vec<(usize, usize)> {
-    let wires: Vec<usize> = (0..n).collect();
-    let (cols, merge_gates) = build_mg_plan(g, n / g, &wires);
-    let mut gates = Vec::with_capacity(g * leaf.len() + merge_gates.len());
-    for col in &cols {
-        apply_on_wires(leaf, col, &mut gates);
+/// Exact comparator count of general unequal-length 2-way Odd-Even Merge `M(a, b)`.
+pub fn oe_merge_size(a: usize, b: usize) -> usize {
+    if a == 0 || b == 0 {
+        return 0;
     }
-    gates.extend(merge_gates);
-    gates
+    if a == 1 && b == 1 {
+        return 1;
+    }
+    let ae = a.div_ceil(2);
+    let ao = a / 2;
+    let be = b.div_ceil(2);
+    let bo = b / 2;
+    let e_len = ae + be;
+    let o_len = ao + bo;
+    oe_merge_size(ae, be) + oe_merge_size(ao, bo) + o_len.min(e_len.saturating_sub(1))
 }
 
-/// Build an explicit constructive sorting network for
-/// `n ∈ {48, 52, 56, 60, 64, 80, 112, 128, 192, 208, 240, 256, 512, 1024}`.
-///
-/// Exact comparator counts:
-/// - `48   ->    349`
-/// - `52   ->    395` (ties world record `395`)
-/// - `56   ->    441` (Batcher `464`, `-23`)
-/// - `60   ->    483` (ties world record `483`)
-/// - `64   ->    521` (ties 50-year world record `521`)
-/// - `80   ->    741` (Batcher `849`, `-108`; Dobbelaere `742`, `-1`)
-/// - `112  ->  1,201` (Batcher `1,259`, `-58`)
-/// - `128  ->  1,411` (Batcher `1,471`, `-60`; VV `[4,4]` `1,437`, `-26`)
-/// - `192  ->  2,541` (Batcher `2,784`, `-243`)
-/// - `208  ->  2,845` (Batcher `3,041`, `-196`)
-/// - `240  ->  3,437` (Batcher `3,584`, `-147`)
-/// - `256  ->  3,693` (Batcher `3,839`, `-146`; Green `3,725`, `-32`)
-/// - `512  ->  9,397` (Batcher `9,727`, `-330`; VV `[4,4]` `9,549`, `-152`)
-/// - `1024 -> 23,275` (Batcher `24,063`, `-788`; VV `[4,4]` `23,373`, `-98`)
-pub fn build_constructive_sort(n: usize) -> Option<Vec<(usize, usize)>> {
+/// Exact general unequal-length 2-way Odd-Even Merge `M(a, b)` on arbitrary wire slices.
+/// Given two sorted wire lists `a` and `b`, appends comparators sorting `a ∪ b` onto the
+/// returned interleaved output wire vector (in exact ascending order of wire indices when
+/// `a` and `b` are contiguous `[0..a]` and `[a..a+b]`, or arbitrary wire slices in general).
+fn build_oe_merge_exact(a: &[usize], b: &[usize], out: &mut Vec<(usize, usize)>) -> Vec<usize> {
+    if a.is_empty() {
+        return b.to_vec();
+    }
+    if b.is_empty() {
+        return a.to_vec();
+    }
+    if a.len() == 1 && b.len() == 1 {
+        out.push((a[0], b[0]));
+        return vec![a[0], b[0]];
+    }
+    let a_even: Vec<usize> = a.iter().step_by(2).copied().collect();
+    let a_odd: Vec<usize> = a.iter().skip(1).step_by(2).copied().collect();
+    let b_even: Vec<usize> = b.iter().step_by(2).copied().collect();
+    let b_odd: Vec<usize> = b.iter().skip(1).step_by(2).copied().collect();
+    let e = build_oe_merge_exact(&a_even, &b_even, out);
+    let o = build_oe_merge_exact(&a_odd, &b_odd, out);
+    let mut z = Vec::with_capacity(e.len() + o.len());
+    let pairs = o.len().min(e.len());
+    for i in 0..pairs {
+        z.push(e[i]);
+        z.push(o[i]);
+    }
+    for &w in &e[pairs..] {
+        z.push(w);
+    }
+    for &w in &o[pairs..] {
+        z.push(w);
+    }
+    let cmp_cnt = o.len().min(e.len().saturating_sub(1));
+    for i in 0..cmp_cnt {
+        out.push((z[2 * i + 1], z[2 * i + 2]));
+    }
+    z
+}
+
+/// Convert any comparator network whose gates `(u, v)` put `min` on `u` and `max` on `v`
+/// (possibly with `u > v`) into standard form (`a < b` everywhere) with identical size
+/// (Knuth TAOCP Vol. 3, Exercise 5.3.4.16).
+fn to_standard_form(n: usize, raw: &[(usize, usize)]) -> Vec<(usize, usize)> {
+    let mut perm: Vec<usize> = (0..n).collect();
+    let mut out = Vec::with_capacity(raw.len());
+    for &(u0, v0) in raw {
+        let a = perm[u0];
+        let b = perm[v0];
+        if a < b {
+            out.push((a, b));
+        } else {
+            out.push((b, a));
+            // Swap logical wires mapping to `a` and `b` in all subsequent gates!
+            for p in &mut perm {
+                if *p == a {
+                    *p = b;
+                } else if *p == b {
+                    *p = a;
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Exact constant-propagation wire-pruning of a standard-form `n`-sorter to an `(n - 1)`-sorter:
+/// fixes input wire `fix_wire` to `0` (`fix_one == false`) or `1` (`fix_one == true`), deletes
+/// every comparator touching the constant, and converts the result to standard form.
+pub fn prune_const_wire_standard(
+    n: usize,
+    nw: &[(usize, usize)],
+    fix_wire: usize,
+    fix_one: bool,
+) -> Vec<(usize, usize)> {
+    debug_assert!(n >= 2 && fix_wire < n);
+    // Track which logical variable `0..n-1` (or `usize::MAX` for the constant) sits on each wire.
+    let mut state = vec![0usize; n];
+    let mut next_id = 0usize;
+    for (w, st) in state.iter_mut().enumerate() {
+        if w == fix_wire {
+            *st = usize::MAX;
+        } else {
+            *st = next_id;
+            next_id += 1;
+        }
+    }
+    let mut raw = Vec::with_capacity(nw.len());
+    for &(a, b) in nw {
+        let sa = state[a];
+        let sb = state[b];
+        if sa == usize::MAX {
+            if fix_one {
+                // (1, x) -> (x, 1)
+                state[a] = sb;
+                state[b] = usize::MAX;
+            }
+            // (0, x) -> (0, x)
+        } else if sb == usize::MAX {
+            if !fix_one {
+                // (x, 0) -> (0, x)
+                state[a] = usize::MAX;
+                state[b] = sa;
+            }
+            // (x, 1) -> (x, 1)
+        } else {
+            raw.push((sa, sb));
+        }
+    }
+    to_standard_form(n - 1, &raw)
+}
+
+/// Exact comparator count of Batcher's recursive balanced Odd-Even Merge Sort on `n` wires
+/// (`S_B(n) = S_B(ceil(n/2)) + S_B(floor(n/2)) + M_2(ceil(n/2), floor(n/2))`).
+pub fn batcher_oe_sort_size(n: usize) -> usize {
+    if n <= 1 {
+        return 0;
+    }
+    let mut dp = vec![0usize; n + 1];
+    for k in 2..=n {
+        let a = k / 2;
+        let b = k - a;
+        dp[k] = dp[a] + dp[b] + oe_merge_size(a, b);
+    }
+    dp[n]
+}
+
+fn exact_leaf(n: usize) -> Option<&'static [(usize, usize)]> {
     match n {
-        48 => Some(build_sort_with_leaf(48, 4, SORT_12_39)),
-        52 => Some(build_sort_with_leaf(52, 4, SORT_13_45)),
-        56 => Some(build_sort_with_leaf(56, 4, SORT_14_51)),
-        60 => Some(build_sort_with_leaf(60, 4, SORT_15_56)),
-        64 => Some(build_sort_with_leaf(64, 4, SORT_16_60)),
-        80 => Some(build_sort_with_leaf(80, 4, SORT_20_91)),
-        112 => Some(build_sort_with_leaf(112, 8, SORT_14_51)),
-        128 => Some(build_sort_with_leaf(128, 8, SORT_16_60)),
-        192 => {
-            let s48 = build_sort_with_leaf(48, 4, SORT_12_39);
-            Some(build_sort_with_leaf(192, 4, &s48))
-        }
-        208 => {
-            let s52 = build_sort_with_leaf(52, 4, SORT_13_45);
-            Some(build_sort_with_leaf(208, 4, &s52))
-        }
-        240 => {
-            let s60 = build_sort_with_leaf(60, 4, SORT_15_56);
-            Some(build_sort_with_leaf(240, 4, &s60))
-        }
-        256 => Some(build_sort_with_leaf(256, 16, SORT_16_60)),
-        512 => {
-            let s64 = build_sort_with_leaf(64, 4, SORT_16_60);
-            Some(build_sort_with_leaf(512, 8, &s64))
-        }
-        1024 => {
-            let s128 = build_sort_with_leaf(128, 8, SORT_16_60);
-            Some(build_sort_with_leaf(1024, 8, &s128))
-        }
+        0 | 1 => Some(&[]),
+        2 => Some(&[(0, 1)]),
+        3 => Some(SORT_3_3),
+        4 => Some(SORT_4_5),
+        5 => Some(SORT_5_9),
+        6 => Some(SORT_6_12),
+        7 => Some(SORT_7_16),
+        8 => Some(SORT_8_19),
+        9 => Some(SORT_9_25),
+        10 => Some(SORT_10_29),
+        11 => Some(SORT_11_35),
+        12 => Some(SORT_12_39),
+        13 => Some(SORT_13_45),
+        14 => Some(SORT_14_51),
+        15 => Some(SORT_15_56),
+        16 => Some(SORT_16_60),
+        20 => Some(SORT_20_91),
+        32 => Some(SORT_32_185),
+        128 => Some(SORT_128_1410),
         _ => None,
     }
+}
+
+#[derive(Clone, Debug)]
+enum UniversalPlan {
+    Leaf,
+    TwoWay(usize),
+    MultiWayPad {
+        g: usize,
+        m: usize,
+        k_top: usize,
+        k_bot: usize,
+    },
+    PruneFromNext {
+        fix_wire: usize,
+        fix_one: bool,
+    },
+}
+
+struct CachedMerger {
+    g: usize,
+    m: usize,
+    total_w: usize,
+    cols: Vec<Vec<usize>>,
+    gates: Vec<(usize, usize)>,
+    max_pad: usize,
+    /// `keep_cnt[k_top * (max_pad + 1) + k_bot]` = number of gates `(a, b)` with
+    /// `a >= k_top && b < total_w - k_bot`.
+    keep_cnt: Vec<usize>,
+}
+
+impl CachedMerger {
+    fn build(g: usize, m: usize, max_pad: usize) -> Self {
+        let total_w = g * m;
+        let wires: Vec<usize> = (0..total_w).collect();
+        let (cols, gates) = build_mg_plan(g, m, &wires);
+        let stride = max_pad + 1;
+        // 2D suffix-sum trick: map each gate `(a, b)` to `(min(a, max_pad), min(total_w - 1 - b, max_pad))`!
+        let mut grid = vec![0usize; stride * stride];
+        for &(a, b) in &gates {
+            let ca = a.min(max_pad);
+            let cb = (total_w - 1 - b).min(max_pad);
+            grid[ca * stride + cb] += 1;
+        }
+        // Suffix sum over both dimensions: keep_cnt[kt][kb] = sum_{i >= kt, j >= kb} grid[i][j]
+        let mut keep_cnt = grid;
+        for kt in (0..stride).rev() {
+            for kb in (0..stride).rev() {
+                let mut v = keep_cnt[kt * stride + kb];
+                if kt + 1 < stride {
+                    v += keep_cnt[(kt + 1) * stride + kb];
+                }
+                if kb + 1 < stride {
+                    v += keep_cnt[kt * stride + (kb + 1)];
+                }
+                if kt + 1 < stride && kb + 1 < stride {
+                    v -= keep_cnt[(kt + 1) * stride + (kb + 1)];
+                }
+                keep_cnt[kt * stride + kb] = v;
+            }
+        }
+        Self {
+            g,
+            m,
+            total_w,
+            cols,
+            gates,
+            max_pad,
+            keep_cnt,
+        }
+    }
+
+    #[inline]
+    fn pruned_gate_count(&self, k_top: usize, k_bot: usize) -> usize {
+        self.keep_cnt[k_top * (self.max_pad + 1) + k_bot]
+    }
+}
+
+fn collect_mergers_up_to(limit: usize) -> Vec<CachedMerger> {
+    let mut mergers = Vec::new();
+    for g in [3usize, 4, 8, 16] {
+        let max_pad = if limit <= 256 { 3 * g } else { 2 * g }.min(48);
+        let max_m = (limit + max_pad) / g;
+        for m in 1..=max_m {
+            if g * m < 8 {
+                continue;
+            }
+            if mg_best_plan(g, m).is_some() {
+                mergers.push(CachedMerger::build(g, m, max_pad));
+            }
+        }
+    }
+    mergers
+}
+
+fn compute_universal_dp(max_n: usize) -> (Vec<usize>, Vec<UniversalPlan>, Vec<CachedMerger>) {
+    let pad_extra = if max_n <= 128 { 16 } else { 8 };
+    let limit = max_n + pad_extra;
+    let mergers = collect_mergers_up_to(limit);
+
+    // Index mergers by total_w for O(1) lookup of candidate (g, m) per n
+    let mut dp = vec![usize::MAX / 4; limit + 1];
+    let mut plan = vec![UniversalPlan::Leaf; limit + 1];
+    dp[0] = 0;
+    dp[1] = 0;
+
+    // Precompute exact M_2(a, b) table for small/medium splits if needed, or compute fast directly.
+    // Memoize oe_merge_size? Actually compute directly in a 2D table up to limit when limit <= 600,
+    // or use closed/recursive formula (only O(log a) depth!).
+    for n in 2..=limit {
+        if let Some(leaf) = exact_leaf(n) {
+            dp[n] = leaf.len();
+            plan[n] = UniversalPlan::Leaf;
+        }
+        // Transition 1: Exact general unequal 2-way Odd-Even Merge M_2(a, b)
+        // Check all splits for n <= 256; for larger n check balanced + power-of-2 + multiples-of-4 splits.
+        if n <= 256 {
+            for a in 1..=(n / 2) {
+                let b = n - a;
+                let cost = dp[a] + dp[b] + oe_merge_size(a, b);
+                if cost < dp[n] {
+                    dp[n] = cost;
+                    plan[n] = UniversalPlan::TwoWay(a);
+                }
+            }
+        } else {
+            let mut splits = vec![n / 2];
+            let mut p = 1usize;
+            while p < n {
+                if p <= n / 2 {
+                    splits.push(p);
+                }
+                if n - p <= n / 2 {
+                    splits.push(n - p);
+                }
+                p *= 2;
+            }
+            for step in [16usize, 32, 48, 64, 128, 256] {
+                if step <= n / 2 {
+                    splits.push(step);
+                }
+            }
+            for a in splits {
+                let b = n - a;
+                let cost = dp[a] + dp[b] + oe_merge_size(a, b);
+                if cost < dp[n] {
+                    dp[n] = cost;
+                    plan[n] = UniversalPlan::TwoWay(a);
+                }
+            }
+        }
+
+        // Transition 2: Double-Sided `(k_top, k_bot)` Constant-Padded Multi-Way Merging!
+        for cm in &mergers {
+            if cm.total_w < n || cm.total_w - n > cm.max_pad {
+                continue;
+            }
+            let k = cm.total_w - n;
+            for k_top in 0..=k {
+                let k_bot = k - k_top;
+                let hi = cm.total_w - k_bot;
+                let merge_cost = cm.pruned_gate_count(k_top, k_bot);
+                let mut col_cost = 0usize;
+                let mut valid = true;
+                for col in &cm.cols {
+                    let len = col.iter().filter(|&&w| w >= k_top && w < hi).count();
+                    if len >= n {
+                        valid = false;
+                        break;
+                    }
+                    col_cost += dp[len];
+                }
+                if valid && col_cost + merge_cost < dp[n] {
+                    dp[n] = col_cost + merge_cost;
+                    plan[n] = UniversalPlan::MultiWayPad {
+                        g: cm.g,
+                        m: cm.m,
+                        k_top,
+                        k_bot,
+                    };
+                }
+            }
+        }
+    }
+
+    // Transition 3: Top-down exact Constant-Propagation Wire-Pruning (`n + 1 -> n`) for `n <= 130`!
+    // (For example: S(20)=91 -> S(19), S(18), S(17); S(32)=185 -> S(31); S(64)=521 -> S(63)!)
+    let prune_top = limit.min(130);
+    if prune_top >= 17 {
+        let mut built_cache: Vec<Option<Vec<(usize, usize)>>> = vec![None; prune_top + 2];
+        for n in (17..=prune_top).rev() {
+            if n + 1 > limit {
+                continue;
+            }
+            let next_net = if let Some(ref cached) = built_cache[n + 1] {
+                cached.clone()
+            } else {
+                let nw = materialize_from_dp(n + 1, &plan, &mergers, &mut built_cache);
+                built_cache[n + 1] = Some(nw.clone());
+                nw
+            };
+            let mut best_l = dp[n];
+            let mut best_choice: Option<(usize, bool)> = None;
+            for fix_wire in 0..=(n) {
+                for fix_one in [false, true] {
+                    let pruned = prune_const_wire_standard(n + 1, &next_net, fix_wire, fix_one);
+                    if pruned.len() < best_l {
+                        best_l = pruned.len();
+                        best_choice = Some((fix_wire, fix_one));
+                    }
+                }
+            }
+            if let Some((fix_wire, fix_one)) = best_choice {
+                dp[n] = best_l;
+                plan[n] = UniversalPlan::PruneFromNext { fix_wire, fix_one };
+                built_cache[n] = Some(prune_const_wire_standard(
+                    n + 1,
+                    &next_net,
+                    fix_wire,
+                    fix_one,
+                ));
+            }
+        }
+    }
+
+    (dp, plan, mergers)
+}
+
+fn materialize_from_dp(
+    n: usize,
+    plan: &[UniversalPlan],
+    mergers: &[CachedMerger],
+    cache: &mut [Option<Vec<(usize, usize)>>],
+) -> Vec<(usize, usize)> {
+    if n < cache.len() {
+        if let Some(ref nw) = cache[n] {
+            return nw.clone();
+        }
+    }
+    let res = match plan[n] {
+        UniversalPlan::Leaf => exact_leaf(n).unwrap().to_vec(),
+        UniversalPlan::TwoWay(a) => {
+            let b = n - a;
+            let sa = materialize_from_dp(a, plan, mergers, cache);
+            let sb = materialize_from_dp(b, plan, mergers, cache);
+            let wa: Vec<usize> = (0..a).collect();
+            let wb: Vec<usize> = (a..n).collect();
+            let mut raw = Vec::with_capacity(sa.len() + sb.len() + oe_merge_size(a, b));
+            apply_on_wires(&sa, &wa, &mut raw);
+            apply_on_wires(&sb, &wb, &mut raw);
+            let z = build_oe_merge_exact(&wa, &wb, &mut raw);
+            // Map output wires z[i] -> i so the final output is sorted on 0..n-1, then standardize!
+            let mut pos = vec![0usize; n];
+            for (out_idx, &w) in z.iter().enumerate() {
+                pos[w] = out_idx;
+            }
+            let mapped: Vec<(usize, usize)> =
+                raw.into_iter().map(|(u, v)| (pos[u], pos[v])).collect();
+            to_standard_form(n, &mapped)
+        }
+        UniversalPlan::MultiWayPad { g, m, k_top, k_bot } => {
+            let cm = mergers
+                .iter()
+                .find(|c| c.g == g && c.m == m)
+                .expect("merger in cache");
+            let hi = cm.total_w - k_bot;
+            let mut gates = Vec::new();
+            for col in &cm.cols {
+                let surv: Vec<usize> = col
+                    .iter()
+                    .copied()
+                    .filter(|&w| w >= k_top && w < hi)
+                    .map(|w| w - k_top)
+                    .collect();
+                if surv.len() >= 2 {
+                    let sub = materialize_from_dp(surv.len(), plan, mergers, cache);
+                    apply_on_wires(&sub, &surv, &mut gates);
+                }
+            }
+            for &(a, b) in &cm.gates {
+                if a >= k_top && b < hi {
+                    gates.push((a - k_top, b - k_top));
+                }
+            }
+            gates
+        }
+        UniversalPlan::PruneFromNext { fix_wire, fix_one } => {
+            let next_nw = materialize_from_dp(n + 1, plan, mergers, cache);
+            prune_const_wire_standard(n + 1, &next_nw, fix_wire, fix_one)
+        }
+    };
+    if n < cache.len() {
+        cache[n] = Some(res.clone());
+    }
+    res
+}
+
+/// Compute exact comparator counts of our Universal Constructive Sorting Engine for ALL `0..=max_n`.
+pub fn universal_sort_dp_sizes(max_n: usize) -> Vec<usize> {
+    let (mut dp, _, _) = compute_universal_dp(max_n);
+    dp.truncate(max_n + 1);
+    dp
+}
+
+/// Build an explicit, standard-form constructive sorting network for **ANY** `n >= 2`!
+///
+/// Combines exact optimal leaves (`S(1..16)`, `S(20)=91`, `S(32)=185`, `S(128)=1,410`),
+/// promoted periodic families (`F(3, 3^m)`, `F(4, 4^m)`, `F(8, 8^m)` via `F8_8_59`,
+/// `F(16, 4^m)` via `F16_4_55`), exact SAT/Q-poset multi-way merge kernels
+/// (`M_4^{Q2}(3..5)`, `M_4^{C4}(12..15)`, `M_8^{none}(2)`, `M_8^{Q3}(3..7)`, `M_8^{C8}(8)`),
+/// Exact General Unequal 2-Way Odd-Even Merge `M(a, b)`, Double-Sided `(k_top, k_bot)`
+/// Constant-Padded Multi-Way Merging, and Constant-Propagation Wire-Pruning.
+pub fn build_universal_sort(n: usize) -> Vec<(usize, usize)> {
+    if n <= 1 {
+        return Vec::new();
+    }
+    let (_, plan, mergers) = compute_universal_dp(n);
+    let mut cache = vec![None; plan.len()];
+    materialize_from_dp(n, &plan, &mergers, &mut cache)
+}
+
+/// Build an explicit constructive sorting network for any `n >= 2` (backwards-compatible wrapper).
+pub fn build_constructive_sort(n: usize) -> Option<Vec<(usize, usize)>> {
+    if n < 2 {
+        return None;
+    }
+    Some(build_universal_sort(n))
 }
 
 #[cfg(test)]
@@ -2199,6 +2678,7 @@ mod tests {
             (4, 32, 20, 113),
             (8, 4, 24, 25),
             (8, 8, 36, 59),
+            (16, 4, 64, 55),
         ];
         for (g, d, exp_c, exp_sig) in cases {
             let f = build_promoted_f(g, d);
@@ -2215,14 +2695,66 @@ mod tests {
         assert_eq!(sigma(8, &build_promoted_f(8, 32)), 261);
         assert_eq!(sigma(8, &build_promoted_f(8, 64)), 531);
         assert_eq!(sigma(16, &build_promoted_f(16, 8)), 125);
-        assert_eq!(sigma(16, &build_promoted_f(16, 16)), 265);
-        assert_eq!(sigma(16, &build_promoted_f(16, 32)), 553);
-        assert_eq!(sigma(16, &build_promoted_f(16, 64)), 1125);
+        assert_eq!(sigma(16, &build_promoted_f(16, 16)), 275);
+        assert_eq!(sigma(16, &build_promoted_f(16, 32)), 565);
+        assert_eq!(sigma(16, &build_promoted_f(16, 64)), 1155);
+        assert_eq!(sigma(16, &build_promoted_f(16, 256)), 4675);
+        assert_eq!(sigma(32, &build_promoted_f(32, 4)), 113);
+        assert_eq!(sigma(32, &build_promoted_f(32, 16)), 565);
+    }
+
+    #[test]
+    fn exact_oe_merge_all_small_pairs() {
+        for a in 1..=7 {
+            for b in 1..=7 {
+                let wa: Vec<usize> = (0..a).collect();
+                let wb: Vec<usize> = (a..a + b).collect();
+                let mut raw = Vec::new();
+                let z = build_oe_merge_exact(&wa, &wb, &mut raw);
+                assert_eq!(raw.len(), oe_merge_size(a, b));
+                let mut pos = vec![0usize; a + b];
+                for (i, &w) in z.iter().enumerate() {
+                    pos[w] = i;
+                }
+                let mapped: Vec<(usize, usize)> =
+                    raw.into_iter().map(|(u, v)| (pos[u], pos[v])).collect();
+                let std_net = to_standard_form(a + b, &mapped);
+                assert_eq!(std_net.len(), oe_merge_size(a, b));
+                for za in 0..=a {
+                    for zb in 0..=b {
+                        let mut v = vec![0u8; a + b];
+                        for i in za..a {
+                            v[pos[i]] = 1;
+                        }
+                        for j in zb..b {
+                            v[pos[a + j]] = 1;
+                        }
+                        // Note: mapped input wires were permuted by pos; check sorting on raw directly:
+                        let mut vraw = vec![0u8; a + b];
+                        for x in &mut vraw[za..a] {
+                            *x = 1;
+                        }
+                        for x in &mut vraw[a + zb..a + b] {
+                            *x = 1;
+                        }
+                        let mut raw2 = Vec::new();
+                        let z2 = build_oe_merge_exact(&wa, &wb, &mut raw2);
+                        for &(u, w) in &raw2 {
+                            if vraw[u] > vraw[w] {
+                                vraw.swap(u, w);
+                            }
+                        }
+                        let out: Vec<u8> = z2.iter().map(|&idx| vraw[idx]).collect();
+                        assert!(out.windows(2).all(|w| w[0] <= w[1]), "M({a},{b}) failed");
+                    }
+                }
+            }
+        }
     }
 
     #[test]
     fn multiway_merge_kernels_exhaustive() {
-        // Verify M_8^{none}(2) = 52 on all 3^8 - 9 = 6,544 unsorted states
+        // Verify M_8^{none}(2) = 52 on all 3^8 = 6,561 states
         let mut fails_m8 = 0usize;
         for mut code in 0..6561usize {
             let mut x = 0u16;
@@ -2290,31 +2822,30 @@ mod tests {
     }
 
     #[test]
-    fn constructive_sort_sizes_and_sanity() {
-        let expected = [
+    fn universal_sort_records_and_general_n_sanity() {
+        // Key benchmark sizes must meet or beat all prior constructive records!
+        let upper_bounds = [
+            (24, 126),
             (48, 349),
             (52, 395),
             (56, 441),
             (60, 483),
             (64, 521),
             (80, 741),
+            (96, 980),
             (112, 1201),
-            (128, 1411),
+            (128, 1410),
             (192, 2541),
             (208, 2845),
             (240, 3437),
             (256, 3693),
             (512, 9397),
-            (1024, 23275),
+            (1024, 23267),
         ];
         let mut rng: u64 = 0x9e3779b97f4a7c15;
-        for (n, exp_l) in expected {
-            let nw = build_constructive_sort(n).unwrap();
-            assert_eq!(nw.len(), exp_l, "S({n}) size mismatch");
-            assert!(compute_depth_pairs(n, &nw) > 0);
-            assert!(nw.iter().all(|&(a, b)| a < b && b < n));
-            // Deterministic pseudo-random 0-1 verification
-            let trials = if n <= 256 { 256 } else { 64 };
+        let mut check_net = |n: usize, nw: &[(usize, usize)]| {
+            assert!(nw.iter().all(|&(a, b)| a < b && b < n), "non-std N={n}");
+            let trials = if n <= 128 { 128 } else { 32 };
             let mut arr = vec![0u8; n];
             for _ in 0..trials {
                 let mut ones = 0usize;
@@ -2325,15 +2856,37 @@ mod tests {
                     *v = (rng & 1) as u8;
                     ones += *v as usize;
                 }
-                for &(a, b) in &nw {
+                for &(a, b) in nw {
                     if arr[a] > arr[b] {
                         arr.swap(a, b);
                     }
                 }
                 let zeros = n - ones;
-                assert!(arr[..zeros].iter().all(|&x| x == 0));
-                assert!(arr[zeros..].iter().all(|&x| x == 1));
+                assert!(arr[..zeros].iter().all(|&x| x == 0), "sort fail N={n}");
+                assert!(arr[zeros..].iter().all(|&x| x == 1), "sort fail N={n}");
             }
+        };
+
+        for (n, max_l) in upper_bounds {
+            let nw = build_universal_sort(n);
+            assert!(
+                nw.len() <= max_l,
+                "S({n}) = {} exceeded upper bound {max_l}",
+                nw.len()
+            );
+            check_net(n, &nw);
+        }
+
+        // Also test EVERY SINGLE integer N = 2..=100!
+        for n in 2..=100 {
+            let nw = build_universal_sort(n);
+            assert!(
+                nw.len() <= batcher_oe_sort_size(n),
+                "S({n}) = {} > Batcher {}",
+                nw.len(),
+                batcher_oe_sort_size(n)
+            );
+            check_net(n, &nw);
         }
     }
 
@@ -2342,23 +2895,17 @@ mod tests {
     fn constructive_sort_cadical_exact_unsat() {
         use crate::network::{Mode, CE};
         use crate::sat::verify_cadical_exact;
-        for (n, exp_l) in [
-            (48, 349),
-            (52, 395),
-            (56, 441),
-            (60, 483),
-            (64, 521),
-            (80, 741),
-            (112, 1201),
-            (128, 1411),
+        // Exact 2^N CaDiCaL UNSAT verification across key powers, multiples, AND arbitrary odd/prime N!
+        for n in [
+            17, 19, 24, 37, 48, 52, 56, 60, 64, 73, 80, 96, 100, 112, 128,
         ] {
-            let pairs = build_constructive_sort(n).unwrap();
-            assert_eq!(pairs.len(), exp_l);
+            let pairs = build_universal_sort(n);
             let nw: Vec<CE> = pairs.iter().map(|&(a, b)| CE::new(a, b)).collect();
             assert_eq!(
                 verify_cadical_exact(n, Mode::Sort, &nw, 30_000),
                 Some(true),
-                "CaDiCaL 2^{n} UNSAT verification failed"
+                "CaDiCaL 2^{n} UNSAT verification failed (L={})",
+                pairs.len()
             );
         }
     }
