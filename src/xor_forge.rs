@@ -151,13 +151,102 @@ fn check_output_ok(n: usize, task: XorTask, x: u64, y: u64) -> bool {
     }
 }
 
+/// Check whether binary input `x` satisfies the input precondition (`sorted_blocks` or `stream_k`).
+fn input_satisfies_precond(n: usize, x: u64, sorted_blocks: usize, stream_k: usize) -> bool {
+    if sorted_blocks > 1 {
+        let nb = n / sorted_blocks;
+        for b in 0..nb {
+            let base = b * sorted_blocks;
+            let desc = (b & 1) == 1;
+            for i in 0..(sorted_blocks - 1) {
+                let a = (x >> (base + i)) & 1;
+                let c = (x >> (base + i + 1)) & 1;
+                if (!desc && a > c) || (desc && a < c) {
+                    return false;
+                }
+            }
+        }
+    }
+    if stream_k > 1 {
+        for i in 0..(stream_k - 1) {
+            if ((x >> i) & 1) > ((x >> (i + 1)) & 1) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// Enumerate all binary vectors with `n / bsz` alternating sorted blocks whose total weight
+/// passes `weight_ok`, up to `limit` vectors.
+fn enum_block_sorted_vecs(
+    n: usize,
+    bsz: usize,
+    weight_ok: impl Fn(usize) -> bool,
+    limit: usize,
+) -> Option<Vec<u64>> {
+    let nb = n / bsz;
+    assert_eq!(nb * bsz, n);
+    let mut out = Vec::new();
+    let mut counts = vec![0usize; nb];
+    fn rec(
+        idx: usize,
+        bsz: usize,
+        counts: &mut [usize],
+        sum: usize,
+        weight_ok: &impl Fn(usize) -> bool,
+        limit: usize,
+        out: &mut Vec<u64>,
+    ) -> bool {
+        if idx == counts.len() {
+            if weight_ok(sum) {
+                let mut x = 0u64;
+                for (b, &c) in counts.iter().enumerate() {
+                    let base = b * bsz;
+                    let desc = (b & 1) == 1;
+                    for j in 0..c {
+                        let bit = if desc { base + j } else { base + bsz - 1 - j };
+                        x |= 1u64 << bit;
+                    }
+                }
+                out.push(x);
+                if out.len() > limit {
+                    return false;
+                }
+            }
+            return true;
+        }
+        for c in 0..=bsz {
+            counts[idx] = c;
+            if !rec(idx + 1, bsz, counts, sum + c, weight_ok, limit, out) {
+                return false;
+            }
+        }
+        true
+    }
+    if rec(0, bsz, &mut counts, 0, &weight_ok, limit, &mut out) {
+        Some(out)
+    } else {
+        None
+    }
+}
+
 /// Exact `2^N` CaDiCaL Tseitin verifier for a Pure-XOR network.
-/// Returns `Ok(())` if PROVEN 100% valid on ALL `2^N` inputs, or `Err(counterexample_x)` if buggy!
-fn verify_xor_exact_ce(n: usize, task: XorTask, layers: &[XorLayer]) -> Result<(), Vec<u64>> {
+/// Returns `Ok(())` if PROVEN 100% valid on ALL valid inputs, or `Err(counterexample_x)` if buggy!
+fn verify_xor_exact_ce(
+    n: usize,
+    task: XorTask,
+    sorted_blocks: usize,
+    stream_k: usize,
+    layers: &[XorLayer],
+) -> Result<(), Vec<u64>> {
     // Fast path for N <= 16: exhaustive 2^N scan in < 1ms!
     if n <= 16 {
         let mut bad = Vec::new();
         for x in 0u64..(1u64 << n) {
+            if !input_satisfies_precond(n, x, sorted_blocks, stream_k) {
+                continue;
+            }
             let y = eval_xor_u64(n, x, layers);
             if !check_output_ok(n, task, x, y) {
                 bad.push(x);
@@ -174,6 +263,27 @@ fn verify_xor_exact_ce(n: usize, task: XorTask, layers: &[XorLayer]) -> Result<(
     let mut x_vars = Vec::with_capacity(n);
     for _ in 0..n {
         x_vars.push(sat.new_var());
+    }
+    if sorted_blocks > 1 {
+        let nb = n / sorted_blocks;
+        for b in 0..nb {
+            let base = b * sorted_blocks;
+            let desc = (b & 1) == 1;
+            for i in 0..(sorted_blocks - 1) {
+                if desc {
+                    // x[base+i] >= x[base+i+1]  <=>  !x[base+i+1] | x[base+i]
+                    sat.add_clause(&[-x_vars[base + i + 1], x_vars[base + i]]);
+                } else {
+                    // x[base+i] <= x[base+i+1]  <=>  !x[base+i] | x[base+i+1]
+                    sat.add_clause(&[-x_vars[base + i], x_vars[base + i + 1]]);
+                }
+            }
+        }
+    }
+    if stream_k > 1 {
+        for i in 0..(stream_k - 1) {
+            sat.add_clause(&[-x_vars[i], x_vars[i + 1]]);
+        }
     }
     let mut cur: Vec<i32> = x_vars.clone();
     for ly in layers {
@@ -253,29 +363,30 @@ fn verify_xor_exact_ce(n: usize, task: XorTask, layers: &[XorLayer]) -> Result<(
         }
         XorTask::Median => {
             let mid = n >> 1;
-            // Weight-exact violation using Sinz counter on input x_vars
-            // (Even N: w <= mid-1 and (cur[mid-1]=1 or cur[mid]=1), OR w >= mid+1 and (cur[mid-1]=0 or cur[mid]=0))
-            let col = sat.build_sinz_counter(&x_vars, mid + 1);
-            // col[t] is true iff popcount(x) >= t + 1
+            // Sound bidirectional weight bounds using TWO one-sided Sinz counters:
+            //   -col_pos[K] => sum(x) <= K
+            //   -col_neg[K] => sum(!x) <= K <=> sum(x) >= n - K
+            let neg_x: Vec<i32> = x_vars.iter().map(|&v| -v).collect();
+            let col_pos = sat.build_sinz_counter(&x_vars, mid + 1);
+            let col_neg = sat.build_sinz_counter(&neg_x, mid + 1);
             if (n & 1) == 1 {
-                let g_hi = col[mid]; // w >= mid + 1
                 let b1 = sat.new_var();
                 let b2 = sat.new_var();
-                sat.add_clause(&[-b1, -g_hi]);
+                // b1 => w <= mid AND cur[mid] == 1
+                sat.add_clause(&[-b1, -col_pos[mid]]);
                 sat.add_clause(&[-b1, cur[mid]]);
-                sat.add_clause(&[-b2, g_hi]);
+                // b2 => w >= mid + 1 (sum(!x) <= mid) AND cur[mid] == 0
+                sat.add_clause(&[-b2, -col_neg[mid]]);
                 sat.add_clause(&[-b2, -cur[mid]]);
                 sat.add_clause(&[b1, b2]);
             } else {
-                let ge_mid = col[mid - 1]; // w >= mid
-                let ge_mid1 = col[mid]; // w >= mid + 1
                 let b1 = sat.new_var();
                 let b2 = sat.new_var();
-                // b1 => w <= mid - 1 (i.e. !ge_mid) AND (cur[mid-1] OR cur[mid])
-                sat.add_clause(&[-b1, -ge_mid]);
+                // b1 => w <= mid - 1 AND (cur[mid-1] OR cur[mid])
+                sat.add_clause(&[-b1, -col_pos[mid - 1]]);
                 sat.add_clause(&[-b1, cur[mid - 1], cur[mid]]);
-                // b2 => w >= mid + 1 (i.e. ge_mid1) AND (!cur[mid-1] OR !cur[mid])
-                sat.add_clause(&[-b2, ge_mid1]);
+                // b2 => w >= mid + 1 (sum(!x) <= mid - 1) AND (!cur[mid-1] OR !cur[mid])
+                sat.add_clause(&[-b2, -col_neg[mid - 1]]);
                 sat.add_clause(&[-b2, -cur[mid - 1], -cur[mid]]);
                 sat.add_clause(&[b1, b2]);
             }
@@ -353,6 +464,8 @@ pub struct XorForgeConfig {
     pub task: XorTask,
     pub depth: usize,
     pub pow2_only: bool,
+    pub sorted_blocks: usize,
+    pub stream_k: usize,
     pub fixed_masks: Option<Vec<usize>>,
     pub scan_trials: usize,
     pub timeout_sec: f64,
@@ -585,52 +698,138 @@ fn solve_xor_once(
     let mut seen = std::collections::HashSet::<u64>::new();
     let mut seeds: Vec<u64> = Vec::new();
     let mask_all = if n == 64 { u64::MAX } else { (1u64 << n) - 1 };
-    let target_w = match task {
-        XorTask::TopK(k) | XorTask::SortedTopK(k) => k,
-        XorTask::Median => n / 2 - 1,
-        XorTask::Trimmed(t) => t,
-        XorTask::Sort => n / 2,
-    };
-    let base = ((1u64 << target_w) - 1) & mask_all;
-    seeds.push(base);
-    seeds.push(mask_all ^ base);
-    let mut rng: u64 = 0x9e3779b97f4a7c15;
-    let mut next_u64 = || -> u64 {
-        rng ^= rng << 13;
-        rng ^= rng >> 7;
-        rng ^= rng << 17;
-        rng
-    };
-    for _ in 0..24 {
-        let mut x = 0u64;
-        let w = match task {
-            XorTask::Sort => (next_u64() as usize) % (n - 1) + 1,
-            XorTask::TopK(k) => k,
-            XorTask::SortedTopK(k) => (next_u64() as usize) % k + 1,
+
+    let weight_ok = |w: usize| -> bool {
+        match task {
+            XorTask::Sort => w >= 1 && w < n,
+            XorTask::TopK(k) => w == k,
+            XorTask::SortedTopK(k) => w >= 1 && w <= k,
             XorTask::Median => {
-                if (next_u64() & 1) == 0 {
-                    n / 2 - 1
+                let mid = n >> 1;
+                if (n & 1) == 1 {
+                    w == mid || w == mid + 1
                 } else {
-                    n / 2 + 1
+                    w == mid - 1 || w == mid + 1
                 }
             }
-            XorTask::Trimmed(t) => {
-                if (next_u64() & 1) == 0 {
-                    t
-                } else {
-                    n - t
-                }
-            }
+            XorTask::Trimmed(t) => w == t || w == n - t,
+        }
+    };
+
+    if cfg.sorted_blocks > 1 {
+        if let Some(all_vecs) = enum_block_sorted_vecs(n, cfg.sorted_blocks, weight_ok, 1000) {
+            seeds.extend(all_vecs);
+        }
+    }
+
+    if seeds.is_empty() {
+        let mut rng: u64 = 0x9e3779b97f4a7c15;
+        let mut next_u64 = || -> u64 {
+            rng ^= rng << 13;
+            rng ^= rng >> 7;
+            rng ^= rng << 17;
+            rng
         };
-        let mut rem = w;
-        while rem > 0 {
-            let b = (next_u64() as usize) % n;
-            if ((x >> b) & 1) == 0 {
-                x |= 1u64 << b;
-                rem -= 1;
+        if cfg.stream_k > 1 {
+            let sk = cfg.stream_k;
+            for _ in 0..36 {
+                let w = match task {
+                    XorTask::Sort => (next_u64() as usize) % (n - 1) + 1,
+                    XorTask::TopK(k) => k,
+                    XorTask::SortedTopK(k) => (next_u64() as usize) % k + 1,
+                    XorTask::Median => {
+                        if (next_u64() & 1) == 0 {
+                            n / 2 - 1
+                        } else {
+                            n / 2 + 1
+                        }
+                    }
+                    XorTask::Trimmed(t) => {
+                        if (next_u64() & 1) == 0 {
+                            t
+                        } else {
+                            n - t
+                        }
+                    }
+                };
+                let w_lo_max = w.min(sk);
+                let w_lo_min = w.saturating_sub(n - sk);
+                let w_lo = w_lo_min + ((next_u64() as usize) % (w_lo_max - w_lo_min + 1));
+                let mut x = if w_lo == 0 {
+                    0u64
+                } else {
+                    ((1u64 << w_lo) - 1) << (sk - w_lo)
+                };
+                let mut rem = w - w_lo;
+                while rem > 0 {
+                    let b = sk + ((next_u64() as usize) % (n - sk));
+                    if ((x >> b) & 1) == 0 {
+                        x |= 1u64 << b;
+                        rem -= 1;
+                    }
+                }
+                seeds.push(x);
+            }
+        } else if cfg.sorted_blocks > 1 {
+            let bsz = cfg.sorted_blocks;
+            let nb = n / bsz;
+            for _ in 0..48 {
+                let mut x = 0u64;
+                for b in 0..nb {
+                    let c = (next_u64() as usize) % (bsz + 1);
+                    let base = b * bsz;
+                    let desc = (b & 1) == 1;
+                    for j in 0..c {
+                        let bit = if desc { base + j } else { base + bsz - 1 - j };
+                        x |= 1u64 << bit;
+                    }
+                }
+                if x != 0 && x != mask_all {
+                    seeds.push(x);
+                }
+            }
+        } else {
+            let target_w = match task {
+                XorTask::TopK(k) | XorTask::SortedTopK(k) => k,
+                XorTask::Median => n / 2 - 1,
+                XorTask::Trimmed(t) => t,
+                XorTask::Sort => n / 2,
+            };
+            let base = ((1u64 << target_w) - 1) & mask_all;
+            seeds.push(base);
+            seeds.push(mask_all ^ base);
+            for _ in 0..24 {
+                let mut x = 0u64;
+                let w = match task {
+                    XorTask::Sort => (next_u64() as usize) % (n - 1) + 1,
+                    XorTask::TopK(k) => k,
+                    XorTask::SortedTopK(k) => (next_u64() as usize) % k + 1,
+                    XorTask::Median => {
+                        if (next_u64() & 1) == 0 {
+                            n / 2 - 1
+                        } else {
+                            n / 2 + 1
+                        }
+                    }
+                    XorTask::Trimmed(t) => {
+                        if (next_u64() & 1) == 0 {
+                            t
+                        } else {
+                            n - t
+                        }
+                    }
+                };
+                let mut rem = w;
+                while rem > 0 {
+                    let b = (next_u64() as usize) % n;
+                    if ((x >> b) & 1) == 0 {
+                        x |= 1u64 << b;
+                        rem -= 1;
+                    }
+                }
+                seeds.push(x);
             }
         }
-        seeds.push(x);
     }
     for x in seeds {
         if seen.insert(x) {
@@ -710,12 +909,19 @@ fn solve_xor_once(
             });
         }
 
-        match verify_xor_exact_ce(n, task, &layers) {
+        match verify_xor_exact_ce(n, task, cfg.sorted_blocks, cfg.stream_k, &layers) {
             Ok(()) => {
                 let elapsed = t0.elapsed().as_secs_f64();
                 let json = format_xor_json(n, task, &layers);
                 let kind = if pow2_only { "pow2xor" } else { "fullxor" };
-                let fname = format!("{}_{kind}_N{n}_D{depth}.json", task.name());
+                let ptag = if cfg.sorted_blocks > 1 {
+                    format!("_blk{}", cfg.sorted_blocks)
+                } else if cfg.stream_k > 1 {
+                    format!("_stream{}", cfg.stream_k)
+                } else {
+                    String::new()
+                };
+                let fname = format!("{}_{kind}{ptag}_N{n}_D{depth}.json", task.name());
                 let path = out_dir.join(&fname);
                 let _ = std::fs::write(&path, &json);
                 let mask_seq: Vec<usize> = layers.iter().map(|l| l.mask).collect();

@@ -4,6 +4,8 @@ mod network;
 #[cfg(feature = "sat")]
 mod prove_median;
 mod sat;
+#[cfg(feature = "sat")]
+mod stride_forge;
 mod super_sat;
 mod surf64;
 #[cfg(feature = "sat")]
@@ -20,6 +22,8 @@ use prove_median::{run_prove_median_depth, ProveMedianConfig};
 use sat::verify_cadical_exact;
 use std::env;
 use std::path::PathBuf;
+#[cfg(feature = "sat")]
+use stride_forge::{run_stride_forge, StrideForgeConfig, StridePrefix};
 use super_sat::{synthesize_from_prefix, SuperSatConfig};
 use surf64::{run_surf64, Surf64Config};
 #[cfg(feature = "sat")]
@@ -103,6 +107,7 @@ fn print_usage() {
     eprintln!("  sortforge super-sat    <sort|median> <N> <d_rem> <sec> --seed f --prefix-len P [--sym 0|1] [--max-ce K] [--min-size] [--cegis]");
     eprintln!("  sortforge prove-depth  median <N> <D> [--max-ce L] [--timeout S] [--threads T] [--drat-dir dir] [--resume file] [--shard-mod R M] [--out dir] [--tag TAG]");
     eprintln!("  sortforge xor-forge    <sort|median|topk:K|sorted-topk:K|trimmed:T> <N> <D> [--pow2] [--masks m1,m2,...] [--scan T] [--timeout S] [--out dir]");
+    eprintln!("  sortforge stride-forge <sort|median|topk:K|sorted-topk:K|trimmed:T> <N> <D> [--std] [--hypercube] [--strides d1,d2,...] [--scan T] [--timeout S] [--out dir]");
     eprintln!("  sortforge xpollinate   <sort|median> <file.json> [--out dir] [--tag TAG]");
     eprintln!(
         "  sortforge export       <sort|median> <N> <out.bin> --seed f [--prefix-len P] [--sym 0|1]"
@@ -650,6 +655,8 @@ fn cmd_xor_forge(args: &[String]) {
     let n: usize = args[3].parse().unwrap();
     let depth: usize = args[4].parse().unwrap();
     let mut pow2_only = false;
+    let mut sorted_blocks = 0usize;
+    let mut stream_k = 0usize;
     let mut fixed_masks: Option<Vec<usize>> = None;
     let mut scan_trials = 0usize;
     let mut timeout_sec = 60.0f64;
@@ -660,6 +667,14 @@ fn cmd_xor_forge(args: &[String]) {
             "--pow2" => {
                 pow2_only = true;
                 i += 1;
+            }
+            "--sorted-blocks" => {
+                sorted_blocks = args[i + 1].parse().unwrap();
+                i += 2;
+            }
+            "--stream-k" => {
+                stream_k = args[i + 1].parse().unwrap();
+                i += 2;
             }
             "--masks" => {
                 fixed_masks = Some(
@@ -690,6 +705,8 @@ fn cmd_xor_forge(args: &[String]) {
         task,
         depth,
         pow2_only,
+        sorted_blocks,
+        stream_k,
         fixed_masks,
         scan_trials,
         timeout_sec,
@@ -700,6 +717,74 @@ fn cmd_xor_forge(args: &[String]) {
 #[cfg(not(feature = "sat"))]
 fn cmd_xor_forge(_args: &[String]) {
     panic!("xor-forge requires building with the default `sat` feature");
+}
+
+#[cfg(feature = "sat")]
+fn cmd_stride_forge(args: &[String]) {
+    let task = XorTask::parse(&args[2]);
+    let n: usize = args[3].parse().unwrap();
+    let depth: usize = args[4].parse().unwrap();
+    let mut std_only = false;
+    let mut prefix = StridePrefix::None;
+    let mut fixed_strides: Option<Vec<usize>> = None;
+    let mut scan_trials = 0usize;
+    let mut timeout_sec = 60.0f64;
+    let mut out_dir = PathBuf::from("stride_nets");
+    let mut i = 5;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--std" => {
+                std_only = true;
+                i += 1;
+            }
+            "--hypercube" => {
+                prefix = StridePrefix::Hypercube;
+                i += 1;
+            }
+            "--prefix" => {
+                prefix = StridePrefix::parse(&args[i + 1]);
+                i += 2;
+            }
+            "--strides" => {
+                fixed_strides = Some(
+                    args[i + 1]
+                        .split(',')
+                        .map(|x| x.parse::<usize>().unwrap())
+                        .collect(),
+                );
+                i += 2;
+            }
+            "--scan" => {
+                scan_trials = args[i + 1].parse().unwrap();
+                i += 2;
+            }
+            "--timeout" => {
+                timeout_sec = args[i + 1].parse().unwrap();
+                i += 2;
+            }
+            "--out" => {
+                out_dir = PathBuf::from(&args[i + 1]);
+                i += 2;
+            }
+            flag => panic!("unknown stride-forge flag: {flag}"),
+        }
+    }
+    run_stride_forge(StrideForgeConfig {
+        n,
+        task,
+        depth,
+        std_only,
+        prefix,
+        fixed_strides,
+        scan_trials,
+        timeout_sec,
+        out_dir,
+    });
+}
+
+#[cfg(not(feature = "sat"))]
+fn cmd_stride_forge(_args: &[String]) {
+    panic!("stride-forge requires building with the default `sat` feature");
 }
 
 fn main() {
@@ -714,6 +799,7 @@ fn main() {
         "super-sat" => cmd_super_sat(&args),
         "prove-depth" => cmd_prove_depth(&args),
         "xor-forge" => cmd_xor_forge(&args),
+        "stride-forge" => cmd_stride_forge(&args),
         "xpollinate" => cmd_xpollinate(&args),
         "export" => cmd_export(&args),
         "verify" => cmd_verify(&args),
