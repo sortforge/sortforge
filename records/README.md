@@ -1,0 +1,14 @@
+# Verified Comparator Network Records
+
+Every network in `records/` is formally verified across all `2^N` binary inputs (exact `ClusterGroup64` enumeration, exhaustive `2^N` 0-1 evaluation, or CaDiCaL Tseitin UNSAT proof).
+
+## Classical (Unconstrained 2-Input CEs)
+- [`world_records/`](world_records/) — Record-setting sorting (`N=58..61`) and median (`N=29..64`) networks.
+- [`optimal_sort/`](optimal_sort/) — Optimal small-`N` sorting networks (`N=5..64`).
+- [`baselines/`](baselines/) — Small-`N` median and sorting baselines (`N=14..22`).
+
+## Hardware- & Protocol-Constrained
+- [`oblivious/`](oblivious/) — 42 Half-CE TFHE & MPC selection, ranked Top-K, halver, and trimmed-mean networks (`N=12..64`, up to `3.58×` live encrypted `TFHE-rs` speedup).
+- [`ckks/`](ckks/) — 28 constant-stride CKKS SIMD FHE networks minimizing `EvalSign` depth and Galois rotations (`N=12..256`, including strictly sub-Bitonic `Sort(32/64/128)`).
+- [`dpx/`](dpx/) — 13 Hopper/Blackwell (`sm_90+`) 3-input DPX sorting (`N=3..16`) and merging (`4x4`, `6x6`, `8x8`) networks (up to `+37.6%` on live H200 vs `cub::UnstablePairwiseSort`).
+- [`warp/`](warp/) — 183 Pure-XOR (`__shfl_xor_sync`) GPU warp networks for `cuVS CAGRA`/`FAISS`, `NSA`/`EAGLE-3`, and `DeepSeek-V3`/`Qwen3` MoE (up to `15.77×` vs CUB on live H200).

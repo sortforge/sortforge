@@ -1,0 +1,72 @@
+{
+  "name": "N16_Stream_Q8B8_SortedTop8_D10",
+  "N": 16,
+  "k": 8,
+  "r": 0,
+  "keep_size": 8,
+  "keep_lanes": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7
+  ],
+  "stream_k": 8,
+  "sorted_out": true,
+  "D": 10,
+  "shfl_calls": 10,
+  "bitonic_shfl": 10,
+  "speedup_vs_bitonic": 1.0,
+  "proof_type": "EXACT (9)*2^8 CaDiCaL UNSAT",
+  "proof_sec": 0.0045,
+  "indep_proof_sec": 0.0,
+  "proof_vars": 186,
+  "proof_clauses": 506,
+  "float_stress_trials": 1000,
+  "notes": "",
+  "layers": [
+    {
+      "mask": 1,
+      "dir_mask": "0x00006565"
+    },
+    {
+      "mask": 2,
+      "dir_mask": "0x0000c999"
+    },
+    {
+      "mask": 1,
+      "dir_mask": "0x00005955"
+    },
+    {
+      "mask": 4,
+      "dir_mask": "0x00002de1"
+    },
+    {
+      "mask": 2,
+      "dir_mask": "0x0000c636"
+    },
+    {
+      "mask": 1,
+      "dir_mask": "0x000059a6"
+    },
+    {
+      "mask": 8,
+      "dir_mask": "0x000000ff"
+    },
+    {
+      "mask": 4,
+      "dir_mask": "0x0000f0f0"
+    },
+    {
+      "mask": 2,
+      "dir_mask": "0x00006ccc"
+    },
+    {
+      "mask": 1,
+      "dir_mask": "0x0000a6aa"
+    }
+  ]
+}

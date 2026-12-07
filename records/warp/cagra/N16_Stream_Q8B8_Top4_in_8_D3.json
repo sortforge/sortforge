@@ -1,0 +1,44 @@
+{
+  "name": "N16_Stream_Q8B8_Top4_in_8_D3",
+  "N": 16,
+  "k": 4,
+  "r": 4,
+  "keep_size": 8,
+  "keep_lanes": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7
+  ],
+  "stream_k": 8,
+  "sorted_out": false,
+  "D": 3,
+  "shfl_calls": 3,
+  "bitonic_shfl": 10,
+  "speedup_vs_bitonic": 3.333,
+  "proof_type": "EXACT (9)*2^8 CaDiCaL UNSAT",
+  "proof_sec": 0.0032,
+  "indep_proof_sec": 0.0035,
+  "proof_vars": 88,
+  "proof_clauses": 198,
+  "float_stress_trials": 1000,
+  "notes": "",
+  "layers": [
+    {
+      "mask": 2,
+      "dir_mask": "0x000036c3"
+    },
+    {
+      "mask": 4,
+      "dir_mask": "0x00001ef0"
+    },
+    {
+      "mask": 8,
+      "dir_mask": "0x000000ff"
+    }
+  ]
+}

@@ -1,0 +1,60 @@
+{
+  "name": "N32_Stream_Q16B16_Top8_in_16_D5",
+  "N": 32,
+  "k": 8,
+  "r": 8,
+  "keep_size": 16,
+  "keep_lanes": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15
+  ],
+  "stream_k": 16,
+  "sorted_out": false,
+  "D": 5,
+  "shfl_calls": 5,
+  "bitonic_shfl": 15,
+  "speedup_vs_bitonic": 3.0,
+  "proof_type": "EXACT (17)*2^16 CaDiCaL UNSAT",
+  "proof_sec": 0.0091,
+  "indep_proof_sec": 0.0356,
+  "proof_vars": 304,
+  "proof_clauses": 714,
+  "float_stress_trials": 1000,
+  "notes": "3.00x fewer shuffles than Bitonic(32)! Pure Pow2Xor [1,2,4,8,16]!",
+  "layers": [
+    {
+      "mask": 1,
+      "dir_mask": "0x5aaaaaaa"
+    },
+    {
+      "mask": 2,
+      "dir_mask": "0xc666cccc"
+    },
+    {
+      "mask": 4,
+      "dir_mask": "0x1e3cf0f0"
+    },
+    {
+      "mask": 8,
+      "dir_mask": "0x01feff00"
+    },
+    {
+      "mask": 16,
+      "dir_mask": "0x0000ffff"
+    }
+  ]
+}

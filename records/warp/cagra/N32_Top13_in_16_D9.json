@@ -1,0 +1,76 @@
+{
+  "name": "N32_Top13_in_16_D9",
+  "N": 32,
+  "k": 13,
+  "r": 3,
+  "keep_size": 16,
+  "keep_lanes": [
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24,
+    25,
+    26,
+    27,
+    28,
+    29,
+    30,
+    31
+  ],
+  "stream_k": 0,
+  "sorted_out": false,
+  "D": 9,
+  "shfl_calls": 9,
+  "bitonic_shfl": 15,
+  "speedup_vs_bitonic": 1.667,
+  "proof_type": "EXACT 2^32 CaDiCaL UNSAT",
+  "proof_sec": 0.0115,
+  "indep_proof_sec": 0.0267,
+  "proof_vars": 512,
+  "proof_clauses": 1228,
+  "float_stress_trials": 1000,
+  "notes": "Algebraic Bitonic16-prefix D=8 + mask=16: proves Top-13-in-16 (and Top-12-in-16!) in D=9!",
+  "layers": [
+    {
+      "mask": 1,
+      "dir_mask": "0x66666666"
+    },
+    {
+      "mask": 2,
+      "dir_mask": "0x3c3c3c3c"
+    },
+    {
+      "mask": 1,
+      "dir_mask": "0x5a5a5a5a"
+    },
+    {
+      "mask": 4,
+      "dir_mask": "0x0ff00ff0"
+    },
+    {
+      "mask": 2,
+      "dir_mask": "0x33cc33cc"
+    },
+    {
+      "mask": 1,
+      "dir_mask": "0x55aa55aa"
+    },
+    {
+      "mask": 8,
+      "dir_mask": "0x00ffff00"
+    },
+    {
+      "mask": 4,
+      "dir_mask": "0x0f0ff0f0"
+    },
+    {
+      "mask": 16,
+      "dir_mask": "0xffff0000"
+    }
+  ]
+}

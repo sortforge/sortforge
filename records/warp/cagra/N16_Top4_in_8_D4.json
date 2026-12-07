@@ -1,0 +1,48 @@
+{
+  "name": "N16_Top4_in_8_D4",
+  "N": 16,
+  "k": 4,
+  "r": 4,
+  "keep_size": 8,
+  "keep_lanes": [
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15
+  ],
+  "stream_k": 0,
+  "sorted_out": false,
+  "D": 4,
+  "shfl_calls": 4,
+  "bitonic_shfl": 10,
+  "speedup_vs_bitonic": 2.5,
+  "proof_type": "EXACT 2^16 CaDiCaL UNSAT",
+  "proof_sec": 0.006,
+  "indep_proof_sec": 0.0063,
+  "proof_vars": 104,
+  "proof_clauses": 239,
+  "float_stress_trials": 1000,
+  "notes": "Algebraic Reverse-Hypercube H4 (actually proves Top-5-in-8 in D=4!)",
+  "layers": [
+    {
+      "mask": 1,
+      "dir_mask": "0x000055aa"
+    },
+    {
+      "mask": 2,
+      "dir_mask": "0x000033cc"
+    },
+    {
+      "mask": 4,
+      "dir_mask": "0x00000ff0"
+    },
+    {
+      "mask": 8,
+      "dir_mask": "0x0000ff00"
+    }
+  ]
+}

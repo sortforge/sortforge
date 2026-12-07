@@ -1,0 +1,64 @@
+{
+  "name": "N32_Stream_Q16B16_Top10_in_16_D6",
+  "N": 32,
+  "k": 10,
+  "r": 6,
+  "keep_size": 16,
+  "keep_lanes": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15
+  ],
+  "stream_k": 16,
+  "sorted_out": false,
+  "D": 6,
+  "shfl_calls": 6,
+  "bitonic_shfl": 15,
+  "speedup_vs_bitonic": 2.5,
+  "proof_type": "EXACT (17)*2^16 CaDiCaL UNSAT",
+  "proof_sec": 0.0105,
+  "indep_proof_sec": 0.0132,
+  "proof_vars": 368,
+  "proof_clauses": 868,
+  "float_stress_trials": 1000,
+  "notes": "ANN Recall@10 streaming Q16+B16 in D=6 shuffles (final mask=31)!",
+  "layers": [
+    {
+      "mask": 1,
+      "dir_mask": "0xaaaaaaaa"
+    },
+    {
+      "mask": 2,
+      "dir_mask": "0xcccccccc"
+    },
+    {
+      "mask": 4,
+      "dir_mask": "0xf0f0f0f0"
+    },
+    {
+      "mask": 8,
+      "dir_mask": "0xff00ff00"
+    },
+    {
+      "mask": 15,
+      "dir_mask": "0xff00ff00"
+    },
+    {
+      "mask": 31,
+      "dir_mask": "0x0000ffff"
+    }
+  ]
+}

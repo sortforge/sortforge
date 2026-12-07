@@ -1,0 +1,68 @@
+{
+  "name": "N32_Stream_Q16B16_Top12_in_16_D7",
+  "N": 32,
+  "k": 12,
+  "r": 4,
+  "keep_size": 16,
+  "keep_lanes": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15
+  ],
+  "stream_k": 16,
+  "sorted_out": false,
+  "D": 7,
+  "shfl_calls": 7,
+  "bitonic_shfl": 15,
+  "speedup_vs_bitonic": 2.143,
+  "proof_type": "EXACT (17)*2^16 CaDiCaL UNSAT",
+  "proof_sec": 0.0118,
+  "indep_proof_sec": 0.017,
+  "proof_vars": 432,
+  "proof_clauses": 1022,
+  "float_stress_trials": 1000,
+  "notes": "",
+  "layers": [
+    {
+      "mask": 1,
+      "dir_mask": "0xaaaaaaaa"
+    },
+    {
+      "mask": 2,
+      "dir_mask": "0xcccccccc"
+    },
+    {
+      "mask": 4,
+      "dir_mask": "0xf0f0f0f0"
+    },
+    {
+      "mask": 8,
+      "dir_mask": "0xdb24ff00"
+    },
+    {
+      "mask": 15,
+      "dir_mask": "0xff00ff00"
+    },
+    {
+      "mask": 5,
+      "dir_mask": "0xf0f0f0f0"
+    },
+    {
+      "mask": 31,
+      "dir_mask": "0x0000ffff"
+    }
+  ]
+}
