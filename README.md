@@ -1,8 +1,18 @@
 # sortforge
 
-Find, prove, and verify comparator networks — both classical optimal/record networks and hardware-constrained networks for GPU warps, Hopper/Blackwell DPX, CKKS SIMD FHE, and TFHE/MPC.
+Search, synthesis, verification, and optimality proving for comparator networks in Rust, CUDA, SAT, and Lean 4.
 
-Written in pure Rust and CUDA with CaDiCaL (and optional Kissat via `--features kissat`), plus machine-checked Lean 4 proofs (`0 sorry`) sealing exact median depth optimality `DM(1..16)` and optimal-depth size `M_6(10) = 24`, `M_7(12) = 29`.
+## Network families
+
+`sortforge` targets both classical unconstrained comparator networks and hardware-constrained topologies where standard compare-exchange models leave performance on the table:
+
+- **Classical sorting and selection** (`records/world_records/`, `records/optimal_sort/`): Unconstrained 2-input comparator networks minimizing depth or gate count for sorting and medians, alongside exact SAT/DRAT lower-bound proving and Lean 4 formalizations.
+- **GPU warp XOR networks** (`records/warp/`): Networks where every layer compares lanes separated by a single uniform XOR mask (`__shfl_xor_sync`), keeping top-k selection, streaming merges, and warp sorts in registers with no shared memory.
+- **3-input DPX networks** (`records/dpx/`): Sorting and merging networks built from 3-input `Sort3` gates (mapping to SM90+ `VIMNMX3` + `LOP3.LUT`) combined with 2-input gates to reduce depth and instruction count on Hopper/Blackwell GPUs.
+- **Constant-stride SIMD networks** (`records/ckks/`): Networks where each layer uses a fixed lane stride so all comparisons pack into SIMD `EvalSign` calls with minimal Galois rotations under CKKS FHE.
+- **Half-CE oblivious networks** (`records/oblivious/`): Selection, top-k, halver, and trimmed-mean networks that drop unused comparator outputs to cut gate and communication cost in TFHE and MPC.
+
+Every network in `records/` is verified across all `2^N` zero-one inputs (see [records/README.md](records/README.md)).
 
 ## Build
 
@@ -11,36 +21,16 @@ Written in pure Rust and CUDA with CaDiCaL (and optional Kissat via `--features 
 cargo build --release
 ```
 
-Pure Rust (no SAT FFI) builds with `cargo build --release --no-default-features`.
-
-## Usage
-
-```bash
-# Verify a classical or 3-input DPX network across all 2^N inputs
-./target/release/sortforge verify median records/world_records/Median_61_323_20.json
-./target/release/sortforge verify dpx    records/dpx/Sort_8_D4_I32.json
-
-# Prove median depth lower bounds with CNF + DRAT proofs
-./target/release/sortforge prove-depth median 10 5 --drat-dir /tmp/dm10
-
-# Synthesize Pure-XOR GPU warp networks (--sorted-blocks, --stream-k, --pow2)
-./target/release/sortforge xor-forge topk:8 32 5 --sorted-blocks 8 --pow2
-
-# Synthesize constant-stride CKKS SIMD FHE networks
-./target/release/sortforge stride-forge trimmed:2 12 6 --prefix sorted4
-
-# Synthesize Hopper/Blackwell 3-input DPX sorting and merging networks
-./target/release/sortforge dpx-forge sort 6 3 --max-insns 20 --out /tmp/dpx_sort6.json
-```
+Pass `--features kissat` to enable Kissat alongside CaDiCaL, or `--no-default-features` for a pure-Rust build without SAT FFI. Run `./target/release/sortforge --help` to list subcommands.
 
 ## Layout
 
-- `src/` — Core model (`network.rs`, `sat.rs`) organized into four pillars:
-  - `verify/` — Exact `ClusterGroup64` and bit-parallel `surf64` verifiers.
-  - `search/` — Evolutionary, CEGIS, and SAT local-search optimizers (`cegis_surf`, `super_sat`, `xpollinate`).
-  - `prove/` — Exact lower-bound SAT/DRAT prover (`median.rs`).
-  - `forge/` — Hardware-constrained SAT synthesizers (`xor.rs`, `stride.rs`, `dpx.rs`).
-- `cuda/` — GPU bit-parallel evaluator (`sortforge_surf64.cu`).
-- `proofs/` — Machine-checked Lean 4 median optimality theorems (`0 sorry`) and audited sharded proof certificates.
-- `records/` — Verified classical and hardware-constrained network catalog ([index](records/README.md)).
-- `scripts/` — Build scripts and standalone C++/Python proof and network verifiers.
+- `src/`: Core network and SAT types (`network.rs`, `sat.rs`) split into four modules:
+  - `verify/`: Exact `ClusterGroup64` and bit-parallel `surf64` verifiers.
+  - `search/`: Evolutionary, CEGIS, and SAT local-search optimizers.
+  - `prove/`: Exact SAT/DRAT depth and size lower-bound prover.
+  - `forge/`: Hardware-constrained SAT synthesizers (`xor`, `stride`, `dpx`).
+- `cuda/`: GPU bit-parallel evaluator (`sortforge_surf64.cu`).
+- `proofs/`: Lean 4 optimality proofs and proof certificates.
+- `records/`: Verified classical and hardware-constrained network catalog.
+- `scripts/`: Solver build helpers and standalone C++/Python verifiers.

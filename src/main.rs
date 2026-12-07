@@ -859,6 +859,11 @@ fn main() {
         "xpollinate" => cmd_xpollinate(&args),
         "export" => cmd_export(&args),
         "verify" => cmd_verify(&args),
-        other => panic!("unknown subcommand: {other}"),
+        "-h" | "--help" | "help" => print_usage(),
+        other => {
+            eprintln!("unknown subcommand: {other}\n");
+            print_usage();
+            std::process::exit(1);
+        }
     }
 }
