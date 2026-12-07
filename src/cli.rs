@@ -1155,7 +1155,9 @@ pub fn cmd_construct(args: &[String]) {
         }
     }
     let nw = build_constructive_sort(n).unwrap_or_else(|| {
-        eprintln!("unsupported constructive N={n} (supported: 48, 64, 80, 128, 256, 512, 1024)");
+        eprintln!(
+            "unsupported constructive N={n} (supported: 48, 52, 56, 60, 64, 80, 112, 128, 192, 208, 240, 256, 512, 1024)"
+        );
         std::process::exit(1);
     });
     let depth = compute_depth_pairs(n, &nw);

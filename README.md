@@ -6,7 +6,7 @@ Search, synthesis, verification, and optimality proving for comparator networks 
 
 `sortforge` targets both classical unconstrained comparator networks and hardware-constrained topologies where standard compare-exchange models leave performance on the table:
 
-- **Classical sorting and selection** (`records/world_records/`, `records/optimal_sort/`): Unconstrained 2-input comparator networks minimizing depth or gate count for sorting and medians, alongside exact SAT/DRAT lower-bound proving and Lean 4 formalizations.
+- **Classical sorting and selection** (`records/world_records/`, `records/optimal_sort/`, `records/constructive/`): Unconstrained 2-input comparator networks minimizing depth or gate count for sorting and medians, alongside constructive multi-way periodic merge networks (`Sort_52..1024`), exact SAT/DRAT lower-bound proving, and Lean 4 formalizations.
 - **GPU warp XOR networks** (`records/warp/`): Networks where every layer compares lanes separated by a single uniform XOR mask (`__shfl_xor_sync`), keeping top-k selection, streaming merges, and warp sorts in registers with no shared memory.
 - **3-input DPX networks** (`records/dpx/`): Sorting and merging networks built from 3-input `Sort3` gates (mapping to SM90+ `VIMNMX3` + `LOP3.LUT`) combined with 2-input gates to reduce depth and instruction count on Hopper/Blackwell GPUs.
 - **Constant-stride SIMD networks** (`records/ckks/`): Networks where each layer uses a fixed lane stride so all comparisons pack into SIMD `EvalSign` calls with minimal Galois rotations under CKKS FHE.
@@ -33,6 +33,6 @@ Pass `--features kissat` to enable Kissat alongside CaDiCaL, or `--no-default-fe
   - `prove/`: Exact SAT/DRAT depth and size lower-bound prover (with Active-Wire Lightcone pruning).
   - `forge/`: Hardware-constrained SAT synthesizers and constructive DPX builders (`xor`, `stride`, `dpx`, `stream`, `tier`).
 - `cuda/`: GPU bit-parallel evaluator (`sortforge_surf64.cu`).
-- `proofs/`: Pure core Lean 4 proofs (`MedianOptimality.lean`, `TripleKraft.lean` — zero external dependencies, zero `sorry`) and lower-bound certificates (`certificates/p3_20_ge_16.done`, `certificates/p3_27_ge_17.done` proving $P(3, 11) \ge 13$, $P(3, 16) \ge 14$, $P(3, 20) \ge 16$, $P(3, 27) \ge 17$, and raising 10 Bose–Nelson size lower bounds $S(20..32)$ including every $N \in [26, 32]$ even and odd).
+- `proofs/`: Pure core Lean 4 proofs (`MedianOptimality.lean`, `TripleKraft.lean`, `PeriodicMerge.lean` — zero external dependencies, zero `sorry`) and lower-bound certificates (`certificates/p3_20_ge_16.done`, `certificates/p3_27_ge_17.done` proving $P(3, 11) \ge 13$, $P(3, 16) \ge 14$, $P(3, 20) \ge 16$, $P(3, 27) \ge 17$, and raising 10 Bose–Nelson size lower bounds $S(20..32)$ including every $N \in [26, 32]$ even and odd).
 - `records/`: Verified classical and hardware-constrained network catalog.
 - `scripts/`: Solver build helpers, standalone verifiers, and research engines (`k3_lower_bound_prover.cpp`, `ckks_nextwave.py`, `bose_nelson_lower_bounds.cpp`, `symsinkhorn_sat.cpp`).
