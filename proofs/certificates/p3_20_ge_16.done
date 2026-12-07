@@ -1,0 +1,45 @@
+# Unconditional k = 3 Bose-Nelson Lower-Bound Proof Certificate
+# Prover: scripts/k3_lower_bound_prover.cpp (C++17, -O3 -Wall -Wextra -Werror)
+# Lean 4 Kernel Proof: proofs/TripleKraft.lean (pure core Lean 4.35.0, zero sorry)
+#
+# Summary of Unconditional Theorems:
+#   1. P(3, 16) >= 14  (unique H<=4 skeleton B_16 killed at Level 1 of Sealed-T2; 0 pass-through skeletons exist)
+#   2. P(3, 20) >= 16  (all 201 H<=5 binary shapes, all 102,739 Red skeletons including arbitrary & X3-only
+#                       pass-throughs: 200 cleanKilled, 1 sealedKilled, 53,751,866 leaves, 221,580,491 nodes,
+#                       FEASIBLE = 0; uses P(2, 19) >= 10 proved directly in Lean 4 via Phi2(initF2 19) = 608 > 512)
+#
+# Resulting New Bose-Nelson Sorting Network Size Lower Bounds S(N):
+#   From S(17) >= 66 + P(2, N) (2026 baseline) + P(3, 20) >= 16:
+#     S(20) >= 82  (was 81, +1)
+#     S(22) >= 93  (was 92, +1)
+#     S(24) >= 104 (was 103, +1)
+#     S(26) >= 115 (was 114, +1)
+#     S(28) >= 127 (was 126, +1)
+#     S(30) >= 139 (was 138, +1)
+#     S(32) >= 151 (was 150, +1)
+#   From S(11) = 35, S(12) = 39 + P(2, N) (Tomar 2026 v6 Corollary 1.3 baseline) + P(3, 20) >= 16:
+#     S(20) >= 79, S(22) >= 90, S(24) >= 101, S(26) >= 112, S(28) >= 124, S(30) >= 136, S(32) >= 148 (+1 each)
+
+=== Part A: Soundness Verification on All 21 Optimal Networks (Sort_3..16, Sort_32) ===
+Command: ./k3_lower_bound_prover --verify-real-nets records/optimal_sort
+Verified 21 real optimal networks in records/optimal_sort: total violations = 0
+
+=== Part B: Unconditional Proof of P(3, 16) >= 14 ===
+Command: ./k3_lower_bound_prover 16 13
+Binary shapes with H<=4: 1
+RESULT N=16 L=13: configs=1 P1Killed=0 cleanKilled=0 sealedKilled=1 leaves=0 nodes=0 FEASIBLE=0
+>>> UNCONDITIONALLY PROVED: P(3, 16) >= 14 <<<
+
+=== Part C: Unconditional Proof of P(3, 20) >= 16 (8 Shards Covering All 201 Shapes / 102,739 Skeletons) ===
+Command: for s in 0 1 2 3 4 5 6 7; do ./k3_lower_bound_prover 20 15 $s 8; done
+Shard 0/8: configs=12777 P1Killed=0 cleanKilled=26 sealedKilled=0 leaves=0        nodes=150758    FEASIBLE=0
+Shard 1/8: configs=12744 P1Killed=0 cleanKilled=25 sealedKilled=0 leaves=311      nodes=199888    FEASIBLE=0
+Shard 2/8: configs=14065 P1Killed=0 cleanKilled=25 sealedKilled=0 leaves=0        nodes=144014    FEASIBLE=0
+Shard 3/8: configs=15105 P1Killed=0 cleanKilled=25 sealedKilled=0 leaves=0        nodes=121229    FEASIBLE=0
+Shard 4/8: configs=10498 P1Killed=0 cleanKilled=25 sealedKilled=0 leaves=0        nodes=89308     FEASIBLE=0
+Shard 5/8: configs=11916 P1Killed=0 cleanKilled=25 sealedKilled=0 leaves=0        nodes=124901    FEASIBLE=0
+Shard 6/8: configs=12777 P1Killed=0 cleanKilled=24 sealedKilled=1 leaves=53751555 nodes=220622171 FEASIBLE=0
+Shard 7/8: configs=12857 P1Killed=0 cleanKilled=25 sealedKilled=0 leaves=0        nodes=128222    FEASIBLE=0
+-----------------------------------------------------------------------------------------------------------
+TOTAL:     configs=102739 P1Killed=0 cleanKilled=200 sealedKilled=1 leaves=53751866 nodes=221580491 FEASIBLE=0
+>>> UNCONDITIONALLY PROVED: P(3, 20) >= 16 <<<
