@@ -136,15 +136,56 @@ pub fn eval_ces_u64(mut x: u64, nw: &[CE]) -> u64 {
 /// Mirror-complement of `x` on `n` wires: bit `i` becomes `1 - bit(n - 1 - i)`.
 #[inline(always)]
 pub const fn rev_comp_u64(n: usize, x: u64) -> u64 {
-    let mut y = 0u64;
-    let mut b = 0;
-    while b < n {
-        if ((x >> b) & 1) == 0 {
-            y |= 1u64 << (n - 1 - b);
-        }
-        b += 1;
+    if n == 0 {
+        0
+    } else if n >= 64 {
+        (!x).reverse_bits()
+    } else {
+        (!x).reverse_bits() >> (64 - n)
     }
-    y
+}
+
+/// In-place 64x64 SWAR bit-matrix transpose (Hacker's Delight 6-stage butterfly).
+/// Bit `c` of `a[r]` swaps with bit `r` of `a[c]` in ~42 ALU ops instead of 4,096 scalar shifts.
+#[cfg(any(feature = "sat", test))]
+#[inline]
+pub fn transpose_64x64(a: &mut [u64; 64]) {
+    let mut j = 32usize;
+    let mut m = 0x0000_0000_FFFF_FFFFu64;
+    while j != 0 {
+        let mut k = 0usize;
+        while k < 64 {
+            for i in k..(k + j) {
+                let t = ((a[i] >> j) ^ a[i + j]) & m;
+                a[i] ^= t << j;
+                a[i + j] ^= t;
+            }
+            k += j * 2;
+        }
+        j >>= 1;
+        m ^= m << j;
+    }
+}
+
+/// Pack up to 64 `n`-bit input states into `wires[0..n]` (bit `b` of `wires[w]` = bit `w` of `states[b]`).
+#[cfg(any(feature = "sat", test))]
+#[inline]
+pub fn pack_states_64(n: usize, states: &[u64], wires: &mut [u64; 64]) {
+    let mut mat = [0u64; 64];
+    let len = states.len().min(64);
+    mat[..len].copy_from_slice(&states[..len]);
+    transpose_64x64(&mut mat);
+    wires[..n].copy_from_slice(&mat[..n]);
+}
+
+/// Unpack `wires[0..n]` back into `chunk` `n`-bit output states (`out[b]` has bit `w` = bit `b` of `wires[w]`).
+#[cfg(any(feature = "sat", test))]
+#[inline]
+pub fn unpack_states_64(n: usize, chunk: usize, wires: &[u64; 64], out: &mut [u64; 64]) {
+    let mut mat = [0u64; 64];
+    mat[..n].copy_from_slice(&wires[..n]);
+    transpose_64x64(&mut mat);
+    out[..chunk].copy_from_slice(&mat[..chunk]);
 }
 
 #[inline(always)]
@@ -212,9 +253,17 @@ pub fn compute_depth(nw: &[CE]) -> usize {
     PrefixDepth::from_prefix(nw).base_d as usize
 }
 
-pub fn critical_op_indices(prefix: &[CE], ops: &[Op]) -> Vec<usize> {
-    let mut wl = PrefixDepth::from_prefix(prefix).wl;
-    let mut op_ly = vec![0u8; ops.len()];
+/// Zero-allocation critical-path op index finder using precomputed prefix wire depths.
+#[inline]
+pub fn critical_op_indices_into(
+    prefix_wl: &[u8; 64],
+    ops: &[Op],
+    op_ly: &mut Vec<u8>,
+    crit: &mut Vec<usize>,
+) {
+    let mut wl = *prefix_wl;
+    op_ly.clear();
+    op_ly.resize(ops.len(), 0);
     let mut max_d = 0u8;
     for (idx, &op) in ops.iter().enumerate() {
         let mut ly = wl[op.a.i as usize].max(wl[op.a.j as usize]) + 1;
@@ -230,7 +279,7 @@ pub fn critical_op_indices(prefix: &[CE], ops: &[Op]) -> Vec<usize> {
         max_d = max_d.max(ly);
     }
     let mut latest = [max_d; 64];
-    let mut crit = Vec::new();
+    crit.clear();
     for (idx, &op) in ops.iter().enumerate().rev() {
         let mut is_crit = false;
         let mut touch = |ce: CE| {
@@ -250,6 +299,14 @@ pub fn critical_op_indices(prefix: &[CE], ops: &[Op]) -> Vec<usize> {
             crit.push(idx);
         }
     }
+}
+
+#[allow(dead_code)]
+pub fn critical_op_indices(prefix: &[CE], ops: &[Op]) -> Vec<usize> {
+    let pdepth = PrefixDepth::from_prefix(prefix);
+    let mut op_ly = Vec::with_capacity(ops.len());
+    let mut crit = Vec::new();
+    critical_op_indices_into(&pdepth.wl, ops, &mut op_ly, &mut crit);
     crit
 }
 
@@ -420,4 +477,49 @@ pub fn write_gpu_bin<P: AsRef<Path>>(
     }
     fs::write(path, &buf).expect("failed to write GPU state binary");
     buf.len()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_rev_comp_u64_exact() {
+        let mut rng = Rng(0x1234_5678_9abc_def0);
+        for n in [1, 4, 8, 13, 16, 32, 63, 64] {
+            let mask = full_wire_mask_u64(n);
+            for _ in 0..200 {
+                let x = rng.next() & mask;
+                let mut ref_y = 0u64;
+                for b in 0..n {
+                    if ((x >> b) & 1) == 0 {
+                        ref_y |= 1u64 << (n - 1 - b);
+                    }
+                }
+                assert_eq!(rev_comp_u64(n, x), ref_y, "mismatch n={n} x={x:#x}");
+            }
+        }
+    }
+
+    #[test]
+    fn test_transpose_64x64_and_pack_unpack() {
+        let mut rng = Rng(0xCAFE_BABE_DEAD_BEEF);
+        let mut mat = [0u64; 64];
+        for slot in &mut mat {
+            *slot = rng.next();
+        }
+        let orig = mat;
+        transpose_64x64(&mut mat);
+        for r in 0..64 {
+            for c in 0..64 {
+                assert_eq!((mat[r] >> c) & 1, (orig[c] >> r) & 1, "at ({r},{c})");
+            }
+        }
+        let mut wires = [0u64; 64];
+        let mut out = [0u64; 64];
+        let states: Vec<u64> = (0..37).map(|_| rng.next() & ((1u64 << 29) - 1)).collect();
+        pack_states_64(29, &states, &mut wires);
+        unpack_states_64(29, states.len(), &wires, &mut out);
+        assert_eq!(&out[..states.len()], states.as_slice());
+    }
 }

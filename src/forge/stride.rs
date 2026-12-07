@@ -9,11 +9,20 @@
 //!   - Strictly generalizes Bitonic Sort (`d = 2^j`), `Pow2Xor`, and Batcher Odd-Even Merge
 //!     to arbitrary strides `d in 1..(N - 1)` and arbitrary (even non-power-of-2) `N`.
 
-use crate::forge::xor::XorTask;
+use crate::forge::xor::{check_task_bad_64, XorTask};
 use crate::sat::{FLit, Sat};
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::time::Instant;
+
+const BASIS_64: [u64; 6] = [
+    0xAAAA_AAAA_AAAA_AAAA,
+    0xCCCC_CCCC_CCCC_CCCC,
+    0xF0F0_F0F0_F0F0_F0F0,
+    0xFF00_FF00_FF00_FF00,
+    0xFFFF_0000_FFFF_0000,
+    0xFFFF_FFFF_0000_0000,
+];
 
 #[derive(Clone, Debug)]
 struct StrideLayer {
@@ -50,6 +59,7 @@ fn eval_stride_u64(n: usize, mut x: u64, layers: &[StrideLayer]) -> u64 {
     x
 }
 
+#[allow(dead_code)]
 fn check_stride_output_ok(n: usize, task: XorTask, x: u64, y: u64) -> bool {
     let w = x.count_ones() as usize;
     match task {
@@ -128,13 +138,59 @@ fn verify_stride_exact(n: usize, task: XorTask, layers: &[StrideLayer]) -> Resul
         assert!(ly.active_lo < (1u64 << (n - ly.stride)));
     }
 
-    // Fast path for N <= 16: exhaustive 2^N scan in < 1ms!
+    // Fast path for N <= 16: 64-way bit-parallel SWAR exhaustive 2^N scan!
     if n <= 16 {
         let mut bad = Vec::new();
-        for x in 0u64..(1u64 << n) {
-            let y = eval_stride_u64(n, x, layers);
-            if !check_stride_output_ok(n, task, x, y) {
-                bad.push(x);
+        let mut wires = [0u64; 64];
+        let eval_layers = |wires: &mut [u64; 64]| {
+            for ly in layers {
+                let d = ly.stride;
+                let mut m = ly.active_lo;
+                let flip = ly.flip_lo;
+                while m != 0 {
+                    let i = m.trailing_zeros() as usize;
+                    m &= m - 1;
+                    let j = i + d;
+                    let a = wires[i];
+                    let b = wires[j];
+                    let mn = a & b;
+                    let mx = a | b;
+                    if ((flip >> i) & 1) != 0 {
+                        wires[i] = mx;
+                        wires[j] = mn;
+                    } else {
+                        wires[i] = mn;
+                        wires[j] = mx;
+                    }
+                }
+            }
+        };
+        if n < 6 {
+            let valid = (1u64 << (1usize << n)) - 1;
+            for (w, slot) in wires.iter_mut().enumerate().take(n) {
+                *slot = BASIS_64[w] & valid;
+            }
+            eval_layers(&mut wires);
+            let mut bm = check_task_bad_64(n, task, &wires, 0, valid);
+            while bm != 0 && bad.len() < 16 {
+                let lane = bm.trailing_zeros() as u64;
+                bm &= bm - 1;
+                bad.push(lane);
+            }
+        } else {
+            let hi_count = 1u64 << (n - 6);
+            for hi in 0..hi_count {
+                wires[..6].copy_from_slice(&BASIS_64);
+                for w in 6..n {
+                    wires[w] = if ((hi >> (w - 6)) & 1) != 0 { !0u64 } else { 0 };
+                }
+                eval_layers(&mut wires);
+                let mut bm = check_task_bad_64(n, task, &wires, hi, !0u64);
+                while bm != 0 && bad.len() < 16 {
+                    let lane = bm.trailing_zeros() as u64;
+                    bm &= bm - 1;
+                    bad.push((hi << 6) | lane);
+                }
                 if bad.len() >= 16 {
                     break;
                 }
@@ -578,10 +634,23 @@ fn solve_stride_once(
                 raw.push(v);
             }
             sat.add_clause(&raw);
-            for a in 0..raw.len() {
-                for b in (a + 1)..raw.len() {
-                    sat.add_clause(&[-raw[a], -raw[b]]);
+            if raw.len() <= 8 {
+                for a in 0..raw.len() {
+                    for b in (a + 1)..raw.len() {
+                        sat.add_clause(&[-raw[a], -raw[b]]);
+                    }
                 }
+            } else {
+                let mut sp = sat.new_var();
+                sat.add_clause(&[-raw[0], sp]);
+                for &vk in &raw[1..(raw.len() - 1)] {
+                    let sc = sat.new_var();
+                    sat.add_clause(&[-vk, sc]);
+                    sat.add_clause(&[-sp, sc]);
+                    sat.add_clause(&[-vk, -sp]);
+                    sp = sc;
+                }
+                sat.add_clause(&[-raw[raw.len() - 1], -sp]);
             }
         }
 
@@ -625,29 +694,43 @@ fn solve_stride_once(
         sel.push(srow);
     }
 
-    // Helper: `idle[k][w]` = true iff wire `w` participates in NO comparator in layer `k`.
-    // Equivalently, `busy[k][w]` = OR of all incident `g_asc`/`g_desc` on wire `w` in layer `k`.
+    // Helper: `busy[k][w]` = OR of all incident `g_asc`/`g_desc` on wire `w` in layer `k`.
+    // Also pre-record sparse incident neighbor lists so `add_vec` avoids scanning all `n` wires!
     let mut busy = vec![vec![FLit::False; n]; d_rem];
+    let mut inc_hi: Vec<Vec<Vec<(usize, FLit, FLit)>>> = vec![vec![Vec::new(); n]; d_rem];
+    let mut inc_lo: Vec<Vec<Vec<(usize, FLit, FLit)>>> = vec![vec![Vec::new(); n]; d_rem];
     for k in 0..d_rem {
         for w in 0..n {
             let mut inc = Vec::new();
             for j in (w + 1)..n {
-                if g_asc[k][w][j] != FLit::False {
-                    inc.push(g_asc[k][w][j]);
-                }
-                if g_desc[k][w][j] != FLit::False {
-                    inc.push(g_desc[k][w][j]);
+                let ga = g_asc[k][w][j];
+                let gd = g_desc[k][w][j];
+                if ga != FLit::False || gd != FLit::False {
+                    inc_hi[k][w].push((j, ga, gd));
+                    if ga != FLit::False {
+                        inc.push(ga);
+                    }
+                    if gd != FLit::False {
+                        inc.push(gd);
+                    }
                 }
             }
             for i in 0..w {
-                if g_asc[k][i][w] != FLit::False {
-                    inc.push(g_asc[k][i][w]);
-                }
-                if g_desc[k][i][w] != FLit::False {
-                    inc.push(g_desc[k][i][w]);
+                let ga = g_asc[k][i][w];
+                let gd = g_desc[k][i][w];
+                if ga != FLit::False || gd != FLit::False {
+                    inc_lo[k][w].push((i, ga, gd));
+                    if ga != FLit::False {
+                        inc.push(ga);
+                    }
+                    if gd != FLit::False {
+                        inc.push(gd);
+                    }
                 }
             }
-            if !inc.is_empty() {
+            if inc.len() == 1 {
+                busy[k][w] = inc[0];
+            } else if !inc.is_empty() {
                 let bv = sat.new_var();
                 let mut cl = vec![-bv];
                 for &lit in &inc {
@@ -683,24 +766,26 @@ fn solve_stride_once(
             let mut nxt: Vec<FLit> = Vec::with_capacity(n);
             for i in 0..n {
                 let vi = cur[i];
+                let b = busy[k][i];
+                if b == FLit::False {
+                    nxt.push(vi);
+                    continue;
+                }
                 let vn = FLit::Lit(sat.new_var());
                 // If idle (!busy[k][i]): vn == vi
-                let b = busy[k][i];
                 sat.add_fclause(&[b, vi.neg(), vn]);
                 sat.add_fclause(&[b, vi, vn.neg()]);
 
                 // Pairs (i, j) with j > i:
                 // - asc (i -> min): vn = vi & vj
                 // - desc (i -> max): vn = vi | vj
-                for j in (i + 1)..n {
+                for &(j, ga, gd) in &inc_hi[k][i] {
                     let vj = cur[j];
-                    let ga = g_asc[k][i][j];
                     if ga != FLit::False {
                         sat.add_fclause(&[ga.neg(), vi, vn.neg()]);
                         sat.add_fclause(&[ga.neg(), vj, vn.neg()]);
                         sat.add_fclause(&[ga.neg(), vi.neg(), vj.neg(), vn]);
                     }
-                    let gd = g_desc[k][i][j];
                     if gd != FLit::False {
                         sat.add_fclause(&[gd.neg(), vi.neg(), vn]);
                         sat.add_fclause(&[gd.neg(), vj.neg(), vn]);
@@ -710,15 +795,13 @@ fn solve_stride_once(
                 // Pairs (j, i) with j < i:
                 // - asc (i -> max): vn = vj | vi
                 // - desc (i -> min): vn = vj & vi
-                for j in 0..i {
+                for &(j, ga, gd) in &inc_lo[k][i] {
                     let vj = cur[j];
-                    let ga = g_asc[k][j][i];
                     if ga != FLit::False {
                         sat.add_fclause(&[ga.neg(), vj.neg(), vn]);
                         sat.add_fclause(&[ga.neg(), vi.neg(), vn]);
                         sat.add_fclause(&[ga.neg(), vj, vi, vn.neg()]);
                     }
-                    let gd = g_desc[k][j][i];
                     if gd != FLit::False {
                         sat.add_fclause(&[gd.neg(), vj, vn.neg()]);
                         sat.add_fclause(&[gd.neg(), vi, vn.neg()]);
@@ -1006,31 +1089,63 @@ pub fn run_stride_forge(cfg: StrideForgeConfig) {
         schedules.push(sched);
     }
 
+    let threads = std::thread::available_parallelism()
+        .map(|t| t.get())
+        .unwrap_or(4)
+        .min(schedules.len().max(1));
     println!(
-        "=== stride-forge SCAN {} (N={n}, D={}, d_rem={d_rem}, {} schedules, {:.1}s each) ===",
+        "=== stride-forge SCAN {} (N={n}, D={}, d_rem={d_rem}, {} schedules, {:.1}s each, {threads} threads) ===",
         cfg.task.name(),
         cfg.depth,
         schedules.len(),
         cfg.timeout_sec
     );
-    let (mut unsat, mut to) = (0usize, 0usize);
-    for (idx, sched) in schedules.iter().enumerate() {
-        match solve_stride_once(&cfg, Some(sched), true) {
-            Some(true) => {
-                println!(
-                    "  [SCAN {}/{}] FOUND VERIFIED StrideNet on strides={sched:?}!",
-                    idx + 1,
-                    schedules.len()
-                );
-                return;
-            }
-            Some(false) => unsat += 1,
-            None => to += 1,
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    let next_idx = AtomicUsize::new(0);
+    let found = AtomicBool::new(false);
+    let unsat = AtomicUsize::new(0);
+    let to = AtomicUsize::new(0);
+    let sched_ref = &schedules;
+    let cfg_ref = &cfg;
+    std::thread::scope(|s| {
+        for _ in 0..threads {
+            s.spawn(|| loop {
+                if found.load(Ordering::Relaxed) {
+                    break;
+                }
+                let idx = next_idx.fetch_add(1, Ordering::Relaxed);
+                if idx >= sched_ref.len() {
+                    break;
+                }
+                let sched = &sched_ref[idx];
+                match solve_stride_once(cfg_ref, Some(sched), true) {
+                    Some(true) => {
+                        if !found.swap(true, Ordering::SeqCst) {
+                            println!(
+                                "  [SCAN {}/{}] FOUND VERIFIED StrideNet on strides={sched:?}!",
+                                idx + 1,
+                                sched_ref.len()
+                            );
+                        }
+                        break;
+                    }
+                    Some(false) => {
+                        unsat.fetch_add(1, Ordering::Relaxed);
+                    }
+                    None => {
+                        to.fetch_add(1, Ordering::Relaxed);
+                    }
+                }
+            });
         }
+    });
+    if !found.load(Ordering::Relaxed) {
+        println!(
+            "=== SCAN DONE {} (N={n}, D={}): 0 SAT ({} UNSAT, {} timeout) ===",
+            cfg.task.name(),
+            cfg.depth,
+            unsat.load(Ordering::Relaxed),
+            to.load(Ordering::Relaxed)
+        );
     }
-    println!(
-        "=== SCAN DONE {} (N={n}, D={}): 0 SAT ({unsat} UNSAT, {to} timeout) ===",
-        cfg.task.name(),
-        cfg.depth
-    );
 }

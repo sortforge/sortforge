@@ -2,15 +2,21 @@
 //! with Hamming weight-window reachability pruning during every cluster merge.
 
 use crate::network::{rev_comp_u64, sorted_target_u64, Mode, CE};
-use std::collections::HashSet;
 
-/// Linear-time comparator application on a sorted, deduplicated slice of `u64` bitvectors.
-fn apply_ce_sorted(patterns: &mut Vec<u64>, ce: CE) {
+/// Linear-time comparator application on a sorted, deduplicated slice of `u64` bitvectors
+/// reusing caller-provided scratch buffers to eliminate per-CE heap allocations.
+pub fn apply_ce_sorted_bufs(
+    patterns: &mut Vec<u64>,
+    ce: CE,
+    swapped: &mut Vec<u64>,
+    kept: &mut Vec<u64>,
+    res: &mut Vec<u64>,
+) {
     let p = 1u64 << ce.i;
     let q = 1u64 << ce.j;
     let mask = p | q;
-    let mut swapped = Vec::new();
-    let mut kept = Vec::with_capacity(patterns.len());
+    swapped.clear();
+    kept.clear();
     for &x in patterns.iter() {
         if (x & mask) == p {
             swapped.push(x ^ mask);
@@ -22,29 +28,42 @@ fn apply_ce_sorted(patterns: &mut Vec<u64>, ce: CE) {
         return;
     }
     // `swapped` stays strictly increasing because `x ^ mask = x - p + q` adds constant `q - p`.
-    let mut res = Vec::with_capacity(kept.len() + swapped.len());
+    res.clear();
+    res.reserve(kept.len() + swapped.len());
     let (mut i, mut j) = (0usize, 0usize);
-    let mut push_unique = |v: u64| {
-        if res.last() != Some(&v) {
-            res.push(v);
-        }
-    };
+    let mut last = u64::MAX;
+    let mut has_last = false;
     while i < kept.len() && j < swapped.len() {
-        if kept[i] < swapped[j] {
-            push_unique(kept[i]);
+        let v = if kept[i] < swapped[j] {
+            let x = kept[i];
             i += 1;
+            x
         } else {
-            push_unique(swapped[j]);
+            let x = swapped[j];
             j += 1;
+            x
+        };
+        if !has_last || v != last {
+            res.push(v);
+            last = v;
+            has_last = true;
         }
     }
     for &v in &kept[i..] {
-        push_unique(v);
+        if !has_last || v != last {
+            res.push(v);
+            last = v;
+            has_last = true;
+        }
     }
     for &v in &swapped[j..] {
-        push_unique(v);
+        if !has_last || v != last {
+            res.push(v);
+            last = v;
+            has_last = true;
+        }
     }
-    *patterns = res;
+    std::mem::swap(patterns, res);
 }
 
 /// Exact connected-component output tracker (`N <= 64`).
@@ -58,6 +77,9 @@ struct ClusterGroup64 {
     wt_range: Option<(usize, usize)>,
     max_cluster_cap: usize,
     pub overflowed: bool,
+    scratch_swapped: Vec<u64>,
+    scratch_kept: Vec<u64>,
+    scratch_res: Vec<u64>,
 }
 
 impl ClusterGroup64 {
@@ -70,6 +92,9 @@ impl ClusterGroup64 {
             wt_range: None,
             max_cluster_cap: 2_500_000,
             overflowed: false,
+            scratch_swapped: Vec::new(),
+            scratch_kept: Vec::new(),
+            scratch_res: Vec::new(),
         }
     }
 
@@ -188,7 +213,13 @@ impl ClusterGroup64 {
             merged.sort_unstable();
             self.clusters[ci] = merged;
         }
-        apply_ce_sorted(&mut self.clusters[ci], ce);
+        apply_ce_sorted_bufs(
+            &mut self.clusters[ci],
+            ce,
+            &mut self.scratch_swapped,
+            &mut self.scratch_kept,
+            &mut self.scratch_res,
+        );
     }
 
     /// Dependency-aware minimum-product cluster joining:
@@ -331,10 +362,11 @@ pub fn compute_prefix_outputs_u64(
                 return None;
             }
             let states = cg.materialize_all(max_states)?;
-            let is_sym = sym && n % 2 == 0 && {
-                let set: HashSet<u64> = states.iter().copied().collect();
-                states.iter().all(|&x| set.contains(&rev_comp_u64(n, x)))
-            };
+            let is_sym = sym
+                && n % 2 == 0
+                && states
+                    .iter()
+                    .all(|&x| states.binary_search(&rev_comp_u64(n, x)).is_ok());
             let filtered = states
                 .into_iter()
                 .filter(|&x| {

@@ -6,10 +6,11 @@
 //! is 100% CaDiCaL-UNSAT proven across all `2^N` binary inputs.
 
 use crate::network::{
-    compute_depth, count_ops_ce, critical_op_indices, flatten_ops, rev_comp_u64, save_json,
+    compute_depth, count_ops_ce, critical_op_indices_into, flatten_ops, rev_comp_u64, save_json,
     sorted_target_u64, Op, PrefixDepth, CE,
 };
 use crate::sat::verify_cadical_sort_cex;
+use crate::verify::surf64::{apply_ops_256, apply_ops_256_pair, check_bad_256, Vec256};
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -30,9 +31,10 @@ impl Rng {
         self.0 = x;
         x
     }
+    /// Lemire multiply-high range reduction (single MULQ, zero DIVQ).
     #[inline(always)]
     fn usize(&mut self, bound: usize) -> usize {
-        (self.next() as usize) % bound
+        ((self.next() as u128 * bound as u128) >> 64) as usize
     }
 }
 
@@ -66,53 +68,68 @@ fn eval_full_one(n: usize, nw: &[CE], mut x: u64) -> bool {
     is_sorted_u64(n, x)
 }
 
+const CKPT_STRIDE: usize = 8;
+
 #[derive(Clone)]
-struct Block64 {
-    wires: [u64; 64],
-    valid_mask: u64,
+struct Block256 {
+    wires: [Vec256; 64],
+    valid_mask: Vec256,
     count: usize,
 }
 
-impl Block64 {
+impl Block256 {
     fn empty() -> Self {
         Self {
-            wires: [0u64; 64],
-            valid_mask: 0,
+            wires: [Vec256::zero(); 64],
+            valid_mask: Vec256::zero(),
             count: 0,
         }
     }
 
     #[inline(always)]
-    fn push(&mut self, n: usize, pat: u64) -> bool {
-        if self.count >= 64 {
+    fn push(&mut self, pat: u64) -> bool {
+        if self.count >= 256 {
             return false;
         }
         let lane = self.count;
-        let bit = 1u64 << lane;
-        for (w, wire) in self.wires.iter_mut().enumerate().take(n) {
-            if ((pat >> w) & 1) != 0 {
-                *wire |= bit;
-            }
+        let word = lane >> 6;
+        let bit = 1u64 << (lane & 63);
+        let mut m = pat;
+        while m != 0 {
+            self.wires[m.trailing_zeros() as usize].0[word] |= bit;
+            m &= m - 1;
         }
-        self.valid_mask |= bit;
+        self.valid_mask.set_lane(lane);
         self.count += 1;
         true
     }
 }
 
 #[derive(Clone)]
-struct CegisOracle64 {
+struct CegisOracle256 {
     n: usize,
-    blocks: Vec<Block64>,
+    sym: bool,
+    blocks: Vec<Block256>,
     seen: HashSet<u64>,
+    evict_lane: usize,
+    b0_ckpts: Vec<Vec256>,
+    b0_ckpt_ops: usize,
+    d0: [Vec256; 64],
+    d1: [Vec256; 64],
 }
 
-impl CegisOracle64 {
-    fn new(n: usize, initial: &[u64]) -> Self {
+impl CegisOracle256 {
+    fn new(n: usize, sym: bool, initial: &[u64]) -> Self {
         let mut o = Self {
             n,
+            sym,
             blocks: Vec::new(),
             seen: HashSet::with_capacity(initial.len().max(256) * 2),
+            evict_lane: 0,
+            b0_ckpts: Vec::new(),
+            b0_ckpt_ops: 0,
+            d0: [Vec256::zero(); 64],
+            d1: [Vec256::zero(); 64],
         };
         for &p in initial {
             o.insert_pattern(p, false);
@@ -120,93 +137,165 @@ impl CegisOracle64 {
         o
     }
 
+    #[inline(always)]
+    fn invalidate_b0_ckpts(&mut self) {
+        self.b0_ckpt_ops = 0;
+    }
+
+    #[inline]
+    fn sync_b0_checkpoints(&mut self, ops: &[Op], from_op: usize) {
+        if self.blocks.is_empty() {
+            self.b0_ckpt_ops = 0;
+            return;
+        }
+        let n = self.n;
+        let num_ckpts = (ops.len() / CKPT_STRIDE) + 1;
+        let start_c = if self.b0_ckpt_ops == 0 {
+            0
+        } else {
+            (from_op / CKPT_STRIDE).min(self.b0_ckpt_ops / CKPT_STRIDE)
+        };
+        self.b0_ckpts.resize(num_ckpts * n, Vec256::zero());
+        if start_c == 0 {
+            self.d0[..n].copy_from_slice(&self.blocks[0].wires[..n]);
+            self.b0_ckpts[..n].copy_from_slice(&self.d0[..n]);
+        } else {
+            let off = start_c * n;
+            self.d0[..n].copy_from_slice(&self.b0_ckpts[off..(off + n)]);
+        }
+        for c in start_c..(num_ckpts - 1) {
+            let beg = c * CKPT_STRIDE;
+            apply_ops_256(&mut self.d0, &ops[beg..(beg + CKPT_STRIDE)], self.sym);
+            let off = (c + 1) * n;
+            self.b0_ckpts[off..(off + n)].copy_from_slice(&self.d0[..n]);
+        }
+        self.b0_ckpt_ops = ops.len().max(1);
+    }
+
     fn insert_pattern(&mut self, pat: u64, promote_front: bool) -> bool {
         if is_sorted_u64(self.n, pat) || !self.seen.insert(pat) {
             return false;
         }
-        if self.blocks.is_empty() || self.blocks.last().unwrap().count == 64 {
-            self.blocks.push(Block64::empty());
+        if self.blocks.is_empty() || self.blocks.last().unwrap().count == 256 {
+            self.blocks.push(Block256::empty());
         }
         let last_idx = self.blocks.len() - 1;
         let lane = self.blocks[last_idx].count;
-        self.blocks[last_idx].push(self.n, pat);
-        if promote_front && last_idx > 0 {
-            // Swap the newly inserted pattern into lane 0 of block 0 (evicting lane 63 of block 0)
-            // if block 0 is full, so fresh SAT witnesses are ALWAYS checked first!
-            if self.blocks[0].count == 64 {
+        self.blocks[last_idx].push(pat);
+        if last_idx == 0 {
+            self.invalidate_b0_ckpts();
+        } else if promote_front {
+            if self.blocks[0].count == 256 {
+                let ev = self.evict_lane;
+                self.evict_lane = (ev + 1) & 255;
+                let (ew, eb) = (ev >> 6, ev & 63);
+                let (lw, lb) = (lane >> 6, lane & 63);
                 let (b0, bl) = self.blocks.split_at_mut(last_idx);
-                let m0 = 1u64 << 63;
-                let ml = 1u64 << lane;
-                let shift = 63 - lane;
                 for w in 0..self.n {
-                    let o0 = b0[0].wires[w];
-                    let ol = bl[0].wires[w];
-                    b0[0].wires[w] = (o0 & !m0) | ((ol & ml) << shift);
-                    bl[0].wires[w] = (ol & !ml) | ((o0 & m0) >> shift);
+                    let v0 = (b0[0].wires[w].0[ew] >> eb) & 1;
+                    let vl = (bl[0].wires[w].0[lw] >> lb) & 1;
+                    if v0 != vl {
+                        b0[0].wires[w].0[ew] ^= 1u64 << eb;
+                        bl[0].wires[w].0[lw] ^= 1u64 << lb;
+                    }
                 }
             } else {
                 self.blocks.swap(0, last_idx);
             }
+            self.invalidate_b0_ckpts();
         }
         true
     }
 
     #[inline(always)]
-    fn eval_block(&self, blk: &Block64, ops: &[Op]) -> ([u64; 64], u64) {
-        let mut d = blk.wires;
-        for &op in ops {
-            let (i1, j1) = (op.a.i as usize, op.a.j as usize);
-            let (x, y) = (d[i1], d[j1]);
-            d[i1] = x & y;
-            d[j1] = x | y;
-            if op.b != op.a {
-                let (i2, j2) = (op.b.i as usize, op.b.j as usize);
-                let (x2, y2) = (d[i2], d[j2]);
-                d[i2] = x2 & y2;
-                d[j2] = x2 | y2;
-            }
-        }
-        let mut bad = 0u64;
-        for k in 0..(self.n - 1) {
-            bad |= d[k] & !d[k + 1];
-        }
-        (d, bad & blk.valid_mask)
+    fn eval_b0_from_ckpt(&mut self, ops: &[Op], first_mut: usize) -> Vec256 {
+        let n = self.n;
+        let start_op = if self.b0_ckpt_ops > 0 {
+            let max_c = (self.b0_ckpts.len() / n).saturating_sub(1);
+            let c = (first_mut / CKPT_STRIDE).min(max_c);
+            let off = c * n;
+            self.d0[..n].copy_from_slice(&self.b0_ckpts[off..(off + n)]);
+            c * CKPT_STRIDE
+        } else {
+            self.d0[..n].copy_from_slice(&self.blocks[0].wires[..n]);
+            0
+        };
+        apply_ops_256(&mut self.d0, &ops[start_op..], self.sym);
+        check_bad_256(&self.d0, n, 0, 0, self.blocks[0].valid_mask)
     }
 
     #[inline]
     fn bump(&mut self, blk_idx: usize, lane: usize) {
         if blk_idx == 0 {
-            if lane > 0 {
-                let (m0, m1) = (1u64 << (lane - 1), 1u64 << lane);
-                let keep = !(m0 | m1);
-                for slot in &mut self.blocks[0].wires[..self.n] {
-                    let old = *slot;
-                    *slot = (old & keep) | ((old & m1) >> 1) | ((old & m0) << 1);
-                }
-            }
-        } else if blk_idx == 1 && self.blocks[0].count == 64 {
-            let (m0, m1, shift) = (1u64 << 63, 1u64 << lane, 63 - lane);
+            return;
+        }
+        if blk_idx == 1 && self.blocks[0].count == 256 {
+            let ev = self.evict_lane;
+            self.evict_lane = (ev + 1) & 255;
+            let (ew, eb) = (ev >> 6, ev & 63);
+            let (lw, lb) = (lane >> 6, lane & 63);
             let (b0, b1) = self.blocks.split_at_mut(1);
             for (s0, s1) in b0[0].wires[..self.n]
                 .iter_mut()
                 .zip(&mut b1[0].wires[..self.n])
             {
-                let (o0, o1) = (*s0, *s1);
-                *s0 = (o0 & !m0) | ((o1 & m1) << shift);
-                *s1 = (o1 & !m1) | ((o0 & m0) >> shift);
+                let v0 = (s0.0[ew] >> eb) & 1;
+                let v1 = (s1.0[lw] >> lb) & 1;
+                if v0 != v1 {
+                    s0.0[ew] ^= 1u64 << eb;
+                    s1.0[lw] ^= 1u64 << lb;
+                }
             }
+            self.invalidate_b0_ckpts();
         } else if blk_idx > 1 {
             let dst = blk_idx - blk_idx.div_ceil(4);
             self.blocks.swap(blk_idx, dst);
+            if dst == 0 {
+                self.invalidate_b0_ckpts();
+            }
         }
     }
 
     #[inline]
     fn is_valid(&mut self, ops: &[Op]) -> bool {
-        for bi in 0..self.blocks.len() {
-            let (_, bad) = self.eval_block(&self.blocks[bi], ops);
-            if bad != 0 {
-                self.bump(bi, bad.trailing_zeros() as usize);
+        self.is_valid_from(ops, 0)
+    }
+
+    #[inline]
+    fn is_valid_from(&mut self, ops: &[Op], first_mut: usize) -> bool {
+        let nb = self.blocks.len();
+        if nb == 0 {
+            return true;
+        }
+        let bad0 = self.eval_b0_from_ckpt(ops, first_mut);
+        if !bad0.is_zero() {
+            return false;
+        }
+        let n = self.n;
+        let sym = self.sym;
+        let mut bi = 1usize;
+        while bi + 1 < nb {
+            self.d0[..n].copy_from_slice(&self.blocks[bi].wires[..n]);
+            self.d1[..n].copy_from_slice(&self.blocks[bi + 1].wires[..n]);
+            apply_ops_256_pair(&mut self.d0, &mut self.d1, ops, sym);
+            let bad_a = check_bad_256(&self.d0, n, 0, 0, self.blocks[bi].valid_mask);
+            if let Some(lane) = bad_a.first_set_lane() {
+                self.bump(bi, lane);
+                return false;
+            }
+            let bad_b = check_bad_256(&self.d1, n, 0, 0, self.blocks[bi + 1].valid_mask);
+            if let Some(lane) = bad_b.first_set_lane() {
+                self.bump(bi + 1, lane);
+                return false;
+            }
+            bi += 2;
+        }
+        if bi < nb {
+            self.d0[..n].copy_from_slice(&self.blocks[bi].wires[..n]);
+            apply_ops_256(&mut self.d0, ops, sym);
+            let bad = check_bad_256(&self.d0, n, 0, 0, self.blocks[bi].valid_mask);
+            if let Some(lane) = bad.first_set_lane() {
+                self.bump(bi, lane);
                 return false;
             }
         }
@@ -214,13 +303,15 @@ impl CegisOracle64 {
     }
 
     fn first_failing_output(&self, ops: &[Op]) -> Option<u64> {
+        let mut d = [Vec256::zero(); 64];
         for blk in &self.blocks {
-            let (d, bad) = self.eval_block(blk, ops);
-            if bad != 0 {
-                let lane = bad.trailing_zeros() as usize;
+            d[..self.n].copy_from_slice(&blk.wires[..self.n]);
+            apply_ops_256(&mut d, ops, self.sym);
+            let bad = check_bad_256(&d, self.n, 0, 0, blk.valid_mask);
+            if let Some(lane) = bad.first_set_lane() {
                 let mut pat = 0u64;
-                for (k, &dk) in d[..self.n].iter().enumerate() {
-                    if ((dk >> lane) & 1) != 0 {
+                for (k, dk) in d[..self.n].iter().enumerate() {
+                    if dk.get_lane(lane) != 0 {
                         pat |= 1u64 << k;
                     }
                 }
@@ -231,14 +322,16 @@ impl CegisOracle64 {
     }
 
     fn strip_dead_ops(&mut self, ops: &mut Vec<Op>) {
+        self.sync_b0_checkpoints(ops, 0);
         let mut idx = ops.len();
         while idx > 0 {
             idx -= 1;
             let saved = ops.remove(idx);
-            if !self.is_valid(ops) {
+            if !self.is_valid_from(ops, idx) {
                 ops.insert(idx, saved);
             }
         }
+        self.sync_b0_checkpoints(ops, 0);
     }
 }
 
@@ -260,12 +353,24 @@ fn all_ops_64(n: usize, sym: bool) -> Vec<Op> {
     ops
 }
 
+struct MutScratch {
+    op_ly: Vec<u8>,
+    crit: Vec<usize>,
+}
+
 #[inline]
-fn pick_op(prefix: &[CE], ops: &[Op], depth_bias: bool, crit_pct: usize, rng: &mut Rng) -> usize {
+fn pick_op(
+    prefix_wl: &[u8; 64],
+    ops: &[Op],
+    depth_bias: bool,
+    crit_pct: usize,
+    rng: &mut Rng,
+    scratch: &mut MutScratch,
+) -> usize {
     if depth_bias && rng.usize(100) < crit_pct {
-        let crit = critical_op_indices(prefix, ops);
-        if !crit.is_empty() {
-            return crit[rng.usize(crit.len())];
+        critical_op_indices_into(prefix_wl, ops, &mut scratch.op_ly, &mut scratch.crit);
+        if !scratch.crit.is_empty() {
+            return scratch.crit[rng.usize(scratch.crit.len())];
         }
     }
     rng.usize(ops.len())
@@ -276,53 +381,58 @@ fn mutate_sort(
     n: usize,
     sym: bool,
     alphabet: &[Op],
-    prefix: &[CE],
+    prefix_wl: &[u8; 64],
     ops: &mut Vec<Op>,
     depth_bias: bool,
     del_pct: usize,
     rng: &mut Rng,
-) -> bool {
+    scratch: &mut MutScratch,
+) -> Option<usize> {
     let len = ops.len();
     if len == 0 {
-        return false;
+        return None;
     }
     let r = rng.usize(100);
     if r < del_pct {
-        ops.remove(rng.usize(len));
-        true
+        let a = rng.usize(len);
+        ops.remove(a);
+        Some(a)
     } else if r < del_pct + 18 && len >= 2 {
-        let (mut a, mut b) = (pick_op(prefix, ops, depth_bias, 65, rng), rng.usize(len));
+        let (mut a, mut b) = (
+            pick_op(prefix_wl, ops, depth_bias, 65, rng, scratch),
+            rng.usize(len),
+        );
         if a == b {
-            return false;
+            return None;
         }
         if a > b {
             std::mem::swap(&mut a, &mut b);
         }
         if ops[a] == ops[b] {
-            return false;
+            return None;
         }
         let (ma, mb) = (ops[a].wire_mask_u64(), ops[b].wire_mask_u64());
         let dep = (ma & mb) != 0 || ((a + 1)..b).any(|k| (ops[k].wire_mask_u64() & (ma | mb)) != 0);
         if !dep {
-            return false;
+            return None;
         }
         ops.swap(a, b);
-        true
+        Some(a)
     } else if r < 54 && len >= 2 {
-        let a = pick_op(prefix, ops, depth_bias, 70, rng);
+        let a = pick_op(prefix_wl, ops, depth_bias, 70, rng, scratch);
         let ma = ops[a].wire_mask_u64();
         for b in (a + 1)..len {
             if (ops[b].wire_mask_u64() & ma) != 0 {
                 if ops[a] != ops[b] {
                     ops.swap(a, b);
-                    return true;
+                    return Some(a);
                 }
-                return false;
+                return None;
             }
         }
-        false
+        None
     } else if r < 70 {
-        let a = pick_op(prefix, ops, depth_bias, 60, rng);
+        let a = pick_op(prefix_wl, ops, depth_bias, 60, rng, scratch);
         let p = ops[a];
         let nw = rng.usize(n);
         let (ni, nj) = if (rng.next() & 1) == 0 {
@@ -331,7 +441,7 @@ fn mutate_sort(
             (p.a.i as usize, nw)
         };
         if ni == nj {
-            return false;
+            return None;
         }
         let q = if sym {
             Op::sym_even(ni, nj, n)
@@ -339,19 +449,19 @@ fn mutate_sort(
             Op::single(ni, nj)
         };
         if q == p {
-            return false;
+            return None;
         }
         ops[a] = q;
-        true
+        Some(a)
     } else if r < 82 && len >= 2 {
         let (a, b) = (rng.usize(len), rng.usize(len));
         if a == b {
-            return false;
+            return None;
         }
         let (i1, j1) = (ops[a].a.i as usize, ops[a].a.j as usize);
         let (i2, j2) = (ops[b].a.i as usize, ops[b].a.j as usize);
         if i1 == i2 || i1 == j2 || j1 == i2 || j1 == j2 {
-            return false;
+            return None;
         }
         let (x, y) = if (rng.next() & 1) == 0 {
             (i2, j2)
@@ -368,14 +478,14 @@ fn mutate_sort(
         } else {
             Op::single(j1, y)
         };
-        true
+        Some(a.min(b))
     } else if r < 88 && !sym && len >= 4 {
         // SorterHunter-style suffix wire-conjugation: swap wire labels (u, v) in a random suffix
         let pos = rng.usize(len);
         let u = rng.usize(n) as u8;
         let v = rng.usize(n) as u8;
         if u == v {
-            return false;
+            return None;
         }
         let mut changed = false;
         for op in &mut ops[pos..] {
@@ -401,32 +511,35 @@ fn mutate_sort(
                 changed = true;
             }
         }
-        changed
+        changed.then_some(pos)
     } else if r < 94 {
         let a = rng.usize(len);
         let q = alphabet[rng.usize(alphabet.len())];
         if q == ops[a] {
-            return false;
+            return None;
         }
         ops[a] = q;
-        true
+        Some(a)
     } else if len >= 2 {
-        let (a, b) = (pick_op(prefix, ops, depth_bias, 100, rng), rng.usize(len));
+        let (a, b) = (
+            pick_op(prefix_wl, ops, depth_bias, 100, rng, scratch),
+            rng.usize(len),
+        );
         if a == b {
-            return false;
+            return None;
         }
         let op = ops.remove(a);
         ops.insert(b, op);
-        true
+        Some(a.min(b))
     } else {
-        false
+        None
     }
 }
 
 /// Ruin `k` random ops and greedily patch failing cache vectors (then strip dead ops).
 fn ruin_and_repair(
     alphabet: &[Op],
-    oracle: &mut CegisOracle64,
+    oracle: &mut CegisOracle256,
     base: &[Op],
     ruin_k: usize,
     max_ops: usize,
@@ -750,10 +863,11 @@ pub fn run_cegis_surf(cfg: CegisSurfConfig) -> Vec<(usize, usize, Vec<CE>)> {
                 );
                 let init_vec = global_cex.lock().unwrap().clone();
                 let mut seen_global = init_vec.len();
-                let mut oracle = CegisOracle64::new(n, &init_vec);
+                let mut oracle = CegisOracle256::new(n, sym, &init_vec);
 
                 let mut verified_ops = seed_ops.as_ref().clone();
                 let mut cur_ops = verified_ops.clone();
+                oracle.sync_b0_checkpoints(&cur_ops, 0);
                 let mut unverified_steps = 0usize;
                 let allow_2mut_pct = match tid % 4 {
                     0 => 45,
@@ -762,7 +876,7 @@ pub fn run_cegis_surf(cfg: CegisSurfConfig) -> Vec<(usize, usize, Vec<CE>)> {
                     _ => 5,
                 };
 
-                let sync_global = |oracle: &mut CegisOracle64, seen_g: &mut usize| {
+                let sync_global = |oracle: &mut CegisOracle256, seen_g: &mut usize| {
                     let g = global_cex.lock().unwrap();
                     if g.len() > *seen_g {
                         for &p in &g[*seen_g..] {
@@ -772,7 +886,7 @@ pub fn run_cegis_surf(cfg: CegisSurfConfig) -> Vec<(usize, usize, Vec<CE>)> {
                     }
                 };
 
-                let push_cex = |oracle: &mut CegisOracle64,
+                let push_cex = |oracle: &mut CegisOracle256,
                                 seen_g: &mut usize,
                                 full_failing: &[CE],
                                 cex_in: u64,
@@ -850,6 +964,10 @@ pub fn run_cegis_surf(cfg: CegisSurfConfig) -> Vec<(usize, usize, Vec<CE>)> {
                 };
 
                 let mut cand = Vec::with_capacity(cur_ops.len() + 16);
+                let mut scratch = MutScratch {
+                    op_ly: Vec::with_capacity(cur_ops.len() + 16),
+                    crit: Vec::with_capacity(cur_ops.len() + 16),
+                };
                 let (mut local_evals, mut local_accepts, mut local_iters, mut steps_since_esc) =
                     (0u64, 0u64, 0u64, 0u64);
                 let mut best_l_seen = count_ops_ce(prefix.len(), &verified_ops);
@@ -871,6 +989,7 @@ pub fn run_cegis_surf(cfg: CegisSurfConfig) -> Vec<(usize, usize, Vec<CE>)> {
                         if unverified_steps > 0 && !oracle.is_valid(&cur_ops) {
                             cur_ops = verified_ops.clone();
                             unverified_steps = 0;
+                            oracle.sync_b0_checkpoints(&cur_ops, 0);
                         }
                         if count_ops_ce(prefix.len(), &cur_ops) > best_l_seen + 10
                             && rng.usize(100) < 2
@@ -883,6 +1002,7 @@ pub fn run_cegis_surf(cfg: CegisSurfConfig) -> Vec<(usize, usize, Vec<CE>)> {
                                 cur_ops = verified_ops.clone();
                                 unverified_steps = 0;
                                 best_l_seen = best_l_seen.min(pick.0);
+                                oracle.sync_b0_checkpoints(&cur_ops, 0);
                             }
                         }
                     }
@@ -917,27 +1037,30 @@ pub fn run_cegis_surf(cfg: CegisSurfConfig) -> Vec<(usize, usize, Vec<CE>)> {
                         1
                     };
 
-                    let mut ok_mut = false;
+                    let mut first_mut = usize::MAX;
                     for _ in 0..nmut {
-                        ok_mut |= mutate_sort(
+                        if let Some(mpos) = mutate_sort(
                             n,
                             sym,
                             &alphabet,
-                            &prefix,
+                            &pdepth.wl,
                             &mut cand,
                             depth_bias || over_d,
                             del_pct,
                             &mut rng,
-                        );
+                            &mut scratch,
+                        ) {
+                            first_mut = first_mut.min(mpos);
+                        }
                     }
-                    if !ok_mut || cand.is_empty() {
+                    if first_mut == usize::MAX || cand.is_empty() {
                         continue;
                     }
 
                     local_evals += 1;
                     steps_since_esc += 1;
 
-                    if oracle.is_valid(&cand) {
+                    if oracle.is_valid_from(&cand, first_mut) {
                         // Fast-path depth + tail-layer peeling check ONLY AFTER the 20ns cache check passes!
                         let (nd, n_tail) = if depth_bias || max_depth < 999 {
                             depth_and_tail_count(&pdepth, &cand)
@@ -1030,26 +1153,27 @@ pub fn run_cegis_surf(cfg: CegisSurfConfig) -> Vec<(usize, usize, Vec<CE>)> {
                                         if pruned.len() < cand.len() {
                                             let pfull = flatten_ops(&prefix, &pruned);
                                             tot_sat_calls.fetch_add(1, Ordering::Relaxed);
-                                            if let Some(Ok(())) =
-                                                verify_cadical_sort_cex(n, &pfull, 4000)
-                                            {
-                                                tot_sat_unsat.fetch_add(1, Ordering::Relaxed);
-                                                cand = pruned;
-                                            } else if let Some(Err(cex_in)) =
-                                                verify_cadical_sort_cex(n, &pfull, 1500)
-                                            {
-                                                push_cex(
-                                                    &mut oracle,
-                                                    &mut seen_global,
-                                                    &pfull,
-                                                    cex_in,
-                                                    &mut rng,
-                                                );
+                                            match verify_cadical_sort_cex(n, &pfull, 4000) {
+                                                Some(Ok(())) => {
+                                                    tot_sat_unsat.fetch_add(1, Ordering::Relaxed);
+                                                    cand = pruned;
+                                                }
+                                                Some(Err(cex_in)) => {
+                                                    push_cex(
+                                                        &mut oracle,
+                                                        &mut seen_global,
+                                                        &pfull,
+                                                        cex_in,
+                                                        &mut rng,
+                                                    );
+                                                }
+                                                None => {}
                                             }
                                         }
                                     }
                                     verified_ops = cand.clone();
                                     cur_ops = verified_ops.clone();
+                                    oracle.sync_b0_checkpoints(&cur_ops, 0);
                                     unverified_steps = 0;
                                     local_accepts += 1;
                                     let fl = count_ops_ce(prefix.len(), &verified_ops);
@@ -1071,18 +1195,21 @@ pub fn run_cegis_surf(cfg: CegisSurfConfig) -> Vec<(usize, usize, Vec<CE>)> {
                                         cur_ops = verified_ops.clone();
                                         unverified_steps = 0;
                                     }
+                                    oracle.sync_b0_checkpoints(&cur_ops, 0);
                                 }
                                 None => {
                                     // SAT timeout: stay conservative on verified anchor
                                     if unverified_steps > 0 {
                                         cur_ops = verified_ops.clone();
                                         unverified_steps = 0;
+                                        oracle.sync_b0_checkpoints(&cur_ops, 0);
                                     }
                                 }
                             }
                         } else {
                             cur_ops.clear();
                             cur_ops.extend_from_slice(&cand);
+                            oracle.sync_b0_checkpoints(&cur_ops, first_mut);
                             unverified_steps += 1;
                             local_accepts += 1;
                         }
@@ -1112,15 +1239,20 @@ pub fn run_cegis_surf(cfg: CegisSurfConfig) -> Vec<(usize, usize, Vec<CE>)> {
                                     && pdepth.ops_depth(&cur_ops) > max_depth + bridge
                                 {
                                     cur_ops.remove(pos);
+                                } else {
+                                    oracle.sync_b0_checkpoints(&cur_ops, pos);
                                 }
                             } else if roll < 95 {
                                 // Append a random op at the very end (100%-valid on any valid sorter!)
                                 let op = alphabet[rng.usize(alphabet.len())];
+                                let pos = cur_ops.len();
                                 cur_ops.push(op);
                                 if max_depth < 999
                                     && pdepth.ops_depth(&cur_ops) > max_depth + bridge
                                 {
                                     cur_ops.pop();
+                                } else {
+                                    oracle.sync_b0_checkpoints(&cur_ops, pos);
                                 }
                             } else {
                                 // Multi-gate ruin-and-repair jump from verified anchor
@@ -1159,6 +1291,7 @@ pub fn run_cegis_surf(cfg: CegisSurfConfig) -> Vec<(usize, usize, Vec<CE>)> {
                                         }
                                     }
                                 }
+                                oracle.sync_b0_checkpoints(&cur_ops, 0);
                             }
                         }
                     }

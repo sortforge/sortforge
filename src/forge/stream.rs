@@ -15,6 +15,7 @@
 //! - `xor`: GPU warp pure-XOR layers (`__shfl_xor_sync`, arbitrary directions per pair)
 //! - `dpx`: Hopper/Blackwell SM90+ 3-input `Sort3` + 2-input `Sort2` layers
 
+use crate::network::{pack_states_64, unpack_states_64};
 use crate::sat::{FLit, Sat};
 use std::fs;
 use std::path::Path;
@@ -423,6 +424,7 @@ impl StreamNetwork {
 
     /// Evaluate on a single 0-1 state.
     #[inline(always)]
+    #[allow(dead_code)]
     pub fn eval_u64(&self, mut x: u64) -> u64 {
         for ly in &self.layers {
             let mut y = x;
@@ -454,7 +456,7 @@ impl StreamNetwork {
         x
     }
 
-    /// Exhaustive 0-1 verification over ALL valid precondition states.
+    /// Exhaustive 0-1 verification over ALL valid precondition states (64-way SWAR bit-parallel).
     pub fn verify_exhaustive(&self, states: &[u64]) -> Option<u64> {
         // Check disjointness per layer
         let n = self.task.n();
@@ -472,34 +474,19 @@ impl StreamNetwork {
                 }
             }
         }
-        for &x in states {
-            let y = self.eval_u64(x);
-            if !self.task.check_output(x, y) {
-                return Some(x);
-            }
-        }
-        None
+        self.find_counterexamples(states, 1).into_iter().next()
     }
 
-    /// Bit-parallel 64-state evaluator for ultra-fast CEGIS counterexample scanning.
+    /// Bit-parallel 64-state evaluator using Hacker's Delight 64x64 SWAR bit-matrix transpose.
     pub fn find_counterexamples(&self, states: &[u64], max_found: usize) -> Vec<u64> {
         let n = self.task.n();
         let mut bad = Vec::new();
         let mut wires = [0u64; 64];
+        let mut outs = [0u64; 64];
         let mut idx = 0usize;
         while idx < states.len() && bad.len() < max_found {
             let chunk = (states.len() - idx).min(64);
-            for w in 0..n {
-                wires[w] = 0;
-            }
-            for b in 0..chunk {
-                let mut v = states[idx + b];
-                while v != 0 {
-                    let w = v.trailing_zeros() as usize;
-                    wires[w] |= 1u64 << b;
-                    v &= v - 1;
-                }
-            }
+            pack_states_64(n, &states[idx..(idx + chunk)], &mut wires);
             for ly in &self.layers {
                 for g in ly {
                     match *g {
@@ -520,15 +507,10 @@ impl StreamNetwork {
                     }
                 }
             }
+            unpack_states_64(n, chunk, &wires, &mut outs);
             for b in 0..chunk {
-                let mut y = 0u64;
-                for w in 0..n {
-                    if ((wires[w] >> b) & 1) != 0 {
-                        y |= 1u64 << w;
-                    }
-                }
                 let x = states[idx + b];
-                if !self.task.check_output(x, y) {
+                if !self.task.check_output(x, outs[b]) {
                     bad.push(x);
                     if bad.len() >= max_found {
                         break;
@@ -691,15 +673,29 @@ fn synthesize_classical(cfg: &StreamForgeConfig, states: &[u64]) -> Option<Strea
         inc[b].push((pi, 1u8)); // hi
     }
 
-    let mut g_var = vec![vec![0i32; pairs.len()]; d];
+    // Layer-0 intra-run no-op pruning: any standard ascending comparator wholly inside an
+    // already-sorted input run is a 100%-provable no-op on Layer 0!
+    let l0_pair_allowed = |a: usize, b: usize| -> bool {
+        match cfg.task {
+            StreamTask::StreamBlocks { m, blk, .. } => {
+                let sorted_end = m * blk;
+                !(b < sorted_end && a / blk == b / blk)
+            }
+            StreamTask::MultiMerge { k, .. } => a / k != b / k,
+        }
+    };
+
+    let mut g_var = vec![vec![FLit::False; pairs.len()]; d];
     let mut idle_var = vec![vec![0i32; n]; d];
     let mut all_g = Vec::with_capacity(d * pairs.len());
 
     for l in 0..d {
-        for pi in 0..pairs.len() {
-            let v = sat.new_var();
-            g_var[l][pi] = v;
-            all_g.push(v);
+        for (pi, &(a, b)) in pairs.iter().enumerate() {
+            if l > 0 || l0_pair_allowed(a, b) {
+                let v = sat.new_var();
+                g_var[l][pi] = FLit::Lit(v);
+                all_g.push(v);
+            }
         }
         for w in 0..n {
             let id = sat.new_var();
@@ -707,7 +703,9 @@ fn synthesize_classical(cfg: &StreamForgeConfig, states: &[u64]) -> Option<Strea
             let mut ws = Vec::with_capacity(1 + inc[w].len());
             ws.push(id);
             for &(pi, _) in &inc[w] {
-                ws.push(g_var[l][pi]);
+                if let FLit::Lit(v) = g_var[l][pi] {
+                    ws.push(v);
+                }
             }
             encode_exactly_one(&mut sat, &ws);
         }
@@ -730,8 +728,11 @@ fn synthesize_classical(cfg: &StreamForgeConfig, states: &[u64]) -> Option<Strea
                 sat.add_fclause(&[id.neg(), nxt[w].neg(), cur[w]]);
                 sat.add_fclause(&[id.neg(), nxt[w], cur[w].neg()]);
                 for &(pi, role) in &inc[w] {
+                    let gv = g_var[l][pi];
+                    if gv == FLit::False {
+                        continue;
+                    }
                     let (a, b) = pairs[pi];
-                    let gv = FLit::Lit(g_var[l][pi]);
                     if role == 0 {
                         sat.encode_imp_and(gv, nxt[w], cur[a], cur[b]);
                     } else {
@@ -785,8 +786,10 @@ fn synthesize_classical(cfg: &StreamForgeConfig, states: &[u64]) -> Option<Strea
         for l in 0..d {
             let mut ly = Vec::new();
             for (pi, &(a, b)) in pairs.iter().enumerate() {
-                if sat.val_true(g_var[l][pi]) {
-                    ly.push(StreamGate::Ce(a, b));
+                if let FLit::Lit(v) = g_var[l][pi] {
+                    if sat.val_true(v) {
+                        ly.push(StreamGate::Ce(a, b));
+                    }
                 }
             }
             layers.push(ly);
@@ -1125,11 +1128,12 @@ fn synthesize_xor(cfg: &StreamForgeConfig, states: &[u64]) -> Option<StreamNetwo
         for mi in 0..nm {
             m_var[l][mi] = sat.new_var();
         }
-        // Exactly one mask per layer
-        sat.add_clause(&m_var[l]);
-        for a in 0..nm {
-            for b in (a + 1)..nm {
-                sat.add_clause(&[-m_var[l][a], -m_var[l][b]]);
+        // Exactly one mask per layer (Sinz O(m) counter for large nm!)
+        encode_exactly_one(&mut sat, &m_var[l]);
+        // Two consecutive identical XOR masks collapse into 1 layer (100% lossless symmetry cut!)
+        if l > 0 {
+            for mi in 0..nm {
+                sat.add_clause(&[-m_var[l - 1][mi], -m_var[l][mi]]);
             }
         }
         for i in 0..n {

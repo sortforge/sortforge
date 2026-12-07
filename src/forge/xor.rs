@@ -231,6 +231,118 @@ fn enum_block_sorted_vecs(
     }
 }
 
+const BASIS_64: [u64; 6] = [
+    0xAAAA_AAAA_AAAA_AAAA,
+    0xCCCC_CCCC_CCCC_CCCC,
+    0xF0F0_F0F0_F0F0_F0F0,
+    0xFF00_FF00_FF00_FF00,
+    0xFFFF_0000_FFFF_0000,
+    0xFFFF_FFFF_0000_0000,
+];
+
+/// Bit-parallel 64-lane bad-lane mask for `XorTask` on `wires[0..n]` after evaluating `layers`.
+/// For `Median`, uses `hi` (upper bits `6..n`) to inspect only the 1 or 2 median wire(s).
+#[inline]
+pub(crate) fn check_task_bad_64(
+    n: usize,
+    task: XorTask,
+    wires: &[u64; 64],
+    hi: u64,
+    valid: u64,
+) -> u64 {
+    let bad = match task {
+        XorTask::Sort => {
+            let mut acc = 0u64;
+            for i in 0..(n - 1) {
+                acc |= wires[i] & !wires[i + 1];
+            }
+            acc
+        }
+        XorTask::TopK(k) => {
+            let mut any_lo_one = 0u64;
+            for &w in &wires[..(n - k)] {
+                any_lo_one |= w;
+            }
+            let mut all_hi_one = !0u64;
+            for &w in &wires[(n - k)..n] {
+                all_hi_one &= w;
+            }
+            any_lo_one & !all_hi_one
+        }
+        XorTask::SortedTopK(k) => {
+            let mut any_lo_one = 0u64;
+            for &w in &wires[..(n - k)] {
+                any_lo_one |= w;
+            }
+            let mut all_hi_one = !0u64;
+            for &w in &wires[(n - k)..n] {
+                all_hi_one &= w;
+            }
+            let mut acc = any_lo_one & !all_hi_one;
+            for i in (n - k)..(n - 1) {
+                acc |= wires[i] & !wires[i + 1];
+            }
+            acc
+        }
+        XorTask::Trimmed(t) => {
+            let mut any_bot_one = 0u64;
+            for &w in &wires[..t] {
+                any_bot_one |= w;
+            }
+            let mut all_rest_one = !0u64;
+            for &w in &wires[t..n] {
+                all_rest_one &= w;
+            }
+            let mut any_pre_one = 0u64;
+            for &w in &wires[..(n - t)] {
+                any_pre_one |= w;
+            }
+            let mut all_top_one = !0u64;
+            for &w in &wires[(n - t)..n] {
+                all_top_one &= w;
+            }
+            (any_bot_one & !all_rest_one) | (any_pre_one & !all_top_one)
+        }
+        XorTask::Median => {
+            let mid = n >> 1;
+            let hi_w = hi.count_ones() as usize;
+            let mut acc = 0u64;
+            let lanes = if valid == !0u64 {
+                64
+            } else {
+                valid.count_ones() as usize
+            };
+            if (n & 1) == 1 {
+                let wm = wires[mid];
+                for lane in 0..lanes {
+                    let w = hi_w + (lane as u32).count_ones() as usize;
+                    let want = u64::from(w > mid);
+                    if ((wm >> lane) & 1) != want {
+                        acc |= 1u64 << lane;
+                    }
+                }
+            } else {
+                let w0 = wires[mid - 1];
+                let w1 = wires[mid];
+                let or_m = w0 | w1;
+                let and_m = w0 & w1;
+                for lane in 0..lanes {
+                    let w = hi_w + (lane as u32).count_ones() as usize;
+                    if w < mid {
+                        if ((or_m >> lane) & 1) != 0 {
+                            acc |= 1u64 << lane;
+                        }
+                    } else if w > mid && ((and_m >> lane) & 1) == 0 {
+                        acc |= 1u64 << lane;
+                    }
+                }
+            }
+            acc
+        }
+    };
+    bad & valid
+}
+
 /// Exact `2^N` CaDiCaL Tseitin verifier for a Pure-XOR network.
 /// Returns `Ok(())` if PROVEN 100% valid on ALL valid inputs, or `Err(counterexample_x)` if buggy!
 fn verify_xor_exact_ce(
@@ -240,7 +352,65 @@ fn verify_xor_exact_ce(
     stream_k: usize,
     layers: &[XorLayer],
 ) -> Result<(), Vec<u64>> {
-    // Fast path for N <= 16: exhaustive 2^N scan in < 1ms!
+    // Fast path for N <= 16: 64-way bit-parallel SWAR exhaustive 2^N scan!
+    if n <= 16 && sorted_blocks <= 1 && stream_k <= 1 {
+        let mut bad = Vec::new();
+        let mut wires = [0u64; 64];
+        let eval_layers = |wires: &mut [u64; 64]| {
+            for ly in layers {
+                let m = ly.mask;
+                let dm = ly.dir_mask;
+                for i in 0..n {
+                    let j = i ^ m;
+                    if i < j {
+                        let a = wires[i];
+                        let b = wires[j];
+                        let mn = a & b;
+                        let mx = a | b;
+                        if ((dm >> i) & 1) != 0 {
+                            wires[i] = mx;
+                            wires[j] = mn;
+                        } else {
+                            wires[i] = mn;
+                            wires[j] = mx;
+                        }
+                    }
+                }
+            }
+        };
+        if n < 6 {
+            let valid = (1u64 << (1usize << n)) - 1;
+            for (w, slot) in wires.iter_mut().enumerate().take(n) {
+                *slot = BASIS_64[w] & valid;
+            }
+            eval_layers(&mut wires);
+            let mut bm = check_task_bad_64(n, task, &wires, 0, valid);
+            while bm != 0 && bad.len() < 16 {
+                let lane = bm.trailing_zeros() as u64;
+                bm &= bm - 1;
+                bad.push(lane);
+            }
+        } else {
+            let hi_count = 1u64 << (n - 6);
+            for hi in 0..hi_count {
+                wires[..6].copy_from_slice(&BASIS_64);
+                for w in 6..n {
+                    wires[w] = if ((hi >> (w - 6)) & 1) != 0 { !0u64 } else { 0 };
+                }
+                eval_layers(&mut wires);
+                let mut bm = check_task_bad_64(n, task, &wires, hi, !0u64);
+                while bm != 0 && bad.len() < 16 {
+                    let lane = bm.trailing_zeros() as u64;
+                    bm &= bm - 1;
+                    bad.push((hi << 6) | lane);
+                }
+                if bad.len() >= 16 {
+                    break;
+                }
+            }
+        }
+        return if bad.is_empty() { Ok(()) } else { Err(bad) };
+    }
     if n <= 16 {
         let mut bad = Vec::new();
         for x in 0u64..(1u64 << n) {
@@ -553,10 +723,23 @@ fn solve_xor_once(
                 raw.push(v);
             }
             sat.add_clause(&raw);
-            for a in 0..raw.len() {
-                for b in (a + 1)..raw.len() {
-                    sat.add_clause(&[-raw[a], -raw[b]]);
+            if raw.len() <= 8 {
+                for a in 0..raw.len() {
+                    for b in (a + 1)..raw.len() {
+                        sat.add_clause(&[-raw[a], -raw[b]]);
+                    }
                 }
+            } else {
+                let mut sp = sat.new_var();
+                sat.add_clause(&[-raw[0], sp]);
+                for &vk in &raw[1..(raw.len() - 1)] {
+                    let sc = sat.new_var();
+                    sat.add_clause(&[-vk, sc]);
+                    sat.add_clause(&[-sp, sc]);
+                    sat.add_clause(&[-vk, -sp]);
+                    sp = sc;
+                }
+                sat.add_clause(&[-raw[raw.len() - 1], -sp]);
             }
             for slot in dir[k].iter_mut().take(n) {
                 *slot = FLit::Lit(sat.new_var());
@@ -1040,31 +1223,62 @@ pub fn run_xor_forge(cfg: XorForgeConfig) {
         schedules.push(sched);
     }
 
+    let threads = std::thread::available_parallelism()
+        .map(|t| t.get())
+        .unwrap_or(4)
+        .min(schedules.len().max(1));
     println!(
-        "=== xor-forge SCAN {} (N={n}, D={depth}, {} schedules, {:.1}s each) ===",
+        "=== xor-forge SCAN {} (N={n}, D={depth}, {} schedules, {:.1}s each, {threads} threads) ===",
         task.name(),
         schedules.len(),
         timeout_sec
     );
-    let mut unsat_cnt = 0usize;
-    let mut to_cnt = 0usize;
-    for (idx, sched) in schedules.iter().enumerate() {
-        match solve_xor_once(&cfg, Some(sched), true) {
-            Some(true) => {
-                println!(
-                    "  [SCAN {}/{}] FOUND VERIFIED CIRCUIT on schedule {sched:?}!",
-                    idx + 1,
-                    schedules.len()
-                );
-                return;
-            }
-            Some(false) => unsat_cnt += 1,
-            None => to_cnt += 1,
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    let next_idx = AtomicUsize::new(0);
+    let found = AtomicBool::new(false);
+    let unsat_cnt = AtomicUsize::new(0);
+    let to_cnt = AtomicUsize::new(0);
+    let sched_ref = &schedules;
+    let cfg_ref = &cfg;
+    std::thread::scope(|s| {
+        for _ in 0..threads {
+            s.spawn(|| loop {
+                if found.load(Ordering::Relaxed) {
+                    break;
+                }
+                let idx = next_idx.fetch_add(1, Ordering::Relaxed);
+                if idx >= sched_ref.len() {
+                    break;
+                }
+                let sched = &sched_ref[idx];
+                match solve_xor_once(cfg_ref, Some(sched), true) {
+                    Some(true) => {
+                        if !found.swap(true, Ordering::SeqCst) {
+                            println!(
+                                "  [SCAN {}/{}] FOUND VERIFIED CIRCUIT on schedule {sched:?}!",
+                                idx + 1,
+                                sched_ref.len()
+                            );
+                        }
+                        break;
+                    }
+                    Some(false) => {
+                        unsat_cnt.fetch_add(1, Ordering::Relaxed);
+                    }
+                    None => {
+                        to_cnt.fetch_add(1, Ordering::Relaxed);
+                    }
+                }
+            });
         }
+    });
+    if !found.load(Ordering::Relaxed) {
+        println!(
+            "=== SCAN DONE {} (N={n}, D={depth}): 0 SAT ({} UNSAT, {} timeout out of {}) ===",
+            task.name(),
+            unsat_cnt.load(Ordering::Relaxed),
+            to_cnt.load(Ordering::Relaxed),
+            schedules.len()
+        );
     }
-    println!(
-        "=== SCAN DONE {} (N={n}, D={depth}): 0 SAT ({unsat_cnt} UNSAT, {to_cnt} timeout out of {}) ===",
-        task.name(),
-        schedules.len()
-    );
 }

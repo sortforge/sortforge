@@ -13,10 +13,20 @@
 //!    `32x2=64`, `8x4=32`): alternates FREE in-lane `Sort_M` (0 shuffles) with ONE single
 //!    `__shfl_xor_sync` selective cross-lane compare-exchange per round!
 
+use crate::network::{pack_states_64, unpack_states_64};
 use crate::sat::{FLit, Sat};
 use std::fs;
 use std::path::Path;
 use std::time::Instant;
+
+const BASIS_64: [u64; 6] = [
+    0xAAAA_AAAA_AAAA_AAAA,
+    0xCCCC_CCCC_CCCC_CCCC,
+    0xF0F0_F0F0_F0F0_F0F0,
+    0xFF00_FF00_FF00_FF00,
+    0xFFFF_0000_FFFF_0000,
+    0xFFFF_FFFF_0000_0000,
+];
 
 type Simd2Plan = (Vec<Vec<usize>>, Vec<u32>);
 type WarpRound = (usize, u32, (usize, usize));
@@ -278,6 +288,47 @@ fn verify_ces_tseitin(n: usize, task: TierTask, ces: &[(usize, usize)]) -> Optio
     panic!("Tseitin verifier timed out (res={res})");
 }
 
+/// Bit-parallel 64-lane bad-lane mask for `TierTask` (0..k holds K smallest elements).
+#[inline]
+fn check_tier_bad_64(n: usize, task: TierTask, wires: &[u64; 64], valid: u64) -> u64 {
+    let bad = match task {
+        TierTask::Sort => {
+            let mut acc = 0u64;
+            for i in 0..(n - 1) {
+                acc |= wires[i] & !wires[i + 1];
+            }
+            acc
+        }
+        TierTask::TopK(k) => {
+            let mut any_in_k = 0u64;
+            for &w in &wires[..k] {
+                any_in_k |= w;
+            }
+            let mut all_out_one = !0u64;
+            for &w in &wires[k..n] {
+                all_out_one &= w;
+            }
+            any_in_k & !all_out_one
+        }
+        TierTask::SortedTopK(k) => {
+            let mut any_in_k = 0u64;
+            for &w in &wires[..k] {
+                any_in_k |= w;
+            }
+            let mut all_out_one = !0u64;
+            for &w in &wires[k..n] {
+                all_out_one &= w;
+            }
+            let mut acc = any_in_k & !all_out_one;
+            for i in 0..k.saturating_sub(1) {
+                acc |= wires[i] & !wires[i + 1];
+            }
+            acc
+        }
+    };
+    bad & valid
+}
+
 /// Deterministic pseudo-random xorshift64 for fast CEGIS sampling before exact Tseitin proof.
 fn sample_counterexamples(
     n: usize,
@@ -286,23 +337,13 @@ fn sample_counterexamples(
     max_found: usize,
 ) -> Vec<u64> {
     if n <= 16 {
-        // Exhaustive bit-parallel scan!
-        let total = 1usize << n;
+        // Exhaustive 64-way bit-parallel SWAR scan using compile-time basis masks!
         let mut bad = Vec::new();
         let mut wires = [0u64; 64];
-        let mut base = 0usize;
-        while base < total && bad.len() < max_found {
-            let chunk = (total - base).min(64);
-            for w in 0..n {
-                wires[w] = 0;
-            }
-            for b in 0..chunk {
-                let x = (base + b) as u64;
-                for w in 0..n {
-                    if ((x >> w) & 1) != 0 {
-                        wires[w] |= 1u64 << b;
-                    }
-                }
+        if n < 6 {
+            let valid = (1u64 << (1usize << n)) - 1;
+            for (w, slot) in wires.iter_mut().enumerate().take(n) {
+                *slot = BASIS_64[w] & valid;
             }
             for &(lo, hi) in ces {
                 let a = wires[lo];
@@ -310,65 +351,72 @@ fn sample_counterexamples(
                 wires[lo] = a & b;
                 wires[hi] = a | b;
             }
-            for b in 0..chunk {
-                let mut y = 0u64;
-                for w in 0..n {
-                    if ((wires[w] >> b) & 1) != 0 {
-                        y |= 1u64 << w;
-                    }
+            let mut bm = check_tier_bad_64(n, task, &wires, valid);
+            while bm != 0 && bad.len() < max_found {
+                let lane = bm.trailing_zeros() as u64;
+                bm &= bm - 1;
+                bad.push(lane);
+            }
+        } else {
+            let hi_count = 1u64 << (n - 6);
+            for hi in 0..hi_count {
+                wires[..6].copy_from_slice(&BASIS_64);
+                for w in 6..n {
+                    wires[w] = if ((hi >> (w - 6)) & 1) != 0 { !0u64 } else { 0 };
                 }
-                let x = (base + b) as u64;
-                if !task.check_output(n, x, y) {
-                    bad.push(x);
-                    if bad.len() >= max_found {
-                        break;
-                    }
+                for &(lo, hi_w) in ces {
+                    let a = wires[lo];
+                    let b = wires[hi_w];
+                    wires[lo] = a & b;
+                    wires[hi_w] = a | b;
+                }
+                let mut bm = check_tier_bad_64(n, task, &wires, !0u64);
+                while bm != 0 && bad.len() < max_found {
+                    let lane = bm.trailing_zeros() as u64;
+                    bm &= bm - 1;
+                    bad.push((hi << 6) | lane);
+                }
+                if bad.len() >= max_found {
+                    break;
                 }
             }
-            base += chunk;
         }
         return bad;
     }
 
-    // For N > 16: fast random sampling first, then exact Tseitin oracle!
+    // For N > 16: fast 64-way SWAR random sampling (using 64x64 bit-matrix transpose), then exact Tseitin oracle!
     let mut bad = Vec::new();
     let mut rng = 0x9e3779b97f4a7c15u64 ^ (ces.len() as u64);
     let mask = if n == 64 { u64::MAX } else { (1u64 << n) - 1 };
     let mut wires = [0u64; 64];
+    let mut outs = [0u64; 64];
     for _ in 0..256 {
         let mut xs = [0u64; 64];
-        for w in 0..n {
-            wires[w] = 0;
-        }
-        for b in 0..64 {
+        for slot in &mut xs {
             rng ^= rng << 13;
             rng ^= rng >> 7;
             rng ^= rng << 17;
-            let x = rng & mask;
-            xs[b] = x;
-            for w in 0..n {
-                if ((x >> w) & 1) != 0 {
-                    wires[w] |= 1u64 << b;
-                }
-            }
+            *slot = rng & mask;
         }
+        pack_states_64(n, &xs, &mut wires);
         for &(lo, hi) in ces {
             let a = wires[lo];
             let b = wires[hi];
             wires[lo] = a & b;
             wires[hi] = a | b;
         }
-        for b in 0..64 {
-            let mut y = 0u64;
-            for w in 0..n {
-                if ((wires[w] >> b) & 1) != 0 {
-                    y |= 1u64 << w;
-                }
-            }
-            if !task.check_output(n, xs[b], y) {
-                bad.push(xs[b]);
-                if bad.len() >= max_found {
-                    return bad;
+        let bm = check_tier_bad_64(n, task, &wires, !0u64);
+        if bm != 0 {
+            unpack_states_64(n, 64, &wires, &mut outs);
+            let mut m = bm;
+            while m != 0 {
+                let b = m.trailing_zeros() as usize;
+                m &= m - 1;
+                if !task.check_output(n, xs[b], outs[b]) {
+                    bad.push(xs[b]);
+                    if bad.len() >= max_found {
+                        return bad;
+                    }
                 }
             }
         }

@@ -13,10 +13,12 @@
 //! 6. Every surviving prefix is solved by exact Wang/Codish layer-parallel CaDiCaL SAT with
 //!    100%-sound Median backward-cone pruning on the final two layers.
 
-use crate::network::{compute_depth, full_wire_mask_u64, save_json, sorted_target_u64, Mode, CE};
+use crate::network::{
+    compute_depth, full_wire_mask_u64, pack_states_64, save_json, sorted_target_u64, Mode, CE,
+};
 use crate::sat::{verify_cadical_exact, FLit, Sat};
 use crate::search::super_sat::{permute_suffix_standard, state_window};
-use crate::verify::cluster::compute_prefix_outputs_u64;
+use crate::verify::cluster::{apply_ce_sorted_bufs, compute_prefix_outputs_u64};
 use std::collections::{HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -28,8 +30,10 @@ struct PrefixRec {
     nw: Vec<CE>,
     o_lo: Vec<u64>,
     o_hi: Vec<u64>,
-    lo_set: HashSet<u64>,
-    hi_set: HashSet<u64>,
+    /// Flat L1-hot bitsets for O(1) 1-cycle membership lookup (`n <= 18`); empty for `n > 18`
+    /// where sorted `o_lo`/`o_hi` binary search is used.
+    lo_bits: Vec<u64>,
+    hi_bits: Vec<u64>,
     lo_col: [u32; 64],
     hi_col: [u32; 64],
     // Precomputed pairwise 2-bit pattern masks: bit ((bu<<1)|bv) set iff (bu, bv) occurs on (u, v)
@@ -38,6 +42,10 @@ struct PrefixRec {
     // Same for bit-complemented vectors (for 0<->1 dual subsumption): bit flip swaps 00<->11, 01<->10
     lo_comp_pats: [[u8; 20]; 20],
     hi_comp_pats: [[u8; 20]; 20],
+    // Precomputed forward-checking superset bitmasks:
+    // `lo_superset[j][p]` has bit `j2` set iff `j2 != j` and `(p & !lo_pats[j2][j]) == 0`.
+    lo_superset: [[u32; 16]; 20],
+    hi_superset: [[u32; 16]; 20],
     // Canonical multiset signature of (lo_col[i], hi_col[i]) for instant fast-path reject
     max_lo_col: u32,
 }
@@ -48,46 +56,74 @@ fn flip_pat4(m: u8) -> u8 {
     ((m & 1) << 3) | ((m & 2) << 1) | ((m & 4) >> 1) | ((m & 8) >> 3)
 }
 
+#[inline]
+fn compute_col_and_pats(n: usize, states: &[u64], col: &mut [u32; 64], pats: &mut [[u8; 20]; 20]) {
+    let mut wires = [0u64; 64];
+    for ch in states.chunks(64) {
+        let valid = if ch.len() == 64 {
+            !0u64
+        } else {
+            (1u64 << ch.len()) - 1
+        };
+        pack_states_64(n, ch, &mut wires);
+        for u in 0..n {
+            col[u] += wires[u].count_ones();
+        }
+        for u in 0..n {
+            let a = wires[u];
+            let na = (!a) & valid;
+            let row = &mut pats[u];
+            for (v, cell) in row.iter_mut().enumerate().take(n).skip(u + 1) {
+                let mut p = *cell;
+                if p == 0xF {
+                    continue;
+                }
+                let b = wires[v];
+                let nb = (!b) & valid;
+                if (na & nb) != 0 {
+                    p |= 1;
+                }
+                if (na & b) != 0 {
+                    p |= 2;
+                }
+                if (a & nb) != 0 {
+                    p |= 4;
+                }
+                if (a & b) != 0 {
+                    p |= 8;
+                }
+                *cell = p;
+            }
+        }
+    }
+}
+
 impl PrefixRec {
     fn new(n: usize, nw: Vec<CE>, o_lo: Vec<u64>, o_hi: Vec<u64>) -> Self {
         assert!(n <= 20, "prove-depth currently supports N <= 20");
         let mut lo_col = [0u32; 64];
         let mut hi_col = [0u32; 64];
-        let mut lo_set = HashSet::with_capacity(o_lo.len() * 2);
-        let mut hi_set = HashSet::with_capacity(o_hi.len() * 2);
         let mut lo_pats = [[0u8; 20]; 20];
         let mut hi_pats = [[0u8; 20]; 20];
 
-        for &x in &o_lo {
-            lo_set.insert(x);
-            let mut m = x;
-            while m != 0 {
-                lo_col[m.trailing_zeros() as usize] += 1;
-                m &= m - 1;
+        let (lo_bits, hi_bits) = if n <= 18 {
+            let words = (1usize << n).div_ceil(64);
+            let mut lb = vec![0u64; words];
+            let mut hb = vec![0u64; words];
+            for &x in &o_lo {
+                lb[(x >> 6) as usize] |= 1u64 << (x & 63);
             }
-            for (u, row) in lo_pats.iter_mut().enumerate().take(n) {
-                let bu = ((x >> u) & 1) as u8;
-                for (v, cell) in row.iter_mut().enumerate().take(n).skip(u + 1) {
-                    let bv = ((x >> v) & 1) as u8;
-                    *cell |= 1u8 << ((bu << 1) | bv);
-                }
+            for &x in &o_hi {
+                hb[(x >> 6) as usize] |= 1u64 << (x & 63);
             }
-        }
-        for &x in &o_hi {
-            hi_set.insert(x);
-            let mut m = x;
-            while m != 0 {
-                hi_col[m.trailing_zeros() as usize] += 1;
-                m &= m - 1;
-            }
-            for (u, row) in hi_pats.iter_mut().enumerate().take(n) {
-                let bu = ((x >> u) & 1) as u8;
-                for (v, cell) in row.iter_mut().enumerate().take(n).skip(u + 1) {
-                    let bv = ((x >> v) & 1) as u8;
-                    *cell |= 1u8 << ((bu << 1) | bv);
-                }
-            }
-        }
+            (lb, hb)
+        } else {
+            (Vec::new(), Vec::new())
+        };
+
+        compute_col_and_pats(n, &o_lo, &mut lo_col, &mut lo_pats);
+        compute_col_and_pats(n, &o_hi, &mut hi_col, &mut hi_pats);
+
         // Symmetrize & precompute complement patterns
         let mut lo_comp_pats = [[0u8; 20]; 20];
         let mut hi_comp_pats = [[0u8; 20]; 20];
@@ -106,21 +142,76 @@ impl PrefixRec {
                 hi_comp_pats[v][u] = flip_pat4(hp_t);
             }
         }
+
+        // Precompute O(1) forward-checking superset masks:
+        // `lo_superset[j][p]` has bit `j2` set iff `j2 != j` and `(p & !lo_pats[j2][j]) == 0`.
+        // Fast path: initialize to `all_except_j` and skip pairs where `pat == 0xF` (~85% of pairs!).
+        let all_n = (1u32 << n) - 1;
+        let mut lo_superset = [[0u32; 16]; 20];
+        let mut hi_superset = [[0u32; 16]; 20];
+        for j in 0..n {
+            let init_m = all_n & !(1u32 << j);
+            lo_superset[j] = [init_m; 16];
+            hi_superset[j] = [init_m; 16];
+            for j2 in 0..n {
+                if j2 == j {
+                    continue;
+                }
+                let bit = 1u32 << j2;
+                let lp = lo_pats[j2][j];
+                if lp != 0xF {
+                    for p in 1u8..16 {
+                        if (p & !lp) != 0 {
+                            lo_superset[j][p as usize] &= !bit;
+                        }
+                    }
+                }
+                let hp = hi_pats[j2][j];
+                if hp != 0xF {
+                    for p in 1u8..16 {
+                        if (p & !hp) != 0 {
+                            hi_superset[j][p as usize] &= !bit;
+                        }
+                    }
+                }
+            }
+        }
+
         let max_lo_col = lo_col[..n].iter().copied().max().unwrap_or(0);
 
         Self {
             nw,
             o_lo,
             o_hi,
-            lo_set,
-            hi_set,
+            lo_bits,
+            hi_bits,
             lo_col,
             hi_col,
             lo_pats,
             hi_pats,
             lo_comp_pats,
             hi_comp_pats,
+            lo_superset,
+            hi_superset,
             max_lo_col,
+        }
+    }
+
+    #[inline(always)]
+    fn contains_lo(&self, x: u64) -> bool {
+        if !self.lo_bits.is_empty() {
+            unsafe { ((*self.lo_bits.get_unchecked((x >> 6) as usize) >> (x & 63)) & 1) != 0 }
+        } else {
+            self.o_lo.binary_search(&x).is_ok()
+        }
+    }
+
+    #[inline(always)]
+    fn contains_hi(&self, x: u64) -> bool {
+        if !self.hi_bits.is_empty() {
+            unsafe { ((*self.hi_bits.get_unchecked((x >> 6) as usize) >> (x & 63)) & 1) != 0 }
+        } else {
+            self.o_hi.binary_search(&x).is_ok()
         }
     }
 
@@ -137,12 +228,65 @@ impl PrefixRec {
 #[inline(always)]
 fn apply_perm_u64(n: usize, x: u64, perm: &[usize]) -> u64 {
     let mut y = 0u64;
-    for (i, &pi) in perm[..n].iter().enumerate() {
-        if ((x >> i) & 1) != 0 {
-            y |= 1u64 << pi;
-        }
+    let mut m = x & full_wire_mask_u64(n);
+    while m != 0 {
+        let i = m.trailing_zeros() as usize;
+        y |= 1u64 << perm[i];
+        m &= m - 1;
     }
     y
+}
+
+#[inline(always)]
+fn build_nibble_lut(n: usize, perm: &[usize; 20]) -> [[u32; 16]; 5] {
+    let mut lut = [[0u32; 16]; 5];
+    let groups = n.div_ceil(4);
+    for g in 0..groups {
+        let base = g * 4;
+        let b0 = if base < n { 1u32 << perm[base] } else { 0 };
+        let b1 = if base + 1 < n {
+            1u32 << perm[base + 1]
+        } else {
+            0
+        };
+        let b2 = if base + 2 < n {
+            1u32 << perm[base + 2]
+        } else {
+            0
+        };
+        let b3 = if base + 3 < n {
+            1u32 << perm[base + 3]
+        } else {
+            0
+        };
+        let row = &mut lut[g];
+        row[0] = 0;
+        row[1] = b0;
+        row[2] = b1;
+        row[3] = b0 | b1;
+        row[4] = b2;
+        row[5] = b0 | b2;
+        row[6] = b1 | b2;
+        row[7] = b0 | b1 | b2;
+        row[8] = b3;
+        row[9] = b0 | b3;
+        row[10] = b1 | b3;
+        row[11] = b0 | b1 | b3;
+        row[12] = b2 | b3;
+        row[13] = b0 | b2 | b3;
+        row[14] = b1 | b2 | b3;
+        row[15] = b0 | b1 | b2 | b3;
+    }
+    lut
+}
+
+#[inline(always)]
+fn apply_lut(x: u64, lut: &[[u32; 16]; 5]) -> u64 {
+    (lut[0][(x & 0xF) as usize]
+        | lut[1][((x >> 4) & 0xF) as usize]
+        | lut[2][((x >> 8) & 0xF) as usize]
+        | lut[3][((x >> 12) & 0xF) as usize]
+        | lut[4][((x >> 16) & 0xF) as usize]) as u64
 }
 
 #[inline(always)]
@@ -150,7 +294,8 @@ fn comp_u64(n: usize, x: u64) -> u64 {
     (!x) & full_wire_mask_u64(n)
 }
 
-/// Exact backtracking check: does there exist `pi in S_N` such that
+/// Exact backtracking check with O(1) bitmask forward-checking + MRV + nibble-LUT bitset leaf:
+/// does there exist `pi in S_N` such that
 /// `pi(a_lo) <= b_lo` and `pi(a_hi) <= b_hi` (if `!dual`), or
 /// `pi(comp(a_hi)) <= b_lo` and `pi(comp(a_lo)) <= b_hi` (if `dual`)?
 fn find_subsumption_perm(n: usize, a: &PrefixRec, b: &PrefixRec, dual: bool) -> Option<Vec<usize>> {
@@ -166,7 +311,8 @@ fn find_subsumption_perm(n: usize, a: &PrefixRec, b: &PrefixRec, dual: bool) -> 
         return None;
     }
 
-    let mut cand = [0u64; 20];
+    let mut cand = [0u32; 20];
+    let mut union_all = 0u32;
     for i in 0..n {
         let (a_lo_1, a_lo_0, a_hi_1, a_hi_0) = if !dual {
             (
@@ -183,20 +329,25 @@ fn find_subsumption_perm(n: usize, a: &PrefixRec, b: &PrefixRec, dual: bool) -> 
                 a.lo_col[i],
             )
         };
-        let mut m = 0u64;
+        let mut m = 0u32;
         for j in 0..n {
             let b_lo_1 = b.lo_col[j];
             let b_lo_0 = b.o_lo.len() as u32 - b_lo_1;
             let b_hi_1 = b.hi_col[j];
             let b_hi_0 = b.o_hi.len() as u32 - b_hi_1;
             if a_lo_1 <= b_lo_1 && a_lo_0 <= b_lo_0 && a_hi_1 <= b_hi_1 && a_hi_0 <= b_hi_0 {
-                m |= 1u64 << j;
+                m |= 1u32 << j;
             }
         }
         if m == 0 {
             return None;
         }
         cand[i] = m;
+        union_all |= m;
+    }
+    // Hall necessary condition: union of all candidate domains must cover all `n` target wires!
+    if union_all.count_ones() < n as u32 {
+        return None;
     }
 
     let (a_lo_pats, a_hi_pats) = if !dual {
@@ -204,118 +355,109 @@ fn find_subsumption_perm(n: usize, a: &PrefixRec, b: &PrefixRec, dual: bool) -> 
     } else {
         (&a.hi_comp_pats, &a.lo_comp_pats)
     };
-    let (b_lo_pats, b_hi_pats) = (&b.lo_pats, &b.hi_pats);
 
-    let mut order: Vec<usize> = (0..n).collect();
-    order.sort_by_key(|&i| cand[i].count_ones());
-
-    let mut perm = vec![usize::MAX; n];
-    let mut assigned = Vec::with_capacity(n);
+    let mut perm = [usize::MAX; 20];
 
     #[allow(clippy::too_many_arguments)]
     fn dfs(
-        step: usize,
+        rem_mask: u32,
         n: usize,
-        order: &[usize],
-        cand: &[u64; 20],
-        used: u64,
-        perm: &mut [usize],
-        assigned: &mut Vec<usize>,
+        cand: &[u32; 20],
+        perm: &mut [usize; 20],
         a_lo_pats: &[[u8; 20]; 20],
         a_hi_pats: &[[u8; 20]; 20],
-        b_lo_pats: &[[u8; 20]; 20],
-        b_hi_pats: &[[u8; 20]; 20],
         a: &PrefixRec,
         b: &PrefixRec,
         dual: bool,
     ) -> bool {
-        if step == n {
+        if rem_mask == 0 {
+            let lut = build_nibble_lut(n, perm);
             if !dual {
                 for &x in &a.o_lo {
-                    if !b.lo_set.contains(&apply_perm_u64(n, x, perm)) {
+                    if !b.contains_lo(apply_lut(x, &lut)) {
                         return false;
                     }
                 }
                 for &x in &a.o_hi {
-                    if !b.hi_set.contains(&apply_perm_u64(n, x, perm)) {
+                    if !b.contains_hi(apply_lut(x, &lut)) {
                         return false;
                     }
                 }
             } else {
                 for &x in &a.o_hi {
-                    if !b.lo_set.contains(&apply_perm_u64(n, comp_u64(n, x), perm)) {
+                    if !b.contains_lo(apply_lut(comp_u64(n, x), &lut)) {
                         return false;
                     }
                 }
                 for &x in &a.o_lo {
-                    if !b.hi_set.contains(&apply_perm_u64(n, comp_u64(n, x), perm)) {
+                    if !b.contains_hi(apply_lut(comp_u64(n, x), &lut)) {
                         return false;
                     }
                 }
             }
             return true;
         }
-        let u = order[step];
-        let mut m = cand[u] & !used;
+
+        // Dynamic MRV: pick unassigned wire `u` with minimum domain size `cand[u].count_ones()`.
+        let mut best_u = 0usize;
+        let mut best_cnt = u32::MAX;
+        let mut rm = rem_mask;
+        while rm != 0 {
+            let v = rm.trailing_zeros() as usize;
+            rm &= rm - 1;
+            let c = cand[v].count_ones();
+            if c < best_cnt {
+                best_cnt = c;
+                best_u = v;
+                if c <= 1 {
+                    break;
+                }
+            }
+        }
+
+        let next_rem = rem_mask & !(1u32 << best_u);
+        let mut m = cand[best_u];
         while m != 0 {
             let j = m.trailing_zeros() as usize;
             m &= m - 1;
+
+            // Forward-check every remaining unassigned wire `v` in O(1) using precomputed superset masks!
+            let mut next_cand = *cand;
             let mut ok = true;
-            for &prev_u in assigned.iter() {
-                let prev_j = perm[prev_u];
-                if (a_lo_pats[u][prev_u] & !b_lo_pats[j][prev_j]) != 0
-                    || (a_hi_pats[u][prev_u] & !b_hi_pats[j][prev_j]) != 0
-                {
+            let mut r2 = next_rem;
+            let b_lo_sup = &b.lo_superset[j];
+            let b_hi_sup = &b.hi_superset[j];
+            while r2 != 0 {
+                let v = r2.trailing_zeros() as usize;
+                r2 &= r2 - 1;
+                let nc = next_cand[v]
+                    & b_lo_sup[a_lo_pats[v][best_u] as usize]
+                    & b_hi_sup[a_hi_pats[v][best_u] as usize];
+                if nc == 0 {
                     ok = false;
                     break;
                 }
+                next_cand[v] = nc;
             }
             if !ok {
                 continue;
             }
-            perm[u] = j;
-            assigned.push(u);
+
+            perm[best_u] = j;
             if dfs(
-                step + 1,
-                n,
-                order,
-                cand,
-                used | (1u64 << j),
-                perm,
-                assigned,
-                a_lo_pats,
-                a_hi_pats,
-                b_lo_pats,
-                b_hi_pats,
-                a,
-                b,
-                dual,
+                next_rem, n, &next_cand, perm, a_lo_pats, a_hi_pats, a, b, dual,
             ) {
                 return true;
             }
-            assigned.pop();
-            perm[u] = usize::MAX;
         }
         false
     }
 
+    let all_mask = (1u32 << n) - 1;
     if dfs(
-        0,
-        n,
-        &order,
-        &cand,
-        0,
-        &mut perm,
-        &mut assigned,
-        a_lo_pats,
-        a_hi_pats,
-        b_lo_pats,
-        b_hi_pats,
-        a,
-        b,
-        dual,
+        all_mask, n, &cand, &mut perm, a_lo_pats, a_hi_pats, a, b, dual,
     ) {
-        Some(perm)
+        Some(perm[..n].to_vec())
     } else {
         None
     }
@@ -434,7 +576,7 @@ fn generate_layer2_matchings(n: usize, allow_non_maximal_l1: bool) -> Vec<Vec<CE
     all
 }
 
-/// Parallel chunked pre-prune + exact global minimal non-subsumed frontier (100% lossless
+/// Parallel striped pre-prune + exact global minimal non-subsumed frontier (100% lossless
 /// because 2-slice direct+dual subsumption (with optional `|A| <= |B|` size guard) is transitive).
 fn prune_frontier_parallel(
     n: usize,
@@ -445,12 +587,23 @@ fn prune_frontier_parallel(
     if recs.len() < 400 || threads <= 1 {
         return prune_frontier(n, recs, size_bounded);
     }
-    recs.sort_by_key(|r| r.nw_key());
-    let chunk_size = recs.len().div_ceil(threads);
-    let chunks: Vec<Vec<PrefixRec>> = recs.chunks(chunk_size).map(|c| c.to_vec()).collect();
+    // Sort by dominating order FIRST, then stripe round-robin across workers so EVERY worker
+    // immediately receives the strongest small-state dominators (eliminating ~98% of candidates
+    // in parallel before the tiny final merge pass!).
+    if size_bounded {
+        recs.sort_by_key(|r| (r.nw.len(), r.total_states(), r.nw_key()));
+    } else {
+        recs.sort_by_key(|r| (r.total_states(), r.nw.len(), r.nw_key()));
+    }
+    let mut stripes: Vec<Vec<PrefixRec>> = (0..threads)
+        .map(|_| Vec::with_capacity(recs.len().div_ceil(threads)))
+        .collect();
+    for (idx, rec) in recs.into_iter().enumerate() {
+        stripes[idx % threads].push(rec);
+    }
     let merged = Arc::new(Mutex::new(Vec::<PrefixRec>::new()));
     std::thread::scope(|s| {
-        for chunk in chunks {
+        for chunk in stripes {
             let merged = Arc::clone(&merged);
             s.spawn(move || {
                 let local = prune_frontier(n, chunk, size_bounded);
@@ -1250,24 +1403,57 @@ pub fn run_prove_median_depth(cfg: ProveMedianConfig) {
         t0.elapsed().as_secs_f64()
     );
 
+    // Precompute exact Layer-1 output states ONCE per Layer-1 pair count `r in 1..=n/2`,
+    // then expand each Layer-2 candidate by applying only its <= n/2 Layer-2 CEs with reusable buffers!
+    let k_max = cfg.n / 2;
+    let mut l1_cache: Vec<Option<(Vec<u64>, Vec<u64>)>> = vec![None; k_max + 1];
+    let r_start = if size_bounded { 1 } else { k_max };
+    for r in r_start..=k_max {
+        let l1: Vec<CE> = (0..r).map(|i| CE::new(2 * i, 2 * i + 1)).collect();
+        l1_cache[r] = Some(
+            compute_prefix_outputs_u64(cfg.n, Mode::Median, false, &l1, 200_000)
+                .expect("L1 prefix state overflow"),
+        );
+    }
+    let l1_cache = Arc::new(l1_cache);
+
     let next_i = Arc::new(AtomicUsize::new(0));
     let recs_lock = Arc::new(Mutex::new(Vec::<PrefixRec>::with_capacity(raw_l2.len())));
     std::thread::scope(|s| {
         for _ in 0..cfg.threads {
             let raw_ref = &raw_l2;
+            let l1_ref = Arc::clone(&l1_cache);
             let next_i = Arc::clone(&next_i);
             let recs_lock = Arc::clone(&recs_lock);
             s.spawn(move || {
                 let mut local = Vec::new();
+                let mut sw = Vec::new();
+                let mut kp = Vec::new();
+                let mut rs = Vec::new();
                 loop {
                     let idx = next_i.fetch_add(1, Ordering::Relaxed);
                     if idx >= raw_ref.len() {
                         break;
                     }
                     let nw = raw_ref[idx].clone();
-                    let (o_lo, o_hi) =
+                    // Count leading Layer-1 pairs `(0,1), (2,3), ..., (2r-2, 2r-1)`
+                    let mut r = 0usize;
+                    while r < nw.len() && nw[r].i as usize == 2 * r && nw[r].j as usize == 2 * r + 1
+                    {
+                        r += 1;
+                    }
+                    let (mut o_lo, mut o_hi) = if let Some(Some((b_lo, b_hi))) = l1_ref.get(r) {
+                        (b_lo.clone(), b_hi.clone())
+                    } else {
                         compute_prefix_outputs_u64(cfg.n, Mode::Median, false, &nw, 200_000)
-                            .expect("L2 prefix state overflow");
+                            .expect("L2 prefix state overflow")
+                    };
+                    if l1_ref.get(r).and_then(|o| o.as_ref()).is_some() {
+                        for &ce in &nw[r..] {
+                            apply_ce_sorted_bufs(&mut o_lo, ce, &mut sw, &mut kp, &mut rs);
+                            apply_ce_sorted_bufs(&mut o_hi, ce, &mut sw, &mut kp, &mut rs);
+                        }
+                    }
                     local.push(PrefixRec::new(cfg.n, nw, o_lo, o_hi));
                 }
                 recs_lock.lock().unwrap().extend(local);

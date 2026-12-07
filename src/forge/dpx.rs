@@ -111,6 +111,122 @@ fn eval_dpx_u64(layers: &[Vec<DpxGate>], mut v: u64, descending: bool) -> u64 {
     v
 }
 
+/// Compile-time 64-lane basis masks for wires `0..6` when sweeping `0..(1 << n)` 64 inputs at a time.
+const BASIS_64: [u64; 6] = [
+    0xAAAA_AAAA_AAAA_AAAA,
+    0xCCCC_CCCC_CCCC_CCCC,
+    0xF0F0_F0F0_F0F0_F0F0,
+    0xFF00_FF00_FF00_FF00,
+    0xFFFF_0000_FFFF_0000,
+    0xFFFF_FFFF_0000_0000,
+];
+
+/// Evaluate a DPX network on 64 binary inputs in parallel (bit-parallel SWAR).
+#[inline]
+fn eval_dpx_64(layers: &[Vec<DpxGate>], wires: &mut [u64; 24], descending: bool) {
+    if !descending {
+        for layer in layers {
+            for &g in layer {
+                match g {
+                    DpxGate::Sort2(a, b) => {
+                        let (va, vb) = (wires[a], wires[b]);
+                        wires[a] = va & vb;
+                        wires[b] = va | vb;
+                    }
+                    DpxGate::Sort3(a, b, c) => {
+                        let (va, vb, vc) = (wires[a], wires[b], wires[c]);
+                        wires[a] = va & vb & vc;
+                        wires[b] = (va & vb) | (va & vc) | (vb & vc);
+                        wires[c] = va | vb | vc;
+                    }
+                }
+            }
+        }
+    } else {
+        for layer in layers {
+            for &g in layer {
+                match g {
+                    DpxGate::Sort2(a, b) => {
+                        let (va, vb) = (wires[a], wires[b]);
+                        wires[a] = va | vb;
+                        wires[b] = va & vb;
+                    }
+                    DpxGate::Sort3(a, b, c) => {
+                        let (va, vb, vc) = (wires[a], wires[b], wires[c]);
+                        wires[a] = va | vb | vc;
+                        wires[b] = (va & vb) | (va & vc) | (vb & vc);
+                        wires[c] = va & vb & vc;
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Find up to `max_found` failing binary inputs for `DpxTask::Sort` using 64-way bit-parallel SWAR.
+fn find_dpx_sort_cexs(
+    n: usize,
+    layers: &[Vec<DpxGate>],
+    descending: bool,
+    max_found: usize,
+) -> Vec<u64> {
+    let mut bad_inputs = Vec::new();
+    let mut wires = [0u64; 24];
+    if n < 6 {
+        let count = 1usize << n;
+        let valid = (1u64 << count) - 1;
+        for (w, slot) in wires.iter_mut().enumerate().take(n) {
+            *slot = BASIS_64[w] & valid;
+        }
+        eval_dpx_64(layers, &mut wires, descending);
+        let mut bad = 0u64;
+        if !descending {
+            for i in 0..(n - 1) {
+                bad |= wires[i] & !wires[i + 1];
+            }
+        } else {
+            for i in 0..(n - 1) {
+                bad |= !wires[i] & wires[i + 1];
+            }
+        }
+        bad &= valid;
+        while bad != 0 && bad_inputs.len() < max_found {
+            let lane = bad.trailing_zeros() as u64;
+            bad &= bad - 1;
+            bad_inputs.push(lane);
+        }
+        return bad_inputs;
+    }
+
+    let hi_count = 1u64 << (n - 6);
+    for hi in 0..hi_count {
+        wires[..6].copy_from_slice(&BASIS_64);
+        for w in 6..n {
+            wires[w] = if ((hi >> (w - 6)) & 1) != 0 { !0u64 } else { 0 };
+        }
+        eval_dpx_64(layers, &mut wires, descending);
+        let mut bad = 0u64;
+        if !descending {
+            for i in 0..(n - 1) {
+                bad |= wires[i] & !wires[i + 1];
+            }
+        } else {
+            for i in 0..(n - 1) {
+                bad |= !wires[i] & wires[i + 1];
+            }
+        }
+        while bad != 0 && bad_inputs.len() < max_found {
+            let lane = bad.trailing_zeros() as u64;
+            bad &= bad - 1;
+            bad_inputs.push((hi << 6) | lane);
+        }
+        if bad_inputs.len() >= max_found {
+            break;
+        }
+    }
+    bad_inputs
+}
+
 #[inline]
 fn sorted_bits_u64(n: usize, ones: u32, descending: bool) -> u64 {
     if ones == 0 {
@@ -150,15 +266,14 @@ pub fn verify_dpx_exhaustive(net: &DpxNetwork) -> Result<(usize, usize, usize, u
     match net.task {
         DpxTask::Sort => {
             for desc in [false, true] {
-                for mask in 0u64..(1u64 << net.n) {
+                let cexs = find_dpx_sort_cexs(net.n, &net.layers, desc, 1);
+                if let Some(&mask) = cexs.first() {
                     let out = eval_dpx_u64(&net.layers, mask, desc);
                     let want = sorted_bits_u64(net.n, mask.count_ones(), desc);
-                    if out != want {
-                        return Err(format!(
-                            "Sort({}) desc={} failed on mask=0x{:x}: got 0x{:x}, want 0x{:x}",
-                            net.n, desc, mask, out, want
-                        ));
-                    }
+                    return Err(format!(
+                        "Sort({}) desc={} failed on mask=0x{:x}: got 0x{:x}, want 0x{:x}",
+                        net.n, desc, mask, out, want
+                    ));
                 }
             }
         }
@@ -318,7 +433,8 @@ pub struct DpxForgeConfig {
 
 #[cfg(feature = "sat")]
 pub fn run_dpx_forge(cfg: DpxForgeConfig) {
-    use crate::sat::Sat;
+    use crate::sat::{FLit, Sat};
+    use crate::search::super_sat::state_window;
     use std::time::Instant;
 
     let t0 = Instant::now();
@@ -345,17 +461,35 @@ pub fn run_dpx_forge(cfg: DpxForgeConfig) {
         }
     }
 
+    // For Merge(a, b) on Layer 0, any gate wholly inside 0..a or a..n is a 100%-provable no-op!
+    let l0_g2_allowed = |a: usize, b: usize| -> bool {
+        match cfg.task {
+            DpxTask::Merge(ma, _) => !(b < ma || a >= ma),
+            DpxTask::Sort => true,
+        }
+    };
+    let l0_g3_allowed = |a: usize, _b: usize, c: usize| -> bool {
+        match cfg.task {
+            DpxTask::Merge(ma, _) => !(c < ma || a >= ma),
+            DpxTask::Sort => true,
+        }
+    };
+
     let mut sat = Sat::new(120_000);
-    let mut g2_vars: Vec<Vec<i32>> = vec![Vec::with_capacity(g2_list.len()); d_max];
-    let mut g3_vars: Vec<Vec<i32>> = vec![Vec::with_capacity(g3_list.len()); d_max];
+    let mut g2_vars: Vec<Vec<FLit>> = vec![vec![FLit::False; g2_list.len()]; d_max];
+    let mut g3_vars: Vec<Vec<FLit>> = vec![vec![FLit::False; g3_list.len()]; d_max];
     let mut idle_vars: Vec<Vec<i32>> = vec![Vec::with_capacity(n); d_max];
 
     for d in 0..d_max {
-        for _ in 0..g2_list.len() {
-            g2_vars[d].push(sat.new_var());
+        for (gi, &(a, b)) in g2_list.iter().enumerate() {
+            if d > 0 || l0_g2_allowed(a, b) {
+                g2_vars[d][gi] = FLit::Lit(sat.new_var());
+            }
         }
-        for _ in 0..g3_list.len() {
-            g3_vars[d].push(sat.new_var());
+        for (gi, &(a, b, c)) in g3_list.iter().enumerate() {
+            if d > 0 || l0_g3_allowed(a, b, c) {
+                g3_vars[d][gi] = FLit::Lit(sat.new_var());
+            }
         }
         for _ in 0..n {
             idle_vars[d].push(sat.new_var());
@@ -368,12 +502,16 @@ pub fn run_dpx_forge(cfg: DpxForgeConfig) {
             let mut inc: Vec<i32> = Vec::new();
             for (gi, &(a, b)) in g2_list.iter().enumerate() {
                 if a == w || b == w {
-                    inc.push(g2_vars[d][gi]);
+                    if let FLit::Lit(v) = g2_vars[d][gi] {
+                        inc.push(v);
+                    }
                 }
             }
             for (gi, &(a, b, c)) in g3_list.iter().enumerate() {
                 if a == w || b == w || c == w {
-                    inc.push(g3_vars[d][gi]);
+                    if let FLit::Lit(v) = g3_vars[d][gi] {
+                        inc.push(v);
+                    }
                 }
             }
             // idle[d][w] <=> none of inc is true
@@ -413,12 +551,16 @@ pub fn run_dpx_forge(cfg: DpxForgeConfig) {
         let cap = max_insns / 2;
         let mut units: Vec<i32> = Vec::new();
         for d in 0..d_max {
-            for &v in &g2_vars[d] {
-                units.push(v);
+            for &fl in &g2_vars[d] {
+                if let FLit::Lit(v) = fl {
+                    units.push(v);
+                }
             }
-            for &v in &g3_vars[d] {
-                units.push(v);
-                units.push(v);
+            for &fl in &g3_vars[d] {
+                if let FLit::Lit(v) = fl {
+                    units.push(v);
+                    units.push(v);
+                }
             }
         }
         // Sinz sequential counter: sum(units) <= cap
@@ -456,47 +598,72 @@ pub fn run_dpx_forge(cfg: DpxForgeConfig) {
     }
 
     let add_pattern = |sat: &mut Sat, mask: u64| {
-        let mut wire_lits: Vec<Vec<i32>> = vec![Vec::with_capacity(n); d_max + 1];
-        for layer_lits in &mut wire_lits {
-            for _ in 0..n {
-                layer_lits.push(sat.new_var());
+        let (ch_beg, ch_end) = state_window(n, mask);
+        if ch_beg >= ch_end {
+            return;
+        }
+        let target = sorted_bits_u64(n, mask.count_ones(), false);
+        let mut wire_lits: Vec<Vec<FLit>> = vec![vec![FLit::False; n]; d_max + 1];
+        for (d, row) in wire_lits.iter_mut().enumerate() {
+            for (w, cell) in row.iter_mut().enumerate() {
+                *cell = if w < ch_beg {
+                    FLit::False
+                } else if w >= ch_end {
+                    FLit::True
+                } else if d == 0 {
+                    if ((mask >> w) & 1) != 0 {
+                        FLit::True
+                    } else {
+                        FLit::False
+                    }
+                } else if d == d_max {
+                    if ((target >> w) & 1) != 0 {
+                        FLit::True
+                    } else {
+                        FLit::False
+                    }
+                } else {
+                    FLit::Lit(sat.new_var())
+                };
             }
         }
-        // Input assignment
-        for (w, &wl) in wire_lits[0].iter().enumerate() {
-            let bit = ((mask >> w) & 1) != 0;
-            sat.add_clause(&[if bit { wl } else { -wl }]);
-        }
-        // Output target (ascending sorted)
-        let target = sorted_bits_u64(n, mask.count_ones(), false);
-        for (w, &wl) in wire_lits[d_max].iter().enumerate() {
-            let bit = ((target >> w) & 1) != 0;
-            sat.add_clause(&[if bit { wl } else { -wl }]);
-        }
-        // Transition clauses
+
+        // Constant-folded transition clauses (`FLit` folds Layer 0, Last Layer, and fixed window wires!)
         for d in 0..d_max {
-            for w in 0..n {
-                let idl = idle_vars[d][w];
+            for w in ch_beg..ch_end {
+                let idl = FLit::Lit(idle_vars[d][w]);
                 let x = wire_lits[d][w];
                 let y = wire_lits[d + 1][w];
-                sat.add_clause(&[-idl, -x, y]);
-                sat.add_clause(&[-idl, x, -y]);
+                sat.add_fclause(&[idl.neg(), x.neg(), y]);
+                sat.add_fclause(&[idl.neg(), x, y.neg()]);
             }
             for (gi, &(a, b)) in g2_list.iter().enumerate() {
+                if b < ch_beg || a >= ch_end {
+                    continue;
+                }
                 let g = g2_vars[d][gi];
+                if g == FLit::False {
+                    continue;
+                }
                 let (xa, xb) = (wire_lits[d][a], wire_lits[d][b]);
                 let (ya, yb) = (wire_lits[d + 1][a], wire_lits[d + 1][b]);
                 // ya = xa & xb
-                sat.add_clause(&[-g, -ya, xa]);
-                sat.add_clause(&[-g, -ya, xb]);
-                sat.add_clause(&[-g, -xa, -xb, ya]);
+                sat.add_fclause(&[g.neg(), ya.neg(), xa]);
+                sat.add_fclause(&[g.neg(), ya.neg(), xb]);
+                sat.add_fclause(&[g.neg(), xa.neg(), xb.neg(), ya]);
                 // yb = xa | xb
-                sat.add_clause(&[-g, -xa, yb]);
-                sat.add_clause(&[-g, -xb, yb]);
-                sat.add_clause(&[-g, xa, xb, -yb]);
+                sat.add_fclause(&[g.neg(), xa.neg(), yb]);
+                sat.add_fclause(&[g.neg(), xb.neg(), yb]);
+                sat.add_fclause(&[g.neg(), xa, xb, yb.neg()]);
             }
             for (gi, &(a, b, c)) in g3_list.iter().enumerate() {
+                if c < ch_beg || a >= ch_end {
+                    continue;
+                }
                 let g = g3_vars[d][gi];
+                if g == FLit::False {
+                    continue;
+                }
                 let (xa, xb, xc) = (wire_lits[d][a], wire_lits[d][b], wire_lits[d][c]);
                 let (ya, yb, yc) = (
                     wire_lits[d + 1][a],
@@ -504,22 +671,22 @@ pub fn run_dpx_forge(cfg: DpxForgeConfig) {
                     wire_lits[d + 1][c],
                 );
                 // ya = xa & xb & xc
-                sat.add_clause(&[-g, -ya, xa]);
-                sat.add_clause(&[-g, -ya, xb]);
-                sat.add_clause(&[-g, -ya, xc]);
-                sat.add_clause(&[-g, -xa, -xb, -xc, ya]);
+                sat.add_fclause(&[g.neg(), ya.neg(), xa]);
+                sat.add_fclause(&[g.neg(), ya.neg(), xb]);
+                sat.add_fclause(&[g.neg(), ya.neg(), xc]);
+                sat.add_fclause(&[g.neg(), xa.neg(), xb.neg(), xc.neg(), ya]);
                 // yc = xa | xb | xc
-                sat.add_clause(&[-g, -xa, yc]);
-                sat.add_clause(&[-g, -xb, yc]);
-                sat.add_clause(&[-g, -xc, yc]);
-                sat.add_clause(&[-g, xa, xb, xc, -yc]);
+                sat.add_fclause(&[g.neg(), xa.neg(), yc]);
+                sat.add_fclause(&[g.neg(), xb.neg(), yc]);
+                sat.add_fclause(&[g.neg(), xc.neg(), yc]);
+                sat.add_fclause(&[g.neg(), xa, xb, xc, yc.neg()]);
                 // yb = maj3(xa, xb, xc)
-                sat.add_clause(&[-g, -xa, -xb, yb]);
-                sat.add_clause(&[-g, -xa, -xc, yb]);
-                sat.add_clause(&[-g, -xb, -xc, yb]);
-                sat.add_clause(&[-g, xa, xb, -yb]);
-                sat.add_clause(&[-g, xa, xc, -yb]);
-                sat.add_clause(&[-g, xb, xc, -yb]);
+                sat.add_fclause(&[g.neg(), xa.neg(), xb.neg(), yb]);
+                sat.add_fclause(&[g.neg(), xa.neg(), xc.neg(), yb]);
+                sat.add_fclause(&[g.neg(), xb.neg(), xc.neg(), yb]);
+                sat.add_fclause(&[g.neg(), xa, xb, yb.neg()]);
+                sat.add_fclause(&[g.neg(), xa, xc, yb.neg()]);
+                sat.add_fclause(&[g.neg(), xb, xc, yb.neg()]);
             }
         }
     };
@@ -602,13 +769,17 @@ pub fn run_dpx_forge(cfg: DpxForgeConfig) {
         for d in 0..d_max {
             let mut layer = Vec::new();
             for (gi, &(a, b, c)) in g3_list.iter().enumerate() {
-                if sat.val_true(g3_vars[d][gi]) {
-                    layer.push(DpxGate::Sort3(a, b, c));
+                if let FLit::Lit(v) = g3_vars[d][gi] {
+                    if sat.val_true(v) {
+                        layer.push(DpxGate::Sort3(a, b, c));
+                    }
                 }
             }
             for (gi, &(a, b)) in g2_list.iter().enumerate() {
-                if sat.val_true(g2_vars[d][gi]) {
-                    layer.push(DpxGate::Sort2(a, b));
+                if let FLit::Lit(v) = g2_vars[d][gi] {
+                    if sat.val_true(v) {
+                        layer.push(DpxGate::Sort2(a, b));
+                    }
                 }
             }
             layers.push(layer);
@@ -619,22 +790,11 @@ pub fn run_dpx_forge(cfg: DpxForgeConfig) {
             layers,
         };
 
-        // Find counterexamples (up to 16 per CEGIS round)
-        let mut cexs: Vec<u64> = Vec::new();
-        match cfg.task {
-            DpxTask::Sort => {
-                for m in 0u64..(1u64 << n) {
-                    if eval_dpx_u64(&net.layers, m, false)
-                        != sorted_bits_u64(n, m.count_ones(), false)
-                    {
-                        cexs.push(m);
-                        if cexs.len() >= 16 {
-                            break;
-                        }
-                    }
-                }
-            }
+        // Find counterexamples (up to 16 per CEGIS round) using 64-way bit-parallel SWAR
+        let cexs: Vec<u64> = match cfg.task {
+            DpxTask::Sort => find_dpx_sort_cexs(n, &net.layers, false, 16),
             DpxTask::Merge(a, b) => {
+                let mut found = Vec::new();
                 'outer: for ones_a in 0..=a {
                     let va = sorted_bits_u64(a, ones_a as u32, false);
                     for ones_b in 0..=b {
@@ -643,15 +803,16 @@ pub fn run_dpx_forge(cfg: DpxForgeConfig) {
                         if eval_dpx_u64(&net.layers, m, false)
                             != sorted_bits_u64(n, (ones_a + ones_b) as u32, false)
                         {
-                            cexs.push(m);
-                            if cexs.len() >= 16 {
+                            found.push(m);
+                            if found.len() >= 16 {
                                 break 'outer;
                             }
                         }
                     }
                 }
+                found
             }
-        }
+        };
 
         if cexs.is_empty() {
             let (depth, insns, s3, s2) = verify_dpx_exhaustive(&net).expect("exact DPX verify");

@@ -6,7 +6,7 @@
 //! - Automatic exact dead-gate stripping + shared multi-thread Pareto pool.
 
 use crate::network::{
-    count_ops_ce, critical_op_indices, flatten_ops, save_json, Mode, Op, PrefixDepth, Rng, CE,
+    count_ops_ce, critical_op_indices_into, flatten_ops, save_json, Mode, Op, PrefixDepth, Rng, CE,
 };
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -14,25 +14,456 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-#[derive(Clone)]
-struct Block64 {
-    wires: [u64; 64],
-    valid_mask: u64,
-    kind: u8, // 0 = Sort, 1 = Med lo, 2 = Med hi
+#[cfg(target_arch = "x86_64")]
+use std::arch::x86_64::*;
+
+/// 256-bit (4 x u64) SIMD lane vector aligned for AVX2 `vmovdqa` / `vpand` / `vpor`.
+#[derive(Clone, Copy)]
+#[repr(C, align(32))]
+pub(crate) struct Vec256(pub [u64; 4]);
+
+impl Vec256 {
+    #[inline(always)]
+    pub const fn zero() -> Self {
+        Self([0; 4])
+    }
+
+    #[inline(always)]
+    pub const fn is_zero(self) -> bool {
+        (self.0[0] | self.0[1] | self.0[2] | self.0[3]) == 0
+    }
+
+    #[inline(always)]
+    pub fn first_set_lane(self) -> Option<usize> {
+        for (w, &bits) in self.0.iter().enumerate() {
+            if bits != 0 {
+                return Some((w << 6) + bits.trailing_zeros() as usize);
+            }
+        }
+        None
+    }
+
+    #[inline(always)]
+    pub fn set_lane(&mut self, lane: usize) {
+        self.0[lane >> 6] |= 1u64 << (lane & 63);
+    }
+
+    #[inline(always)]
+    pub fn get_lane(&self, lane: usize) -> u64 {
+        (self.0[lane >> 6] >> (lane & 63)) & 1
+    }
+
+    #[inline(always)]
+    pub fn mask_for_count(count: usize) -> Self {
+        let mut w = [0u64; 4];
+        let mut rem = count.min(256);
+        for slot in &mut w {
+            if rem >= 64 {
+                *slot = !0u64;
+                rem -= 64;
+            } else if rem > 0 {
+                *slot = (1u64 << rem) - 1;
+                rem = 0;
+            }
+        }
+        Self(w)
+    }
 }
 
-/// Adaptive two-tier exact validity oracle for `N <= 64`.
-/// Block 0 holds the 64 hottest failing vectors (promoted via ladder tournament)
-/// so invalid mutations abort quickly without scanning bulk blocks.
-#[derive(Clone)]
-struct ValidOracle64 {
+/// Apply `ops` in-place to 256 parallel states stored in `d[..n]`.
+/// Uses compile-time inlined AVX2 when compiled with `-C target-cpu=native` / `+avx2`,
+/// runtime AVX2 dispatch on portable x86_64 builds, and scalar fallback elsewhere.
+/// Zero branches in both `!sym` (1 CE/op) and `sym` (2 CEs/op, exact by comparator idempotence!).
+#[inline(always)]
+pub(crate) fn apply_ops_256(d: &mut [Vec256; 64], ops: &[Op], sym: bool) {
+    #[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
+    {
+        unsafe {
+            if sym {
+                apply_ops_256_avx2_sym(d, ops);
+            } else {
+                apply_ops_256_avx2_single(d, ops);
+            }
+        }
+    }
+    #[cfg(not(all(target_arch = "x86_64", target_feature = "avx2")))]
+    {
+        #[cfg(target_arch = "x86_64")]
+        if std::arch::is_x86_feature_detected!("avx2") {
+            unsafe {
+                if sym {
+                    apply_ops_256_avx2_sym(d, ops);
+                } else {
+                    apply_ops_256_avx2_single(d, ops);
+                }
+            }
+            return;
+        }
+        apply_ops_256_scalar(d, ops, sym);
+    }
+}
+
+#[cfg(not(all(target_arch = "x86_64", target_feature = "avx2")))]
+#[inline(always)]
+fn apply_ops_256_scalar(d: &mut [Vec256; 64], ops: &[Op], sym: bool) {
+    unsafe {
+        if !sym {
+            for &op in ops {
+                let (ai, aj) = (op.a.i as usize, op.a.j as usize);
+                let a = d.get_unchecked(ai).0;
+                let b = d.get_unchecked(aj).0;
+                d.get_unchecked_mut(ai).0 = [a[0] & b[0], a[1] & b[1], a[2] & b[2], a[3] & b[3]];
+                d.get_unchecked_mut(aj).0 = [a[0] | b[0], a[1] | b[1], a[2] | b[2], a[3] | b[3]];
+            }
+        } else {
+            for &op in ops {
+                let (ai, aj) = (op.a.i as usize, op.a.j as usize);
+                let a = d.get_unchecked(ai).0;
+                let b = d.get_unchecked(aj).0;
+                d.get_unchecked_mut(ai).0 = [a[0] & b[0], a[1] & b[1], a[2] & b[2], a[3] & b[3]];
+                d.get_unchecked_mut(aj).0 = [a[0] | b[0], a[1] | b[1], a[2] | b[2], a[3] | b[3]];
+                let (bi, bj) = (op.b.i as usize, op.b.j as usize);
+                let c = d.get_unchecked(bi).0;
+                let e = d.get_unchecked(bj).0;
+                d.get_unchecked_mut(bi).0 = [c[0] & e[0], c[1] & e[1], c[2] & e[2], c[3] & e[3]];
+                d.get_unchecked_mut(bj).0 = [c[0] | e[0], c[1] | e[1], c[2] | e[2], c[3] | e[3]];
+            }
+        }
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+#[cfg_attr(target_feature = "avx2", inline(always))]
+#[cfg_attr(not(target_feature = "avx2"), target_feature(enable = "avx2"))]
+unsafe fn apply_ops_256_avx2_single(d: &mut [Vec256; 64], ops: &[Op]) {
+    let base = d.as_mut_ptr() as *mut __m256i;
+    for &op in ops {
+        let pa = base.add(op.a.i as usize);
+        let pb = base.add(op.a.j as usize);
+        let a = _mm256_load_si256(pa);
+        let b = _mm256_load_si256(pb);
+        _mm256_store_si256(pa, _mm256_and_si256(a, b));
+        _mm256_store_si256(pb, _mm256_or_si256(a, b));
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+#[cfg_attr(target_feature = "avx2", inline(always))]
+#[cfg_attr(not(target_feature = "avx2"), target_feature(enable = "avx2"))]
+unsafe fn apply_ops_256_avx2_sym(d: &mut [Vec256; 64], ops: &[Op]) {
+    let base = d.as_mut_ptr() as *mut __m256i;
+    for &op in ops {
+        let pa = base.add(op.a.i as usize);
+        let pb = base.add(op.a.j as usize);
+        let a = _mm256_load_si256(pa);
+        let b = _mm256_load_si256(pb);
+        _mm256_store_si256(pa, _mm256_and_si256(a, b));
+        _mm256_store_si256(pb, _mm256_or_si256(a, b));
+
+        let pc = base.add(op.b.i as usize);
+        let pd = base.add(op.b.j as usize);
+        let c = _mm256_load_si256(pc);
+        let e = _mm256_load_si256(pd);
+        _mm256_store_si256(pc, _mm256_and_si256(c, e));
+        _mm256_store_si256(pd, _mm256_or_si256(c, e));
+    }
+}
+
+/// Evaluate TWO 256-state blocks in lockstep (512 states simultaneously!) to halve op-decode
+/// overhead and saturate all 3 AVX2 vector ALU ports.
+#[inline(always)]
+pub(crate) fn apply_ops_256_pair(
+    d0: &mut [Vec256; 64],
+    d1: &mut [Vec256; 64],
+    ops: &[Op],
+    sym: bool,
+) {
+    #[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
+    {
+        unsafe {
+            if sym {
+                apply_ops_256_pair_avx2_sym(d0, d1, ops);
+            } else {
+                apply_ops_256_pair_avx2_single(d0, d1, ops);
+            }
+        }
+    }
+    #[cfg(not(all(target_arch = "x86_64", target_feature = "avx2")))]
+    {
+        #[cfg(target_arch = "x86_64")]
+        if std::arch::is_x86_feature_detected!("avx2") {
+            unsafe {
+                if sym {
+                    apply_ops_256_pair_avx2_sym(d0, d1, ops);
+                } else {
+                    apply_ops_256_pair_avx2_single(d0, d1, ops);
+                }
+            }
+            return;
+        }
+        apply_ops_256_scalar(d0, ops, sym);
+        apply_ops_256_scalar(d1, ops, sym);
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+#[cfg_attr(target_feature = "avx2", inline(always))]
+#[cfg_attr(not(target_feature = "avx2"), target_feature(enable = "avx2"))]
+unsafe fn apply_ops_256_pair_avx2_single(d0: &mut [Vec256; 64], d1: &mut [Vec256; 64], ops: &[Op]) {
+    let b0 = d0.as_mut_ptr() as *mut __m256i;
+    let b1 = d1.as_mut_ptr() as *mut __m256i;
+    for &op in ops {
+        let (ai, aj) = (op.a.i as usize, op.a.j as usize);
+        let p0a = b0.add(ai);
+        let p0b = b0.add(aj);
+        let p1a = b1.add(ai);
+        let p1b = b1.add(aj);
+        let a0 = _mm256_load_si256(p0a);
+        let x0 = _mm256_load_si256(p0b);
+        let a1 = _mm256_load_si256(p1a);
+        let x1 = _mm256_load_si256(p1b);
+        _mm256_store_si256(p0a, _mm256_and_si256(a0, x0));
+        _mm256_store_si256(p0b, _mm256_or_si256(a0, x0));
+        _mm256_store_si256(p1a, _mm256_and_si256(a1, x1));
+        _mm256_store_si256(p1b, _mm256_or_si256(a1, x1));
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+#[cfg_attr(target_feature = "avx2", inline(always))]
+#[cfg_attr(not(target_feature = "avx2"), target_feature(enable = "avx2"))]
+unsafe fn apply_ops_256_pair_avx2_sym(d0: &mut [Vec256; 64], d1: &mut [Vec256; 64], ops: &[Op]) {
+    let b0 = d0.as_mut_ptr() as *mut __m256i;
+    let b1 = d1.as_mut_ptr() as *mut __m256i;
+    for &op in ops {
+        let (ai, aj) = (op.a.i as usize, op.a.j as usize);
+        let p0a = b0.add(ai);
+        let p0b = b0.add(aj);
+        let p1a = b1.add(ai);
+        let p1b = b1.add(aj);
+        let a0 = _mm256_load_si256(p0a);
+        let x0 = _mm256_load_si256(p0b);
+        let a1 = _mm256_load_si256(p1a);
+        let x1 = _mm256_load_si256(p1b);
+        _mm256_store_si256(p0a, _mm256_and_si256(a0, x0));
+        _mm256_store_si256(p0b, _mm256_or_si256(a0, x0));
+        _mm256_store_si256(p1a, _mm256_and_si256(a1, x1));
+        _mm256_store_si256(p1b, _mm256_or_si256(a1, x1));
+
+        let (bi, bj) = (op.b.i as usize, op.b.j as usize);
+        let q0a = b0.add(bi);
+        let q0b = b0.add(bj);
+        let q1a = b1.add(bi);
+        let q1b = b1.add(bj);
+        let c0 = _mm256_load_si256(q0a);
+        let y0 = _mm256_load_si256(q0b);
+        let c1 = _mm256_load_si256(q1a);
+        let y1 = _mm256_load_si256(q1b);
+        _mm256_store_si256(q0a, _mm256_and_si256(c0, y0));
+        _mm256_store_si256(q0b, _mm256_or_si256(c0, y0));
+        _mm256_store_si256(q1a, _mm256_and_si256(c1, y1));
+        _mm256_store_si256(q1b, _mm256_or_si256(c1, y1));
+    }
+}
+
+/// Compute `bad` bitmask (256 lanes) for a block after `apply_ops_256`.
+#[inline(always)]
+pub(crate) fn check_bad_256(
+    d: &[Vec256; 64],
     n: usize,
-    param: usize, // k for TopK(k), t for Trimmed(t)
-    blocks: Vec<Block64>,
+    param: usize,
+    kind: u8,
+    valid_mask: Vec256,
+) -> Vec256 {
+    #[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
+    {
+        unsafe { check_bad_256_avx2(d, n, param, kind, valid_mask) }
+    }
+    #[cfg(not(all(target_arch = "x86_64", target_feature = "avx2")))]
+    {
+        #[cfg(target_arch = "x86_64")]
+        if std::arch::is_x86_feature_detected!("avx2") {
+            return unsafe { check_bad_256_avx2(d, n, param, kind, valid_mask) };
+        }
+        check_bad_256_scalar(d, n, param, kind, valid_mask)
+    }
 }
 
-impl ValidOracle64 {
-    pub fn new(n: usize, mode: Mode, s1: &[u64], s2: &[u64], seed: u64) -> Self {
+#[cfg(not(all(target_arch = "x86_64", target_feature = "avx2")))]
+#[inline(always)]
+fn check_bad_256_scalar(
+    d: &[Vec256; 64],
+    n: usize,
+    param: usize,
+    kind: u8,
+    valid_mask: Vec256,
+) -> Vec256 {
+    let mut out = [0u64; 4];
+    unsafe {
+        match kind {
+            0 => {
+                for k in 0..(n - 1) {
+                    let a = d.get_unchecked(k).0;
+                    let b = d.get_unchecked(k + 1).0;
+                    for w in 0..4 {
+                        out[w] |= a[w] & !b[w];
+                    }
+                }
+            }
+            1 => {
+                let m = n >> 1;
+                if (n & 1) == 1 {
+                    out = d.get_unchecked(m).0;
+                } else {
+                    let a = d.get_unchecked(m - 1).0;
+                    let b = d.get_unchecked(m).0;
+                    for w in 0..4 {
+                        out[w] = a[w] | b[w];
+                    }
+                }
+            }
+            2 => {
+                let m = n >> 1;
+                if (n & 1) == 1 {
+                    let a = d.get_unchecked(m).0;
+                    for w in 0..4 {
+                        out[w] = !a[w];
+                    }
+                } else {
+                    let a = d.get_unchecked(m - 1).0;
+                    let b = d.get_unchecked(m).0;
+                    for w in 0..4 {
+                        out[w] = !(a[w] & b[w]);
+                    }
+                }
+            }
+            3 => {
+                let mut all_one = [!0u64; 4];
+                for k in (n - param)..n {
+                    let a = d.get_unchecked(k).0;
+                    for w in 0..4 {
+                        all_one[w] &= a[w];
+                    }
+                }
+                for w in 0..4 {
+                    out[w] = !all_one[w];
+                }
+            }
+            _ => {
+                for k in 0..param {
+                    let a = d.get_unchecked(k).0;
+                    for w in 0..4 {
+                        out[w] |= a[w];
+                    }
+                }
+            }
+        }
+    }
+    for w in 0..4 {
+        out[w] &= valid_mask.0[w];
+    }
+    Vec256(out)
+}
+
+#[cfg(target_arch = "x86_64")]
+#[cfg_attr(target_feature = "avx2", inline(always))]
+#[cfg_attr(not(target_feature = "avx2"), target_feature(enable = "avx2"))]
+unsafe fn check_bad_256_avx2(
+    d: &[Vec256; 64],
+    n: usize,
+    param: usize,
+    kind: u8,
+    valid_mask: Vec256,
+) -> Vec256 {
+    let base = d.as_ptr() as *const __m256i;
+    let vm = _mm256_loadu_si256(valid_mask.0.as_ptr() as *const __m256i);
+    let acc = match kind {
+        0 => {
+            let mut acc = _mm256_setzero_si256();
+            let mut prev = _mm256_load_si256(base);
+            for k in 1..n {
+                let cur = _mm256_load_si256(base.add(k));
+                acc = _mm256_or_si256(acc, _mm256_andnot_si256(cur, prev));
+                prev = cur;
+            }
+            acc
+        }
+        1 => {
+            let m = n >> 1;
+            if (n & 1) == 1 {
+                _mm256_load_si256(base.add(m))
+            } else {
+                _mm256_or_si256(
+                    _mm256_load_si256(base.add(m - 1)),
+                    _mm256_load_si256(base.add(m)),
+                )
+            }
+        }
+        2 => {
+            let m = n >> 1;
+            let ones = _mm256_set1_epi64x(-1);
+            if (n & 1) == 1 {
+                _mm256_xor_si256(_mm256_load_si256(base.add(m)), ones)
+            } else {
+                let both = _mm256_and_si256(
+                    _mm256_load_si256(base.add(m - 1)),
+                    _mm256_load_si256(base.add(m)),
+                );
+                _mm256_xor_si256(both, ones)
+            }
+        }
+        3 => {
+            let mut all_one = _mm256_set1_epi64x(-1);
+            for k in (n - param)..n {
+                all_one = _mm256_and_si256(all_one, _mm256_load_si256(base.add(k)));
+            }
+            _mm256_xor_si256(all_one, _mm256_set1_epi64x(-1))
+        }
+        _ => {
+            let mut acc = _mm256_setzero_si256();
+            for k in 0..param {
+                acc = _mm256_or_si256(acc, _mm256_load_si256(base.add(k)));
+            }
+            acc
+        }
+    };
+    let bad = _mm256_and_si256(acc, vm);
+    let mut out = Vec256::zero();
+    _mm256_store_si256(out.0.as_mut_ptr() as *mut __m256i, bad);
+    out
+}
+
+const CKPT_STRIDE: usize = 8;
+
+#[derive(Clone)]
+struct Block256 {
+    wires: [Vec256; 64],
+    valid_mask: Vec256,
+    count: usize,
+    kind: u8, // 0 = Sort, 1 = Med lo, 2 = Med hi, 3 = TopK/Trimmed hi, 4 = Trimmed lo
+}
+
+/// Adaptive two-tier AVX2 256-wide exact validity oracle for `N <= 64`.
+/// Block 0 holds 256 hottest killer witnesses with prefix checkpoints every `CKPT_STRIDE` ops
+/// so rejected mutations skip evaluating the unchanged prefix of `cur_ops`.
+#[derive(Clone)]
+struct ValidOracle256 {
+    n: usize,
+    sym: bool,
+    param: usize,
+    blocks: Vec<Block256>,
+    evict_lane: usize,
+    /// Flat checkpoint buffer for Block 0: checkpoint `c` lives at `b0_ckpts[c * n .. (c + 1) * n]`
+    /// and stores Block 0's wire state after `cur_ops[0 .. c * CKPT_STRIDE]`.
+    b0_ckpts: Vec<Vec256>,
+    b0_ckpt_ops: usize,
+    /// Reusable L1-hot wire scratch buffers (avoids 2KB/4KB stack memset on every evaluation!).
+    d0: [Vec256; 64],
+    d1: [Vec256; 64],
+}
+
+impl ValidOracle256 {
+    pub fn new(n: usize, mode: Mode, sym: bool, s1: &[u64], s2: &[u64], seed: u64) -> Self {
         let mut rng = Rng(seed ^ 0x2545f4914f6cdd1d);
         let (k0, k1, param) = match mode {
             Mode::Sort => (0u8, 0u8, 0usize),
@@ -41,141 +472,224 @@ impl ValidOracle64 {
             Mode::Trimmed(t) => (3u8, 4u8, t),
         };
         let mut blocks = Vec::new();
-        let mut pack = |src: &[u64], kind: u8| {
+        let mut pack = |src: &[u64], kind: u8| -> usize {
             let mut v = src.to_vec();
             for i in (1..v.len()).rev() {
                 let j = rng.usize(i + 1);
                 v.swap(i, j);
             }
-            for ch in v.chunks(64) {
-                let mut wires = [0u64; 64];
+            for ch in v.chunks(256) {
+                let mut wires = [Vec256::zero(); 64];
                 for (lane, &x) in ch.iter().enumerate() {
-                    let bit = 1u64 << lane;
+                    let word = lane >> 6;
+                    let bit = 1u64 << (lane & 63);
                     let mut m = x;
                     while m != 0 {
-                        wires[m.trailing_zeros() as usize] |= bit;
+                        wires[m.trailing_zeros() as usize].0[word] |= bit;
                         m &= m - 1;
                     }
                 }
-                let valid_mask = if ch.len() == 64 {
-                    !0u64
-                } else {
-                    (1u64 << ch.len()) - 1
-                };
-                blocks.push(Block64 {
+                let valid_mask = Vec256::mask_for_count(ch.len());
+                blocks.push(Block256 {
                     wires,
                     valid_mask,
+                    count: ch.len(),
                     kind,
                 });
             }
+            blocks.len()
         };
-        pack(s1, k0);
+        let n_s1_blocks = pack(s1, k0);
         if !s2.is_empty() {
             pack(s2, k1);
+            // Place one secondary-kind (`o_hi` / `Trimmed lo`) killer block right at index 1 so
+            // invalid mutations breaking `s2` reject immediately without scanning all `s1` blocks!
+            if n_s1_blocks > 1 && blocks.len() > n_s1_blocks {
+                blocks.swap(1, n_s1_blocks);
+            }
         }
-        Self { n, param, blocks }
+        Self {
+            n,
+            sym,
+            param,
+            blocks,
+            evict_lane: 0,
+            b0_ckpts: Vec::new(),
+            b0_ckpt_ops: 0,
+            d0: [Vec256::zero(); 64],
+            d1: [Vec256::zero(); 64],
+        }
+    }
+
+    /// Rebuild Block-0 prefix checkpoints for `ops`, starting from `from_op` (reusing earlier checkpoints).
+    #[inline]
+    fn sync_b0_checkpoints(&mut self, ops: &[Op], from_op: usize) {
+        if self.blocks.is_empty() {
+            self.b0_ckpt_ops = 0;
+            return;
+        }
+        let n = self.n;
+        let num_ckpts = (ops.len() / CKPT_STRIDE) + 1;
+        let start_c = if self.b0_ckpt_ops == 0 {
+            0
+        } else {
+            (from_op / CKPT_STRIDE).min(self.b0_ckpt_ops / CKPT_STRIDE)
+        };
+        self.b0_ckpts.resize(num_ckpts * n, Vec256::zero());
+        if start_c == 0 {
+            self.d0[..n].copy_from_slice(&self.blocks[0].wires[..n]);
+            self.b0_ckpts[..n].copy_from_slice(&self.d0[..n]);
+        } else {
+            let off = start_c * n;
+            self.d0[..n].copy_from_slice(&self.b0_ckpts[off..(off + n)]);
+        }
+        for c in start_c..(num_ckpts - 1) {
+            let beg = c * CKPT_STRIDE;
+            apply_ops_256(&mut self.d0, &ops[beg..(beg + CKPT_STRIDE)], self.sym);
+            let off = (c + 1) * n;
+            self.b0_ckpts[off..(off + n)].copy_from_slice(&self.d0[..n]);
+        }
+        self.b0_ckpt_ops = ops.len().max(1);
     }
 
     #[inline(always)]
-    fn eval_block_state(&self, blk: &Block64, ops: &[Op]) -> ([u64; 64], u64) {
-        let mut d = blk.wires;
+    fn invalidate_b0_ckpts(&mut self) {
+        self.b0_ckpt_ops = 0;
+    }
+
+    #[inline(always)]
+    fn eval_b0_from_ckpt(&mut self, ops: &[Op], first_mut: usize) -> Vec256 {
         let n = self.n;
-        let param = self.param;
-        unsafe {
-            for &op in ops {
-                let (ai, aj) = (op.a.i as usize, op.a.j as usize);
-                let (a, b) = (*d.get_unchecked(ai), *d.get_unchecked(aj));
-                *d.get_unchecked_mut(ai) = a & b;
-                *d.get_unchecked_mut(aj) = a | b;
-                if op.a != op.b {
-                    let (bi, bj) = (op.b.i as usize, op.b.j as usize);
-                    let (c, e) = (*d.get_unchecked(bi), *d.get_unchecked(bj));
-                    *d.get_unchecked_mut(bi) = c & e;
-                    *d.get_unchecked_mut(bj) = c | e;
-                }
-            }
-            let bad = match blk.kind {
-                0 => {
-                    let mut acc = 0u64;
-                    for k in 0..(n - 1) {
-                        acc |= *d.get_unchecked(k) & !*d.get_unchecked(k + 1);
-                    }
-                    acc
-                }
-                1 => {
-                    let m = n >> 1;
-                    if (n & 1) == 1 {
-                        *d.get_unchecked(m)
-                    } else {
-                        *d.get_unchecked(m - 1) | *d.get_unchecked(m)
-                    }
-                }
-                2 => {
-                    let m = n >> 1;
-                    if (n & 1) == 1 {
-                        !*d.get_unchecked(m)
-                    } else {
-                        !(*d.get_unchecked(m - 1) & *d.get_unchecked(m))
-                    }
-                }
-                3 => {
-                    // TopK(param) / Trimmed top-param: every wire in (n - param)..n must be 1
-                    let mut acc = 0u64;
-                    for w in (n - param)..n {
-                        acc |= !*d.get_unchecked(w);
-                    }
-                    acc
-                }
-                _ => {
-                    // Trimmed bottom-param: every wire in 0..param must be 0
-                    let mut acc = 0u64;
-                    for w in 0..param {
-                        acc |= *d.get_unchecked(w);
-                    }
-                    acc
-                }
-            };
-            (d, bad & blk.valid_mask)
-        }
+        let start_op = if self.b0_ckpt_ops > 0 {
+            let max_c = (self.b0_ckpts.len() / n).saturating_sub(1);
+            let c = (first_mut / CKPT_STRIDE).min(max_c);
+            let off = c * n;
+            self.d0[..n].copy_from_slice(&self.b0_ckpts[off..(off + n)]);
+            c * CKPT_STRIDE
+        } else {
+            self.d0[..n].copy_from_slice(&self.blocks[0].wires[..n]);
+            0
+        };
+        apply_ops_256(&mut self.d0, &ops[start_op..], self.sym);
+        check_bad_256(
+            &self.d0,
+            n,
+            self.param,
+            self.blocks[0].kind,
+            self.blocks[0].valid_mask,
+        )
     }
 
     #[inline]
     fn bump(&mut self, blk_idx: usize, lane: usize) {
         if blk_idx == 0 {
-            if lane > 0 {
-                let (m0, m1) = (1u64 << (lane - 1), 1u64 << lane);
-                let keep = !(m0 | m1);
-                for slot in &mut self.blocks[0].wires[..self.n] {
-                    let old = *slot;
-                    *slot = (old & keep) | ((old & m1) >> 1) | ((old & m0) << 1);
-                }
-            }
-        } else if blk_idx == 1
-            && self.blocks[1].kind == self.blocks[0].kind
-            && self.blocks[0].valid_mask == !0u64
+            return;
+        }
+        if blk_idx == 1 && self.blocks[1].kind == self.blocks[0].kind && self.blocks[0].count == 256
         {
-            let (m0, m1, shift) = (1u64 << 63, 1u64 << lane, 63 - lane);
+            let ev = self.evict_lane;
+            self.evict_lane = (ev + 1) & 255;
+            let (ew, eb) = (ev >> 6, ev & 63);
+            let (lw, lb) = (lane >> 6, lane & 63);
             let (b0, b1) = self.blocks.split_at_mut(1);
             for (s0, s1) in b0[0].wires[..self.n]
                 .iter_mut()
                 .zip(&mut b1[0].wires[..self.n])
             {
-                let (o0, o1) = (*s0, *s1);
-                *s0 = (o0 & !m0) | ((o1 & m1) << shift);
-                *s1 = (o1 & !m1) | ((o0 & m0) >> shift);
+                let v0 = (s0.0[ew] >> eb) & 1;
+                let v1 = (s1.0[lw] >> lb) & 1;
+                if v0 != v1 {
+                    s0.0[ew] ^= 1u64 << eb;
+                    s1.0[lw] ^= 1u64 << lb;
+                }
             }
+            self.invalidate_b0_ckpts();
         } else if blk_idx > 1 {
             let dst = blk_idx - blk_idx.div_ceil(4);
             self.blocks.swap(blk_idx, dst);
+            if dst == 0 {
+                self.invalidate_b0_ckpts();
+            }
         }
     }
 
     #[inline]
     pub fn is_valid(&mut self, ops: &[Op]) -> bool {
-        for bi in 0..self.blocks.len() {
-            let (_, bad) = self.eval_block_state(&self.blocks[bi], ops);
-            if bad != 0 {
-                self.bump(bi, bad.trailing_zeros() as usize);
+        self.is_valid_from(ops, 0)
+    }
+
+    #[inline]
+    pub fn is_valid_from(&mut self, ops: &[Op], first_mut: usize) -> bool {
+        let nb = self.blocks.len();
+        if nb == 0 {
+            return true;
+        }
+        // 1. Check Block 0 using prefix checkpoints (catches >95% of invalid mutations in half the ops!)
+        let bad0 = self.eval_b0_from_ckpt(ops, first_mut);
+        if !bad0.is_zero() {
+            return false;
+        }
+        let n = self.n;
+        let sym = self.sym;
+        let param = self.param;
+        let mut bi = 1usize;
+        // 2. If Block 1 is a secondary-kind killer block (e.g. Median o_hi), test it solo first!
+        if nb > 1 && self.blocks[1].kind != self.blocks[0].kind {
+            self.d0[..n].copy_from_slice(&self.blocks[1].wires[..n]);
+            apply_ops_256(&mut self.d0, ops, sym);
+            let bad1 = check_bad_256(
+                &self.d0,
+                n,
+                param,
+                self.blocks[1].kind,
+                self.blocks[1].valid_mask,
+            );
+            if !bad1.is_zero() {
+                return false;
+            }
+            bi = 2;
+        }
+        // 3. Sweep remaining bulk blocks in lockstep pairs (512 states simultaneously!)
+        while bi + 1 < nb {
+            self.d0[..n].copy_from_slice(&self.blocks[bi].wires[..n]);
+            self.d1[..n].copy_from_slice(&self.blocks[bi + 1].wires[..n]);
+            apply_ops_256_pair(&mut self.d0, &mut self.d1, ops, sym);
+            let bad_a = check_bad_256(
+                &self.d0,
+                n,
+                param,
+                self.blocks[bi].kind,
+                self.blocks[bi].valid_mask,
+            );
+            if let Some(lane) = bad_a.first_set_lane() {
+                self.bump(bi, lane);
+                return false;
+            }
+            let bad_b = check_bad_256(
+                &self.d1,
+                n,
+                param,
+                self.blocks[bi + 1].kind,
+                self.blocks[bi + 1].valid_mask,
+            );
+            if let Some(lane) = bad_b.first_set_lane() {
+                self.bump(bi + 1, lane);
+                return false;
+            }
+            bi += 2;
+        }
+        if bi < nb {
+            self.d0[..n].copy_from_slice(&self.blocks[bi].wires[..n]);
+            apply_ops_256(&mut self.d0, ops, sym);
+            let bad = check_bad_256(
+                &self.d0,
+                n,
+                param,
+                self.blocks[bi].kind,
+                self.blocks[bi].valid_mask,
+            );
+            if let Some(lane) = bad.first_set_lane() {
+                self.bump(bi, lane);
                 return false;
             }
         }
@@ -183,13 +697,15 @@ impl ValidOracle64 {
     }
 
     fn first_failing_output(&self, ops: &[Op]) -> Option<u64> {
+        let mut d = [Vec256::zero(); 64];
         for blk in &self.blocks {
-            let (d, bad) = self.eval_block_state(blk, ops);
-            if bad != 0 {
-                let lane = bad.trailing_zeros() as usize;
+            d[..self.n].copy_from_slice(&blk.wires[..self.n]);
+            apply_ops_256(&mut d, ops, self.sym);
+            let bad = check_bad_256(&d, self.n, self.param, blk.kind, blk.valid_mask);
+            if let Some(lane) = bad.first_set_lane() {
                 let mut pat = 0u64;
-                for (k, &dk) in d[..self.n].iter().enumerate() {
-                    if ((dk >> lane) & 1) != 0 {
+                for (k, dk) in d[..self.n].iter().enumerate() {
+                    if dk.get_lane(lane) != 0 {
                         pat |= 1u64 << k;
                     }
                 }
@@ -200,14 +716,17 @@ impl ValidOracle64 {
     }
 
     pub fn strip_dead_ops(&mut self, ops: &mut Vec<Op>) {
+        // Scanning from back to front keeps Block-0 checkpoints for `0..idx` 100% valid!
+        self.sync_b0_checkpoints(ops, 0);
         let mut idx = ops.len();
         while idx > 0 {
             idx -= 1;
             let saved = ops.remove(idx);
-            if !self.is_valid(ops) {
+            if !self.is_valid_from(ops, idx) {
                 ops.insert(idx, saved);
             }
         }
+        self.sync_b0_checkpoints(ops, 0);
     }
 }
 
@@ -231,7 +750,7 @@ fn all_ops_64(n: usize, sym: bool) -> Vec<Op> {
 
 fn build_valid_init_ops(
     n: usize,
-    oracle: &ValidOracle64,
+    oracle: &ValidOracle256,
     alphabet: &[Op],
     rng: &mut Rng,
 ) -> Vec<Op> {
@@ -258,12 +777,24 @@ fn build_valid_init_ops(
     ops
 }
 
+struct MutScratch {
+    op_ly: Vec<u8>,
+    crit: Vec<usize>,
+}
+
 #[inline]
-fn pick_op(prefix: &[CE], ops: &[Op], depth_bias: bool, crit_pct: usize, rng: &mut Rng) -> usize {
+fn pick_op(
+    prefix_wl: &[u8; 64],
+    ops: &[Op],
+    depth_bias: bool,
+    crit_pct: usize,
+    rng: &mut Rng,
+    scratch: &mut MutScratch,
+) -> usize {
     if depth_bias && rng.usize(100) < crit_pct {
-        let crit = critical_op_indices(prefix, ops);
-        if !crit.is_empty() {
-            return crit[rng.usize(crit.len())];
+        critical_op_indices_into(prefix_wl, ops, &mut scratch.op_ly, &mut scratch.crit);
+        if !scratch.crit.is_empty() {
+            return scratch.crit[rng.usize(scratch.crit.len())];
         }
     }
     rng.usize(ops.len())
@@ -273,59 +804,65 @@ struct MutCtx<'a> {
     n: usize,
     sym: bool,
     alphabet: &'a [Op],
-    prefix: &'a [CE],
+    prefix_wl: &'a [u8; 64],
 }
 
+/// Apply one valid-manifold mutation; returns `Some(first_mut_idx)` if modified, else `None`.
 fn mutate_valid(
     ctx: &MutCtx<'_>,
     ops: &mut Vec<Op>,
     depth_bias: bool,
     force_delete_pct: usize,
     rng: &mut Rng,
-) -> bool {
-    let (n, sym, alphabet, prefix) = (ctx.n, ctx.sym, ctx.alphabet, ctx.prefix);
+    scratch: &mut MutScratch,
+) -> Option<usize> {
+    let (n, sym, alphabet, prefix_wl) = (ctx.n, ctx.sym, ctx.alphabet, ctx.prefix_wl);
     let len = ops.len();
     if len == 0 {
-        return false;
+        return None;
     }
 
     let r = rng.usize(100);
     if r < force_delete_pct {
-        ops.remove(rng.usize(len));
-        true
+        let a = rng.usize(len);
+        ops.remove(a);
+        Some(a)
     } else if r < force_delete_pct + 18 && len >= 2 {
-        let (mut a, mut b) = (pick_op(prefix, ops, depth_bias, 65, rng), rng.usize(len));
+        let (mut a, mut b) = (
+            pick_op(prefix_wl, ops, depth_bias, 65, rng, scratch),
+            rng.usize(len),
+        );
         if a == b {
-            return false;
+            return None;
         }
         if a > b {
             std::mem::swap(&mut a, &mut b);
         }
         if ops[a] == ops[b] {
-            return false;
+            return None;
         }
         let (ma, mb) = (ops[a].wire_mask_u64(), ops[b].wire_mask_u64());
         let dep = (ma & mb) != 0 || ((a + 1)..b).any(|k| (ops[k].wire_mask_u64() & (ma | mb)) != 0);
         if !dep {
-            return false;
+            return None;
         }
         ops.swap(a, b);
-        true
+        Some(a)
     } else if r < 56 && len >= 2 {
-        let a = pick_op(prefix, ops, depth_bias, 70, rng);
+        let a = pick_op(prefix_wl, ops, depth_bias, 70, rng, scratch);
         let ma = ops[a].wire_mask_u64();
         for b in (a + 1)..len {
             if (ops[b].wire_mask_u64() & ma) != 0 {
                 if ops[a] != ops[b] {
                     ops.swap(a, b);
-                    return true;
+                    return Some(a);
                 }
-                return false;
+                return None;
             }
         }
-        false
+        None
     } else if r < 72 {
-        let a = pick_op(prefix, ops, depth_bias, 60, rng);
+        let a = pick_op(prefix_wl, ops, depth_bias, 60, rng, scratch);
         let p = ops[a];
         let nw = rng.usize(n);
         let (ni, nj) = if (rng.next() & 1) == 0 {
@@ -334,7 +871,7 @@ fn mutate_valid(
             (p.a.i as usize, nw)
         };
         if ni == nj {
-            return false;
+            return None;
         }
         let q = if sym {
             Op::sym_even(ni, nj, n)
@@ -342,19 +879,19 @@ fn mutate_valid(
             Op::single(ni, nj)
         };
         if q == p {
-            return false;
+            return None;
         }
         ops[a] = q;
-        true
+        Some(a)
     } else if r < 85 && len >= 2 {
         let (a, b) = (rng.usize(len), rng.usize(len));
         if a == b {
-            return false;
+            return None;
         }
         let (i1, j1) = (ops[a].a.i as usize, ops[a].a.j as usize);
         let (i2, j2) = (ops[b].a.i as usize, ops[b].a.j as usize);
         if i1 == i2 || i1 == j2 || j1 == i2 || j1 == j2 {
-            return false;
+            return None;
         }
         let (x, y) = if (rng.next() & 1) == 0 {
             (i2, j2)
@@ -371,25 +908,28 @@ fn mutate_valid(
         } else {
             Op::single(j1, y)
         };
-        true
+        Some(a.min(b))
     } else if r < 95 {
         let a = rng.usize(len);
         let q = alphabet[rng.usize(alphabet.len())];
         if q == ops[a] {
-            return false;
+            return None;
         }
         ops[a] = q;
-        true
+        Some(a)
     } else if len >= 2 {
-        let (a, b) = (pick_op(prefix, ops, depth_bias, 100, rng), rng.usize(len));
+        let (a, b) = (
+            pick_op(prefix_wl, ops, depth_bias, 100, rng, scratch),
+            rng.usize(len),
+        );
         if a == b {
-            return false;
+            return None;
         }
         let op = ops.remove(a);
         ops.insert(b, op);
-        true
+        Some(a.min(b))
     } else {
-        false
+        None
     }
 }
 
@@ -478,7 +1018,7 @@ pub fn run_surf64(cfg: Surf64Config) -> Vec<(usize, usize, Vec<CE>)> {
         handles.push(thread::spawn(move || {
             let mut rng =
                 Rng(base_seed.wrapping_add((tid as u64 + 1).wrapping_mul(0x9e3779b97f4a7c15)));
-            let mut oracle = ValidOracle64::new(n, mode, &s1, &s2, rng.next());
+            let mut oracle = ValidOracle256::new(n, mode, sym, &s1, &s2, rng.next());
 
             let mut cur_ops = if !seeds.is_empty() {
                 let mut v = seeds[tid % seeds.len()].clone();
@@ -491,6 +1031,7 @@ pub fn run_surf64(cfg: Surf64Config) -> Vec<(usize, usize, Vec<CE>)> {
             } else {
                 build_valid_init_ops(n, &oracle, &alphabet, &mut rng)
             };
+            oracle.sync_b0_checkpoints(&cur_ops, 0);
 
             let record_pareto = |ops: &[Op]| {
                 let (l, d) = (count_ops_ce(prefix.len(), ops), pdepth.ops_depth(ops));
@@ -529,6 +1070,10 @@ pub fn run_surf64(cfg: Surf64Config) -> Vec<(usize, usize, Vec<CE>)> {
             }
 
             let mut cand = Vec::with_capacity(cur_ops.len() + 16);
+            let mut scratch = MutScratch {
+                op_ly: Vec::with_capacity(cur_ops.len() + 16),
+                crit: Vec::with_capacity(cur_ops.len() + 16),
+            };
             let (mut local_evals, mut local_iters, mut local_accepts, mut steps_since_esc) =
                 (0u64, 0u64, 0u64, 0u64);
             let mut best_l_seen = count_ops_ce(prefix.len(), &cur_ops);
@@ -551,6 +1096,7 @@ pub fn run_surf64(cfg: Surf64Config) -> Vec<(usize, usize, Vec<CE>)> {
                             let pick = &guard[rng.usize(guard.len())];
                             cur_ops = pick.2.clone();
                             best_l_seen = best_l_seen.min(pick.0);
+                            oracle.sync_b0_checkpoints(&cur_ops, 0);
                         }
                     }
                 }
@@ -589,14 +1135,22 @@ pub fn run_surf64(cfg: Surf64Config) -> Vec<(usize, usize, Vec<CE>)> {
                     n,
                     sym,
                     alphabet: &alphabet,
-                    prefix: &prefix,
+                    prefix_wl: &pdepth.wl,
                 };
-                let mut ok_mut = false;
+                let mut first_mut = usize::MAX;
                 for _ in 0..nmut {
-                    ok_mut |=
-                        mutate_valid(&mctx, &mut cand, depth_bias || over_d, del_pct, &mut rng);
+                    if let Some(mpos) = mutate_valid(
+                        &mctx,
+                        &mut cand,
+                        depth_bias || over_d,
+                        del_pct,
+                        &mut rng,
+                        &mut scratch,
+                    ) {
+                        first_mut = first_mut.min(mpos);
+                    }
                 }
-                if !ok_mut || cand.is_empty() {
+                if first_mut == usize::MAX || cand.is_empty() {
                     continue;
                 }
 
@@ -614,7 +1168,7 @@ pub fn run_surf64(cfg: Surf64Config) -> Vec<(usize, usize, Vec<CE>)> {
                 local_evals += 1;
                 steps_since_esc += 1;
 
-                if oracle.is_valid(&cand) {
+                if oracle.is_valid_from(&cand, first_mut) {
                     local_accepts += 1;
                     let (nl, ol) = (
                         count_ops_ce(prefix.len(), &cand),
@@ -629,6 +1183,8 @@ pub fn run_surf64(cfg: Surf64Config) -> Vec<(usize, usize, Vec<CE>)> {
                     };
                     if (nl < ol || (local_accepts & 127) == 0) && cur_d_after <= max_depth {
                         oracle.strip_dead_ops(&mut cur_ops);
+                    } else {
+                        oracle.sync_b0_checkpoints(&cur_ops, first_mut);
                     }
                     let final_l = count_ops_ce(prefix.len(), &cur_ops);
                     let final_d = if max_depth < 999 {
@@ -646,11 +1202,16 @@ pub fn run_surf64(cfg: Surf64Config) -> Vec<(usize, usize, Vec<CE>)> {
                     steps_since_esc = 0;
                     if !cur_ops.is_empty() {
                         if count_ops_ce(prefix.len(), &cur_ops) <= best_l_seen + 2 {
-                            let crit = critical_op_indices(&prefix, &cur_ops);
+                            critical_op_indices_into(
+                                &pdepth.wl,
+                                &cur_ops,
+                                &mut scratch.op_ly,
+                                &mut scratch.crit,
+                            );
                             let mut pos = rng.usize(cur_ops.len());
                             for _ in 0..8 {
                                 let p = rng.usize(cur_ops.len());
-                                if !crit.contains(&p) {
+                                if !scratch.crit.contains(&p) {
                                     pos = p;
                                     break;
                                 }
@@ -662,17 +1223,19 @@ pub fn run_surf64(cfg: Surf64Config) -> Vec<(usize, usize, Vec<CE>)> {
                                 pdepth.ops_depth(&tmp) <= max_depth + 1
                             } {
                                 cur_ops.insert(pos, dup);
+                                oracle.sync_b0_checkpoints(&cur_ops, pos);
                             }
                         } else if rng.usize(100) < 35 {
                             let guard = pareto_lock.lock().unwrap();
                             if !guard.is_empty() {
                                 cur_ops = guard[rng.usize(guard.len())].2.clone();
+                                oracle.sync_b0_checkpoints(&cur_ops, 0);
                             }
                         }
                     }
                 }
             }
-            tot_evals.fetch_add(local_evals & 4095, Ordering::Relaxed);
+            tot_evals.fetch_add(local_evals, Ordering::Relaxed);
             tot_accepts.fetch_add(local_accepts, Ordering::Relaxed);
         }));
     }
