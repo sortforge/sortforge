@@ -1,0 +1,16 @@
+{
+  "model": "simd-1reg",
+  "lanes": 8,
+  "task": "stopk2",
+  "depth": 5,
+  "cross_vpermd": 1,
+  "intra_vpshufd": 4,
+  "ces": 17,
+  "layers": [
+    {"kind": "vpshufd", "perm": [1, 0, 3, 2, 5, 4, 7, 6], "blend_max_mask": "0x5a", "ces": [[0,1],[2,3],[5,4],[7,6]]},
+    {"kind": "vpshufd", "perm": [2, 3, 0, 1, 6, 7, 4, 5], "blend_max_mask": "0x93", "ces": [[2,0],[3,1],[5,7],[6,4]]},
+    {"kind": "vpermd", "perm": [4, 6, 7, 5, 0, 3, 1, 2], "blend_max_mask": "0xf0", "ces": [[0,4],[1,6],[2,7],[3,5]]},
+    {"kind": "vpshufd", "perm": [1, 0, 3, 2, 4, 5, 7, 6], "blend_max_mask": "0x85", "ces": [[1,0],[3,2],[6,7]]},
+    {"kind": "vpshufd", "perm": [3, 2, 1, 0, 4, 5, 6, 7], "blend_max_mask": "0xc", "ces": [[0,3],[1,2]]}
+  ]
+}

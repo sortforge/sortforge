@@ -1,0 +1,14 @@
+{
+  "task": "mmerge_2x4_utopk",
+  "backend": "classical",
+  "n": 8,
+  "k_out": 4,
+  "depth": 1,
+  "sort2_gates": 4,
+  "sort3_gates": 0,
+  "live_dpx_insns": 4,
+  "verified_states": 25,
+  "layers": [
+    [[0,7], [1,6], [2,5], [3,4]]
+  ]
+}

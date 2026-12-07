@@ -961,7 +961,8 @@ fn scan_simd_2reg(cfg: &Simd2RegConfig) -> bool {
             let trials = cfg.scan_trials;
             let timeout_sec = cfg.timeout_sec;
             s.spawn(move || {
-                let mut rng = 0x517cc1b727220a95u64 ^ ((tid as u64 + 1) * 0x94d049bb133111eb);
+                let mut rng =
+                    0x517cc1b727220a95u64 ^ (tid as u64 + 1).wrapping_mul(0x94d049bb133111eb);
                 let id: Vec<usize> = (0..l).collect();
                 while !found.load(Ordering::Relaxed)
                     && t0.elapsed().as_secs() < timeout_sec
@@ -1012,8 +1013,12 @@ fn scan_simd_2reg(cfg: &Simd2RegConfig) -> bool {
                             }
                         }
                         5 => {
-                            // Half-swap + intra-128b vpshufd cycle [1, 2, 4, 3, 1, 2, 4, ...]
-                            let ms = if l == 8 { vec![1, 2, 4, 3, 7, 1, 2, 4] } else { vec![1, 2, 4, 8, 15] };
+                            // Half-swap + intra-128b vpshufd cycle
+                            let ms = match l {
+                                4 => vec![1, 2, 3, 1, 2, 3],
+                                8 => vec![1, 2, 4, 3, 7, 1, 2, 4],
+                                _ => vec![1, 2, 4, 8, 15],
+                            };
                             for t in 1..r {
                                 let m = ms[(t - 1) % ms.len()];
                                 perms.push((0..l).map(|i| i ^ m).collect());
@@ -1026,11 +1031,11 @@ fn scan_simd_2reg(cfg: &Simd2RegConfig) -> bool {
                             for t in 1..r { perms.push(if t % 2 == 1 { prev.clone() } else { prot.clone() }); }
                         }
                         7 => {
-                            // Bitonic-style XOR [1, 2, 1, 4, 2, 1, 7, 4, 2, 1, ...]
-                            let ms = if l == 8 {
-                                vec![1, 2, 1, 4, 2, 1, 7, 4, 2, 1, 7, 4, 2, 1]
-                            } else {
-                                vec![1, 2, 1, 4, 2, 1, 8, 4, 2, 1, 15, 8, 4, 2, 1]
+                            // Bitonic-style XOR schedule
+                            let ms = match l {
+                                4 => vec![1, 2, 1, 3, 2, 1, 3, 2, 1],
+                                8 => vec![1, 2, 1, 4, 2, 1, 7, 4, 2, 1, 7, 4, 2, 1],
+                                _ => vec![1, 2, 1, 4, 2, 1, 8, 4, 2, 1, 15, 8, 4, 2, 1],
                             };
                             for t in 1..r {
                                 let m = ms[(t - 1) % ms.len()];

@@ -1,6 +1,17 @@
 # Verified CKKS SIMD FHE Comparator Networks
 
-28 formally verified (`2^N` CaDiCaL Tseitin UNSAT + packed-SIMD float simulator) comparator networks minimizing both CKKS `EvalSign` depth (`D`) and Galois rotation count (`R = 2 * sum_k (#distinct strides in layer k)`).
+42 formally verified (`2^N` CaDiCaL Tseitin UNSAT + exhaustive 0-1 verification) comparator networks minimizing both CKKS `EvalSign` depth (`D`) and Galois rotation count (`R = 2 * sum_k (#distinct strides in layer k)`).
+
+## Complete Base `N = 8` Single-Stride Suite (vs. Bitonic-8 `D=6, R=12, L=24`)
+
+| Primitive | Depth `D` | CKKS Rots `R` | CEs `L` | Strides | Notes |
+|---|---:|---:|---:|---|---|
+| `TopK2(8)` (dir / std) | **4 / 5** | **8 / 10** | 14 / 16 | `[2,1,5,2]` / `[3,1,2,4,1]` | **-33% depth & rots vs Bitonic-8** |
+| `TopK4(8)` (dir / std) | **4 / 5** | **8 / 10** | 15 / 15 | `[1,2,1,4]` / `[5,4,3,1,2]` | **-33% depth & rots vs Bitonic-8** |
+| `Trimmed2(8)` (dir / std) | **4 / 5** | **8 / 10** | 16 / 15 | `[1,2,1,4]` / `[1,4,7,3,2]` | **-33% depth & rots vs Bitonic-8** |
+| `Median(8)` (std) | **5** | **10** | 17 | `[2,1,4,3,2]` | **-17% depth & rots vs Bitonic-8** |
+| `SortedTopK2(8)` (dir) | **5** | **10** | 14 | `[1,2,6,1,3]` | **-17% depth & rots vs Bitonic-8** |
+| `SortedTopK4(8)` / `Sort(8)` (std) | **6** | **12** | 22 | `[1,2,4,3,1,1]` | Exact (`D=5` UNSAT over `s4`) |
 
 Every multi-stride layer fuses all disjoint strides into a single packed `diff` vector so it executes with **1 `EvalSign` call per layer** and **2 Galois rotations per active stride**.
 
@@ -15,7 +26,7 @@ Every multi-stride layer fuses all disjoint strides into a single packed `diff` 
 | `TopK2(16)` | **5** | **16** | 29 | `[1],[2],[1,4],[3,10],[4,9]` | **-50% depth, -20% rots vs Bitonic** |
 | `SortedTopK2(16)` | **6** | **14** | 41 | `[1],[2],[8],[4],[2,7],[1]` | **-40% depth, -30% rots vs Bitonic** |
 | `TopK4(16)` (dir / std) | **7** | **14 / 16** | 40 / 44 | `[1,2,1,4,2,1,8]` / `[1],[2],[4],[8],[1],[6],[3,5]` | **-30% depth, -30% rots vs Bitonic** |
-| `SortedTopK4(16)` | **8** | **20** | 45 | `[1],[2],[4],[8],[3,6],[1,2],[3],[1]` | **-20% depth at Bitonic rotation count** |
+| `SortedTopK4(16)` / `SortedTopK8(16)` | **8 / 10** | **20 / 20** | 45 / 70 | `[1],[2],[4],[8],[3,6],[1,2],[3],[1]` / `s8+[8,4,2,1]` | **-20% depth (`K=4`), `D=9` UNSAT over `s8` (`K=8`)** |
 | `TopK8(16)` (dir / std) | **7** | **14 / 22** | 46 / 47 | `[2,4,1,2,3,1,8]` / `[1],[2],[4],[8],[3,5],[1,9],[3,7,11]` | **-30% depth, -30% rots (dir)** |
 | `Trimmed2(12)` (non-pow2) | **6** | **12** | 28 | `[1,2,1,6,8,7]` | **-40% depth & rots vs padded Bitonic-16** |
 
@@ -27,7 +38,8 @@ Built by composing the Kissat-optimal `N=16` blocks (`SortedTopK2 D=6 R=14`, `So
 |---|---:|---:|---:|---:|---:|---|
 | `TopK2(32)` / `SortedTopK2(32)` | **7 / 8** | 15 | 8 / 9 | **16 / 18** | 84 / 85 | `2^32` UNSAT |
 | `TopK4(32)` / `SortedTopK4(32)` | **9 / 11** | 15 | 10 / 12 | **22 / 26** | 94 / 98 | `2^32` UNSAT |
-| `TopK8(32)` (1-stride) | **11** | 15 | 11 | **22** | 124 | `2^32` UNSAT |
+| `TopK8(32)` / `SortedTopK8(32)` (1-stride) | **11 / 15** | 15 | 11 / 15 | **22 / 30** | 124 / 209 | `2^32` UNSAT |
+| `Trimmed4(32)` / `Trimmed8(32)` (1-stride) | **11 / 11** | 15 | 11 / 11 | **22 / 22** | 156 / 156 | `2^32` UNSAT (**-27% D & R vs Bitonic**) |
 | `TopK16(32)` | **10** | 15 | 11 | **28** | 142 | `2^32` UNSAT |
 | **`Sort(32)` [Sub-Bitonic]** | **14** | 15 | 15 | **36** | 206 | `2^32` UNSAT |
 | `TopK2(64)` / `TopK4(64)` / `TopK8(64)` | **9 / 12 / 15** | 21 | 10 / 13 / 15 | **20 / 28 / 30** | 172 / 200 / 280 | `2^64` UNSAT |

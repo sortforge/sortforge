@@ -454,6 +454,26 @@ fn e2e_tier_forge_simd_and_warp() {
     assert!(s1.contains("VERIFIED"), "{s1}");
     assert!(s1_path.exists());
 
+    let s2_path = tmp.path().join("simd2_2x4_topk4.json");
+    let s2 = assert_ok(
+        &run(&[
+            "tier-forge",
+            "simd-2reg",
+            "4",
+            "topk:4",
+            "4",
+            "--scan",
+            "16",
+            "--timeout",
+            "10",
+            "--out",
+            s2_path.to_str().unwrap(),
+        ]),
+        "tier-forge simd-2reg 4 topk:4 R=4 scan",
+    );
+    assert!(s2.contains("VERIFIED"), "{s2}");
+    assert!(s2_path.exists());
+
     let wt_unsat = assert_ok(
         &run(&[
             "tier-forge",

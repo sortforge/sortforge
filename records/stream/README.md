@@ -1,6 +1,6 @@
 # Verified Stateful Streaming Top-K & Multi-Way Top-K Merge Networks (`stream-forge`)
 
-26 Pareto-optimal networks exhaustively verified over 100% of their precondition 0-1 state space (`(BLK+1)^M · 2^B` for streaming invariants, `(K+1)^M` for `M`-way merges).
+32 Pareto-optimal networks exhaustively verified over 100% of their precondition 0-1 state space (`(BLK+1)^M · 2^B` for streaming invariants, `(K+1)^M` for `M`-way merges).
 
 ## 1. Half-Mirror Pure-XOR Multi-Way Top-K Merge (`M` sorted runs of `K` -> global `Top-K`)
 
@@ -27,9 +27,13 @@ General construction: for power-of-2 `M, K`, halving via XOR half-mirror `mask =
 
 | File | Task | Backend | Depth `D` | Optimal? | Cost |
 |---|---|---|---:|---|---|
+| `mmerge_2x4_u_ce_d1.json` | `2x4 -> Top-4` | Classical | **1** | **Exact optimal** | 4 CEs |
+| `mmerge_2x4_ce_d3.json` | `2x4 -> Sorted Top-4` | Classical | **3** | **Exact (`D=2` UNSAT)** | 8 CEs |
+| `mmerge_2x4_dpx_d2.json` | `2x4 -> Sorted Top-4` | SM90 DPX | **2** | **Exact** (beats classical `D=3`!) | `4 Sort3 + 2 Sort2` (**14 live insns**) |
 | `mmerge_3x4_u_dpx_d2.json` | `3x4 -> Top-4` | SM90 DPX | **2** | **Exact** (`classical D=2` UNSAT!) | `7 Sort3` (**16 live insns** vs 30 classical) |
 | `mmerge_3x4_dpx_d3.json` | `3x4 -> Sorted Top-4` | SM90 DPX | **3** | **Exact (`D=2` UNSAT)** | `7 Sort3 + 4 Sort2` (24 live insns) |
 | `mmerge_3x4_u_ce_d3.json` | `3x4 -> Top-4` | Classical | **3** | **Exact (`D=2` UNSAT)** | 15 CEs |
+| `mmerge_3x4_ce_d5.json` | `3x4 -> Sorted Top-4` | Classical | **5** | **Exact (`D=4` UNSAT)** | 15 CEs |
 | `mmerge_4x4_u_dpx_d3.json` | `4x4 -> Top-4` | SM90 DPX | **3** | **Exact (`D=2` UNSAT)** | `13 Sort3 + 2 Sort2` (33 live insns) |
 | `mmerge_4x4_u_ce_d4.json` | `4x4 -> Top-4` | Classical | **4** | **Exact (`D=3` UNSAT)** | 29 CEs |
 
@@ -44,3 +48,5 @@ General construction: for power-of-2 `M, K`, halving via XOR half-mirror `mask =
 | `stream_2x2p4_dpx_d3.json` | `2x2 halves + 4 -> 2x2 halves` | SM90 DPX | **3** | **Exact (`D=2` UNSAT)** | `5 Sort3 + 2 Sort2` (**19 live insns**) | **`0.0339 ms` (+9.4% vs `4+4`)** |
 | `stream_4p4_ce_d5.json` | `4 sorted + 4 -> 4 sorted` | Classical | **5** | **Exact (`D=4` UNSAT)** | 16 CEs | — |
 | `stream_2x2p4_ce_d5.json` | `2x2 halves + 4 -> 2x2 halves` | Classical | **5** | **Exact (`D=4` UNSAT)** | 16 CEs | — |
+| `stream_8p4_ce_d6.json` | `8 sorted + 4 -> 8 sorted` | Classical | **6** | **Exact (`D=5` UNSAT)** | 32 CEs (144 states) | — |
+| `stream_8p4_dpx_d5.json` | `8 sorted + 4 -> 8 sorted` | SM90 DPX | **5** | Beats classical `D=6` | `14 Sort3 + 5 Sort2` (60 live insns) | — |
