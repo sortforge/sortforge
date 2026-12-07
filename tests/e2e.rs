@@ -181,10 +181,47 @@ fn e2e_verify_records_and_reject_corrupted() {
             "records/dpx/SortedTop3_81_D7_I356.json",
             "records/dpx/TopKMerge_9x9_K9_D3_I42.json",
             "records/dpx/TopKMerge_32x32_K32_D4_I204.json",
+            "records/dpx/ByzTrim3_N24_F4_D4_I128.json",
+            "records/dpx/ByzTrim3_N48_F5_D5_I320.json",
         ] {
             let ok = assert_ok(&run(&["verify", "dpx", path]), path);
             assert!(ok.contains("EXACT_DPX_PASS"), "{ok}");
         }
+        // Native constructive DPX builders (`dpx-build`) roundtrip + exact verification
+        let am3_out = tmp.path().join("am3_sort18.json");
+        let built = assert_ok(
+            &run(&[
+                "dpx-build",
+                "am3-sort",
+                "18",
+                "--verify",
+                "--out",
+                am3_out.to_str().unwrap(),
+            ]),
+            "dpx-build am3-sort 18",
+        );
+        assert!(built.contains("EXACT_DPX_PASS"), "{built}");
+        let v_built = assert_ok(
+            &run(&["verify", "dpx", am3_out.to_str().unwrap()]),
+            "verify saved am3-sort 18",
+        );
+        assert!(v_built.contains("EXACT_DPX_PASS"), "{v_built}");
+        let m16 = assert_ok(
+            &run(&["dpx-build", "am3-merge", "16", "16", "--verify"]),
+            "dpx-build am3-merge 16 16",
+        );
+        assert!(
+            m16.contains("D=4") && m16.contains("EXACT_DPX_PASS"),
+            "{m16}"
+        );
+        let byz = assert_ok(
+            &run(&["dpx-build", "byz-trim3", "24", "4", "--verify"]),
+            "dpx-build byz-trim3 24 4",
+        );
+        assert!(
+            byz.contains("D=4") && byz.contains("EXACT_DPX_PASS"),
+            "{byz}"
+        );
         let bad_dpx27 = tmp.path().join("bad_dpx27.json");
         corrupt_last_gate(
             &repo_root().join("records/dpx/Sort_27_D9_I228.json"),

@@ -367,7 +367,7 @@ struct SatResult {
     double elapsed_s = 0.0;
 };
 
-SatResult solve_suffix_cadical(
+SatResult solve_suffix_cadical_impl(
     int n,
     int d_rem,
     int task_mode,
@@ -653,6 +653,39 @@ SatResult solve_suffix_cadical(
     }
 
     sb.solver.disconnect_terminator();
+    res.elapsed_s = elapsed_sec(t0);
+    return res;
+}
+
+// Two-phase wrapper: Phase 1 solves with direct unit clauses (full CaDiCaL level-0 propagation &
+// probing, 2-3x faster than assumption-guarded output units). Phase 2 extracts an assumption-based
+// UNSAT core ONLY when Phase 1 finishes fast UNSAT with budget remaining.
+SatResult solve_suffix_cadical(
+    int n,
+    int d_rem,
+    int task_mode,
+    bool sym,
+    const std::vector<uint64_t>& orig_states,
+    double timeout_sec,
+    bool want_core,
+    bool use_cegis,
+    uint64_t seed
+) {
+    auto t0 = Clock::now();
+    SatResult res = solve_suffix_cadical_impl(
+        n, d_rem, task_mode, sym, orig_states, timeout_sec, false, use_cegis, seed
+    );
+    if (want_core && res.status == 20) {
+        double rem = timeout_sec - elapsed_sec(t0);
+        if (rem > 0.05 && res.elapsed_s < timeout_sec * 0.55) {
+            SatResult core_res = solve_suffix_cadical_impl(
+                n, d_rem, task_mode, sym, orig_states, rem, true, use_cegis, seed
+            );
+            if (core_res.status == 20 && !core_res.unsat_core_states.empty()) {
+                res.unsat_core_states = std::move(core_res.unsat_core_states);
+            }
+        }
+    }
     res.elapsed_s = elapsed_sec(t0);
     return res;
 }
@@ -1876,7 +1909,7 @@ int main(int argc, char** argv) {
         else if (arg == "--layer-renyi") rc.layer_renyi = (std::stoi(next_str()) != 0);
         else if (arg == "--kick") rc.kick_sigma = std::stod(next_str());
         else if (arg == "--seed") rc.seed = std::stoull(next_str());
-        else if (arg == "--save") rc.save_json = next_str();
+        else if (arg == "--save" || arg == "--out") rc.save_json = next_str();
         else if (arg == "--save-prefix") rc.save_prefix_json = next_str();
         else if (arg == "--test-prefix") rc.test_prefix_json = next_str();
         else if (arg == "--init-prefix") rc.init_prefix_json = next_str();

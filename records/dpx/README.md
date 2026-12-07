@@ -2,13 +2,14 @@
 
 93 formally verified (`2^N` exhaustive SWAR and exact `2^N` CaDiCaL Tseitin UNSAT all the way through `Sort_256` `2^256` UNSAT!) 3-input (`Sort3` = 4 insns via `VIMNMX3` + 2× `LOP3.LUT 0x96`) + 2-input (`Sort2` = 2 insns via `IMNMX`) sorting (`Sort_3..32` 100% contiguous + `Sort_48, 64, 81, 128, 256`), 2-way merging (`Merge_2x2..32x32`), 3-way merging (`Merge3_3x3x3`, `Merge3_9x9x9`), $AG(3,3)$/MacMahon exact `Median_9..27`, Synchronized 3-ary Tournament `SortedTop2`/`SortedTop3` (`N=9,16,27,32,54,64,81`), Antipodal `TopKMerge` (`4x4..32x32`), and Hollow-Triangle-Free 3-partite Byzantine trimmed-mean (`ByzTrim3`, `N=24, 48, 96`) networks.
 
-Every `Sort_*`, `Merge*`, `Median_*`, `SortedTop*`, and `TopKMerge_*` file (89/89) verifies directly with:
+Every single file in `records/dpx/` (**93/93**, including `ByzTrim3`) verifies directly with:
 
 ```bash
 ./target/release/sortforge verify dpx records/dpx/Sort_256_D26_I7240.json
 ./target/release/sortforge verify dpx records/dpx/Median_27_D7_I162.json
 ./target/release/sortforge verify dpx records/dpx/SortedTop3_81_D7_I356.json
 ./target/release/sortforge verify dpx records/dpx/TopKMerge_32x32_K32_D4_I204.json
+./target/release/sortforge verify dpx records/dpx/ByzTrim3_N96_F6_D6_I768.json
 ```
 
 ## Three Universal DPX 3-Sorter Theorems

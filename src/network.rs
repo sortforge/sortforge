@@ -10,6 +10,10 @@ pub struct Rng(pub u64);
 
 impl Rng {
     #[inline(always)]
+    pub const fn new(seed: u64) -> Self {
+        Self(seed | 1)
+    }
+    #[inline(always)]
     pub fn next(&mut self) -> u64 {
         self.0 = self.0.wrapping_add(0x9e3779b97f4a7c15);
         let mut z = self.0;
@@ -188,6 +192,16 @@ pub fn unpack_states_64(n: usize, chunk: usize, wires: &[u64; 64], out: &mut [u6
     out[..chunk].copy_from_slice(&mat[..chunk]);
 }
 
+/// Compile-time 64-lane basis masks for wires `0..6` when sweeping `0..(1 << n)` 64 inputs at a time.
+pub const BASIS_64: [u64; 6] = [
+    0xAAAA_AAAA_AAAA_AAAA,
+    0xCCCC_CCCC_CCCC_CCCC,
+    0xF0F0_F0F0_F0F0_F0F0,
+    0xFF00_FF00_FF00_FF00,
+    0xFFFF_0000_FFFF_0000,
+    0xFFFF_FFFF_0000_0000,
+];
+
 #[inline(always)]
 pub const fn sorted_target_u64(n: usize, wt: usize) -> u64 {
     if wt == 0 {
@@ -299,15 +313,6 @@ pub fn critical_op_indices_into(
             crit.push(idx);
         }
     }
-}
-
-#[allow(dead_code)]
-pub fn critical_op_indices(prefix: &[CE], ops: &[Op]) -> Vec<usize> {
-    let pdepth = PrefixDepth::from_prefix(prefix);
-    let mut op_ly = Vec::with_capacity(ops.len());
-    let mut crit = Vec::new();
-    critical_op_indices_into(&pdepth.wl, ops, &mut op_ly, &mut crit);
-    crit
 }
 
 pub fn split_layers(nw: &[CE]) -> Vec<Vec<CE>> {
@@ -510,9 +515,9 @@ mod tests {
         }
         let orig = mat;
         transpose_64x64(&mut mat);
-        for r in 0..64 {
-            for c in 0..64 {
-                assert_eq!((mat[r] >> c) & 1, (orig[c] >> r) & 1, "at ({r},{c})");
+        for (r, &row) in mat.iter().enumerate() {
+            for (c, &col) in orig.iter().enumerate() {
+                assert_eq!((row >> c) & 1, (col >> r) & 1, "at ({r},{c})");
             }
         }
         let mut wires = [0u64; 64];

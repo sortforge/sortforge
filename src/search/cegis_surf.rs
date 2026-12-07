@@ -7,7 +7,7 @@
 
 use crate::network::{
     compute_depth, count_ops_ce, critical_op_indices_into, flatten_ops, rev_comp_u64, save_json,
-    sorted_target_u64, Op, PrefixDepth, CE,
+    sorted_target_u64, Op, PrefixDepth, Rng, CE,
 };
 use crate::sat::verify_cadical_sort_cex;
 use crate::verify::surf64::{apply_ops_256, apply_ops_256_pair, check_bad_256, Vec256};
@@ -16,27 +16,6 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-
-struct Rng(u64);
-impl Rng {
-    fn new(seed: u64) -> Self {
-        Self(seed | 1)
-    }
-    #[inline(always)]
-    fn next(&mut self) -> u64 {
-        let mut x = self.0;
-        x ^= x << 13;
-        x ^= x >> 7;
-        x ^= x << 17;
-        self.0 = x;
-        x
-    }
-    /// Lemire multiply-high range reduction (single MULQ, zero DIVQ).
-    #[inline(always)]
-    fn usize(&mut self, bound: usize) -> usize {
-        ((self.next() as u128 * bound as u128) >> 64) as usize
-    }
-}
 
 #[inline(always)]
 fn apply_prefix_one(prefix: &[CE], mut x: u64) -> u64 {

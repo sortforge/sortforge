@@ -241,7 +241,7 @@ fn apply_perm_u64(n: usize, x: u64, perm: &[usize]) -> u64 {
 fn build_nibble_lut(n: usize, perm: &[usize; 20]) -> [[u32; 16]; 5] {
     let mut lut = [[0u32; 16]; 5];
     let groups = n.div_ceil(4);
-    for g in 0..groups {
+    for (g, row) in lut.iter_mut().enumerate().take(groups) {
         let base = g * 4;
         let b0 = if base < n { 1u32 << perm[base] } else { 0 };
         let b1 = if base + 1 < n {
@@ -259,7 +259,6 @@ fn build_nibble_lut(n: usize, perm: &[usize; 20]) -> [[u32; 16]; 5] {
         } else {
             0
         };
-        let row = &mut lut[g];
         row[0] = 0;
         row[1] = b0;
         row[2] = b1;
@@ -692,6 +691,35 @@ fn solve_median_prefix_exact(
 ) -> Option<Option<Vec<CE>>> {
     let o_lo = &rec.o_lo;
     let o_hi = &rec.o_hi;
+
+    // 100%-sound Active-Wire Lightcone Bound (Track D discovery):
+    // Any wire `w` that uniquely flips some `x in o_lo` into `x | (1 << w) in o_hi` MUST lie in
+    // the backward lightcone of the median output wire(s). A `d_rem`-layer binary comparator suffix
+    // reaches at most `2^d_rem` wires per output wire (`2^(d_rem+1)` for even `n`), so exceeding
+    // that cap proves UNSAT in microseconds without building CNF. (Skipped when DRAT proof is requested.)
+    if drat_path.is_none() && d_rem < 6 {
+        let hi_set: std::collections::HashSet<u64> = o_hi.iter().copied().collect();
+        let mut essential_mask = 0u64;
+        for &x in o_lo {
+            let mut zeros = (!x) & crate::network::full_wire_mask_u64(n);
+            while zeros != 0 {
+                let bit = 1u64 << zeros.trailing_zeros();
+                if hi_set.contains(&(x | bit)) {
+                    essential_mask |= bit;
+                }
+                zeros ^= bit;
+            }
+        }
+        let max_cone = if (n & 1) == 1 {
+            1u32 << d_rem
+        } else {
+            2u32 << d_rem
+        };
+        if essential_mask.count_ones() > max_cone {
+            return Some(None);
+        }
+    }
+
     let mut sat = Sat::new_unsat_oneshot(timeout_ms, drat_path.is_some());
     if let Some(p) = drat_path {
         sat.enable_drat_proof(p);
@@ -1408,9 +1436,14 @@ pub fn run_prove_median_depth(cfg: ProveMedianConfig) {
     let k_max = cfg.n / 2;
     let mut l1_cache: Vec<Option<(Vec<u64>, Vec<u64>)>> = vec![None; k_max + 1];
     let r_start = if size_bounded { 1 } else { k_max };
-    for r in r_start..=k_max {
+    for (r, slot) in l1_cache
+        .iter_mut()
+        .enumerate()
+        .take(k_max + 1)
+        .skip(r_start)
+    {
         let l1: Vec<CE> = (0..r).map(|i| CE::new(2 * i, 2 * i + 1)).collect();
-        l1_cache[r] = Some(
+        *slot = Some(
             compute_prefix_outputs_u64(cfg.n, Mode::Median, false, &l1, 200_000)
                 .expect("L1 prefix state overflow"),
         );

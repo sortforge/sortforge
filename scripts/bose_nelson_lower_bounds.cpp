@@ -1,4 +1,13 @@
-#include <bits/stdc++.h>
+#include <algorithm>
+#include <cassert>
+#include <cstdint>
+#include <cstdio>
+#include <fstream>
+#include <map>
+#include <numeric>
+#include <string>
+#include <utility>
+#include <vector>
 using namespace std;
 
 static inline uint64_t next_pow2(uint64_t x) {

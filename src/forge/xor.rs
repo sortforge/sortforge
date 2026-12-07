@@ -9,6 +9,7 @@
 //!
 //! Supports `Sort`, `Median`, `TopK(k)` (unordered MoE routing), `SortedTopK(k)`, and `Trimmed(t)`.
 
+use crate::network::BASIS_64;
 use crate::sat::{FLit, Sat};
 use std::time::Instant;
 
@@ -231,15 +232,6 @@ fn enum_block_sorted_vecs(
     }
 }
 
-const BASIS_64: [u64; 6] = [
-    0xAAAA_AAAA_AAAA_AAAA,
-    0xCCCC_CCCC_CCCC_CCCC,
-    0xF0F0_F0F0_F0F0_F0F0,
-    0xFF00_FF00_FF00_FF00,
-    0xFFFF_0000_FFFF_0000,
-    0xFFFF_FFFF_0000_0000,
-];
-
 /// Bit-parallel 64-lane bad-lane mask for `XorTask` on `wires[0..n]` after evaluating `layers`.
 /// For `Median`, uses `hi` (upper bits `6..n`) to inspect only the 1 or 2 median wire(s).
 #[inline]
@@ -394,8 +386,8 @@ fn verify_xor_exact_ce(
             let hi_count = 1u64 << (n - 6);
             for hi in 0..hi_count {
                 wires[..6].copy_from_slice(&BASIS_64);
-                for w in 6..n {
-                    wires[w] = if ((hi >> (w - 6)) & 1) != 0 { !0u64 } else { 0 };
+                for (offset, slot) in wires[6..n].iter_mut().enumerate() {
+                    *slot = if ((hi >> offset) & 1) != 0 { !0u64 } else { 0 };
                 }
                 eval_layers(&mut wires);
                 let mut bm = check_task_bad_64(n, task, &wires, hi, !0u64);

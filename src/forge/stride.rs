@@ -10,19 +10,11 @@
 //!     to arbitrary strides `d in 1..(N - 1)` and arbitrary (even non-power-of-2) `N`.
 
 use crate::forge::xor::{check_task_bad_64, XorTask};
+use crate::network::BASIS_64;
 use crate::sat::{FLit, Sat};
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::time::Instant;
-
-const BASIS_64: [u64; 6] = [
-    0xAAAA_AAAA_AAAA_AAAA,
-    0xCCCC_CCCC_CCCC_CCCC,
-    0xF0F0_F0F0_F0F0_F0F0,
-    0xFF00_FF00_FF00_FF00,
-    0xFFFF_0000_FFFF_0000,
-    0xFFFF_FFFF_0000_0000,
-];
 
 #[derive(Clone, Debug)]
 struct StrideLayer {
@@ -57,71 +49,6 @@ fn eval_stride_u64(n: usize, mut x: u64, layers: &[StrideLayer]) -> u64 {
         x = y;
     }
     x
-}
-
-#[allow(dead_code)]
-fn check_stride_output_ok(n: usize, task: XorTask, x: u64, y: u64) -> bool {
-    let w = x.count_ones() as usize;
-    match task {
-        XorTask::Sort => {
-            let expected = if w == 0 {
-                0u64
-            } else if w == 64 {
-                u64::MAX
-            } else {
-                ((1u64 << w) - 1) << (n - w)
-            };
-            y == expected
-        }
-        XorTask::Median => {
-            let mid = n >> 1;
-            if (n & 1) == 1 {
-                let want = if w > mid { 1 } else { 0 };
-                ((y >> mid) & 1) == want
-            } else if w < mid {
-                (((y >> (mid - 1)) | (y >> mid)) & 1) == 0
-            } else if w > mid {
-                (((y >> (mid - 1)) & (y >> mid)) & 1) == 1
-            } else {
-                true
-            }
-        }
-        XorTask::TopK(k) => {
-            let lo_mask = (1u64 << (n - k)) - 1;
-            let hi_mask = if n == 64 {
-                u64::MAX ^ lo_mask
-            } else {
-                ((1u64 << n) - 1) ^ lo_mask
-            };
-            if w <= k && (y & lo_mask) != 0 {
-                return false;
-            }
-            if w >= k && (y & hi_mask) != hi_mask {
-                return false;
-            }
-            true
-        }
-        XorTask::SortedTopK(k) => {
-            for i in (n - k)..n {
-                let want = if i >= n - w { 1u64 } else { 0u64 };
-                if ((y >> i) & 1) != want {
-                    return false;
-                }
-            }
-            true
-        }
-        XorTask::Trimmed(t) => {
-            let bot_mask = (1u64 << t) - 1;
-            let top_mask = ((1u64 << t) - 1) << (n - t);
-            if w <= n - t && (y & bot_mask) != 0 {
-                return false;
-            }
-            if w >= t && (y & top_mask) != top_mask {
-                return false;
-            }
-            true
-        }
-    }
 }
 
 fn verify_stride_exact(n: usize, task: XorTask, layers: &[StrideLayer]) -> Result<(), Vec<u64>> {
@@ -181,8 +108,8 @@ fn verify_stride_exact(n: usize, task: XorTask, layers: &[StrideLayer]) -> Resul
             let hi_count = 1u64 << (n - 6);
             for hi in 0..hi_count {
                 wires[..6].copy_from_slice(&BASIS_64);
-                for w in 6..n {
-                    wires[w] = if ((hi >> (w - 6)) & 1) != 0 { !0u64 } else { 0 };
+                for (offset, slot) in wires[6..n].iter_mut().enumerate() {
+                    *slot = if ((hi >> offset) & 1) != 0 { !0u64 } else { 0 };
                 }
                 eval_layers(&mut wires);
                 let mut bm = check_task_bad_64(n, task, &wires, hi, !0u64);

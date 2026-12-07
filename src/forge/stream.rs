@@ -279,30 +279,26 @@ impl StreamTask {
             StreamTask::MultiMerge { m: _, k, out_mode } => match out_mode {
                 0 => {
                     let want_zeros = zeros.min(k);
-                    for i in 0..k {
-                        let lit = if i < want_zeros {
-                            out_w[i].neg()
-                        } else {
-                            out_w[i]
-                        };
+                    for (i, &w) in out_w.iter().enumerate().take(k) {
+                        let lit = if i < want_zeros { w.neg() } else { w };
                         sat.add_fclause(&[lit]);
                     }
                 }
                 1 => {
                     if zeros >= k {
-                        for i in 0..k {
-                            sat.add_fclause(&[out_w[i].neg()]);
+                        for &w in out_w.iter().take(k) {
+                            sat.add_fclause(&[w.neg()]);
                         }
                     }
                     if zeros <= k {
-                        for i in k..n {
-                            sat.add_fclause(&[out_w[i]]);
+                        for &w in out_w.iter().take(n).skip(k) {
+                            sat.add_fclause(&[w]);
                         }
                     }
                 }
                 2 => {
-                    for i in 0..n {
-                        let lit = if i < zeros { out_w[i].neg() } else { out_w[i] };
+                    for (i, &w) in out_w.iter().enumerate().take(n) {
+                        let lit = if i < zeros { w.neg() } else { w };
                         sat.add_fclause(&[lit]);
                     }
                 }
@@ -381,9 +377,7 @@ impl StreamNetwork {
         let n = self.task.n();
         let k = self.task.k_out();
         let mut live = vec![false; n];
-        for i in 0..k {
-            live[i] = true;
-        }
+        live[..k].fill(true);
         let mut total_insns = 0usize;
         for ly in self.layers.iter().rev() {
             let mut next_live = live.clone();
@@ -420,40 +414,6 @@ impl StreamNetwork {
             live = next_live;
         }
         total_insns
-    }
-
-    /// Evaluate on a single 0-1 state.
-    #[inline(always)]
-    #[allow(dead_code)]
-    pub fn eval_u64(&self, mut x: u64) -> u64 {
-        for ly in &self.layers {
-            let mut y = x;
-            for g in ly {
-                match *g {
-                    StreamGate::Ce(lo, hi) => {
-                        let a = (x >> lo) & 1;
-                        let b = (x >> hi) & 1;
-                        let mn = a & b;
-                        let mx = a | b;
-                        y = (y & !((1u64 << lo) | (1u64 << hi))) | (mn << lo) | (mx << hi);
-                    }
-                    StreamGate::Sort3(a, b, c) => {
-                        let ba = (x >> a) & 1;
-                        let bb = (x >> b) & 1;
-                        let bc = (x >> c) & 1;
-                        let mn = ba & bb & bc;
-                        let mx = ba | bb | bc;
-                        let md = (ba & bb) | (ba & bc) | (bb & bc);
-                        y = (y & !((1u64 << a) | (1u64 << b) | (1u64 << c)))
-                            | (mn << a)
-                            | (md << b)
-                            | (mx << c);
-                    }
-                }
-            }
-            x = y;
-        }
-        x
     }
 
     /// Exhaustive 0-1 verification over ALL valid precondition states (64-way SWAR bit-parallel).
@@ -596,31 +556,6 @@ fn xorshift64(rng: &mut u64) -> u64 {
     x
 }
 
-/// Encode `sum(vars) == 1` using pairwise clauses for small `m` and a Sinz sequential counter
-/// (`O(m)` clauses) for larger `m`.
-fn encode_exactly_one(sat: &mut Sat, vars: &[i32]) {
-    sat.add_clause(vars);
-    let m = vars.len();
-    if m <= 8 {
-        for a in 0..m {
-            for b in (a + 1)..m {
-                sat.add_clause(&[-vars[a], -vars[b]]);
-            }
-        }
-    } else {
-        let mut sp = sat.new_var();
-        sat.add_clause(&[-vars[0], sp]);
-        for &vk in &vars[1..(m - 1)] {
-            let sc = sat.new_var();
-            sat.add_clause(&[-vk, sc]);
-            sat.add_clause(&[-sp, sc]);
-            sat.add_clause(&[-vk, -sp]);
-            sp = sc;
-        }
-        sat.add_clause(&[-vars[m - 1], -sp]);
-    }
-}
-
 /// Choose a small, diverse seed subset of binary inputs to warm-start CEGIS.
 /// Keeping initial seeds small (~24-40) lets CaDiCaL solve early iterations in milliseconds!
 fn initial_seed_states(task: StreamTask, states: &[u64]) -> Vec<u64> {
@@ -707,7 +642,7 @@ fn synthesize_classical(cfg: &StreamForgeConfig, states: &[u64]) -> Option<Strea
                     ws.push(v);
                 }
             }
-            encode_exactly_one(&mut sat, &ws);
+            sat.encode_exactly_one(&ws);
         }
     }
 
@@ -783,10 +718,10 @@ fn synthesize_classical(cfg: &StreamForgeConfig, states: &[u64]) -> Option<Strea
         }
 
         let mut layers = Vec::with_capacity(d);
-        for l in 0..d {
+        for row in g_var.iter().take(d) {
             let mut ly = Vec::new();
             for (pi, &(a, b)) in pairs.iter().enumerate() {
-                if let FLit::Lit(v) = g_var[l][pi] {
+                if let FLit::Lit(v) = row[pi] {
                     if sat.val_true(v) {
                         ly.push(StreamGate::Ce(a, b));
                     }
@@ -845,8 +780,8 @@ fn solve_xor_fixed_masks(
     let mut dir_var = vec![vec![0i32; n]; d];
     for l in 0..d {
         let m = schedule[l];
-        for i in 0..n {
-            dir_var[l][i] = sat.new_var();
+        for slot in &mut dir_var[l][..n] {
+            *slot = sat.new_var();
         }
         for i in 0..n {
             let j = i ^ m;
@@ -929,13 +864,13 @@ fn solve_xor_fixed_masks(
             let m = schedule[l];
             let mut dmask = 0u64;
             let mut ly = Vec::with_capacity(n / 2);
-            for i in 0..n {
-                if sat.val_true(dir_var[l][i]) {
+            for (i, &dv) in dir_var[l].iter().enumerate().take(n) {
+                if sat.val_true(dv) {
                     dmask |= 1u64 << i;
                 }
                 let j = i ^ m;
                 if i < j {
-                    if sat.val_true(dir_var[l][i]) {
+                    if sat.val_true(dv) {
                         ly.push(StreamGate::Ce(j, i));
                     } else {
                         ly.push(StreamGate::Ce(i, j));
@@ -1024,9 +959,9 @@ fn scan_xor_schedules(cfg: &StreamForgeConfig, states: &[u64]) -> Option<StreamN
                             b >>= 1;
                         }
                         let prefix_len = d.saturating_sub(tail.len());
-                        for l in 0..prefix_len {
+                        for (l, slot) in sched.iter_mut().enumerate().take(prefix_len) {
                             let r = xorshift64(&mut rng) as usize;
-                            sched[l] = if l == 0 && idx % 2 == 0 {
+                            *slot = if l == 0 && idx % 2 == 0 {
                                 n - 1
                             } else if l == 0 {
                                 n >> 1
@@ -1126,19 +1061,19 @@ fn synthesize_xor(cfg: &StreamForgeConfig, states: &[u64]) -> Option<StreamNetwo
     let mut dir_var = vec![vec![0i32; n]; d];
 
     for l in 0..d {
-        for mi in 0..nm {
-            m_var[l][mi] = sat.new_var();
+        for slot in &mut m_var[l][..nm] {
+            *slot = sat.new_var();
         }
         // Exactly one mask per layer (Sinz O(m) counter for large nm!)
-        encode_exactly_one(&mut sat, &m_var[l]);
+        sat.encode_exactly_one(&m_var[l]);
         // Two consecutive identical XOR masks collapse into 1 layer (100% lossless symmetry cut!)
         if l > 0 {
             for mi in 0..nm {
                 sat.add_clause(&[-m_var[l - 1][mi], -m_var[l][mi]]);
             }
         }
-        for i in 0..n {
-            dir_var[l][i] = sat.new_var();
+        for slot in &mut dir_var[l][..n] {
+            *slot = sat.new_var();
         }
         // Complementary directions for each XOR pair (i, j = i ^ m)
         for (mi, &m) in masks.iter().enumerate() {
@@ -1232,13 +1167,13 @@ fn synthesize_xor(cfg: &StreamForgeConfig, states: &[u64]) -> Option<StreamNetwo
             }
             let mut dmask = 0u64;
             let mut ly = Vec::with_capacity(n / 2);
-            for i in 0..n {
-                if sat.val_true(dir_var[l][i]) {
+            for (i, &dv) in dir_var[l].iter().enumerate().take(n) {
+                if sat.val_true(dv) {
                     dmask |= 1u64 << i;
                 }
                 let j = i ^ chosen_m;
                 if i < j {
-                    if sat.val_true(dir_var[l][i]) {
+                    if sat.val_true(dv) {
                         ly.push(StreamGate::Ce(j, i));
                     } else {
                         ly.push(StreamGate::Ce(i, j));
@@ -1317,11 +1252,11 @@ fn synthesize_dpx(cfg: &StreamForgeConfig, states: &[u64]) -> Option<StreamNetwo
     }
 
     for l in 0..d {
-        for pi in 0..pairs.len() {
-            g2_var[l][pi] = sat.new_var();
+        for slot in &mut g2_var[l] {
+            *slot = sat.new_var();
         }
-        for ti in 0..triples.len() {
-            g3_var[l][ti] = sat.new_var();
+        for slot in &mut g3_var[l] {
+            *slot = sat.new_var();
         }
         for w in 0..n {
             let id = sat.new_var();
@@ -1334,7 +1269,7 @@ fn synthesize_dpx(cfg: &StreamForgeConfig, states: &[u64]) -> Option<StreamNetwo
             for &(ti, _) in &inc3[w] {
                 inc.push(g3_var[l][ti]);
             }
-            encode_exactly_one(&mut sat, &inc);
+            sat.encode_exactly_one(&inc);
         }
     }
 

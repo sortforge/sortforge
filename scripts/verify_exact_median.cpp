@@ -140,11 +140,20 @@ int main(int argc, char **argv) {
     int passed = 0;
     for (int f = 1; f < argc; f++) {
         std::ifstream in(argv[f]);
+        if (!in) {
+            fprintf(stderr, "ERROR: cannot open %s\n", argv[f]);
+            return 1;
+        }
         std::stringstream ss; ss << in.rdbuf();
         std::string s = ss.str();
         auto pN = s.find("\"N\"");
-        int n = std::atoi(s.c_str() + s.find(':', pN) + 1);
+        if (pN == std::string::npos) pN = s.find("\"n\"");
         auto pNW = s.find("\"nw\"");
+        if (pN == std::string::npos || pNW == std::string::npos) {
+            fprintf(stderr, "ERROR: malformed network JSON %s\n", argv[f]);
+            return 1;
+        }
+        int n = std::atoi(s.c_str() + s.find(':', pN) + 1);
         size_t pos = s.find('[', pNW) + 1;
         std::vector<CE> nw;
         while (pos < s.size()) {

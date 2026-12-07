@@ -3,8 +3,8 @@
 //! Models 3-input `Sort3(a, b, c)` gates (4 instructions: `VIMNMX3` min/max + 2x `LOP3.LUT 0x96`)
 //! combined with 2-input `Sort2(a, b)` gates (2 instructions: `IMNMX` min/max).
 
+use crate::network::{full_wire_mask_u64, BASIS_64};
 use std::fs;
-#[cfg(feature = "sat")]
 use std::path::Path;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,6 +30,7 @@ pub enum DpxTask {
     Median,
     SortedTopK(usize),
     SortedTopKMerge(usize, usize, usize),
+    ByzantineTrim3(usize),
 }
 
 impl DpxTask {
@@ -43,6 +44,10 @@ impl DpxTask {
         if let Some(rest) = s.strip_prefix("sorted_topk:") {
             let k: usize = rest.parse().expect("invalid sorted_topk:K");
             return DpxTask::SortedTopK(k);
+        }
+        if let Some(rest) = s.strip_prefix("byzantine_trim3:") {
+            let f: usize = rest.parse().expect("invalid byzantine_trim3:F");
+            return DpxTask::ByzantineTrim3(f);
         }
         if let Some(rest) = s.strip_prefix("sorted_topk_merge:") {
             let parts: Vec<&str> = rest.split(':').collect();
@@ -74,7 +79,7 @@ impl DpxTask {
             }
         }
         panic!(
-            "unknown dpx task: {s} (use sort, merge:AxB, merge3:AxBxC, median, sorted_topk:K, or sorted_topk_merge:AxB:K)"
+            "unknown dpx task: {s} (use sort, merge:AxB, merge3:AxBxC, median, sorted_topk:K, sorted_topk_merge:AxB:K, or byzantine_trim3:F)"
         );
     }
 
@@ -86,6 +91,7 @@ impl DpxTask {
             DpxTask::Median => "median".to_string(),
             DpxTask::SortedTopK(k) => format!("sorted_topk:{k}"),
             DpxTask::SortedTopKMerge(a, b, k) => format!("sorted_topk_merge:{a}x{b}:{k}"),
+            DpxTask::ByzantineTrim3(f) => format!("byzantine_trim3:{f}"),
         }
     }
 }
@@ -148,16 +154,6 @@ fn eval_dpx_u64(layers: &[Vec<DpxGate>], mut v: u64, descending: bool) -> u64 {
     }
     v
 }
-
-/// Compile-time 64-lane basis masks for wires `0..6` when sweeping `0..(1 << n)` 64 inputs at a time.
-const BASIS_64: [u64; 6] = [
-    0xAAAA_AAAA_AAAA_AAAA,
-    0xCCCC_CCCC_CCCC_CCCC,
-    0xF0F0_F0F0_F0F0_F0F0,
-    0xFF00_FF00_FF00_FF00,
-    0xFFFF_0000_FFFF_0000,
-    0xFFFF_FFFF_0000_0000,
-];
 
 /// Evaluate a DPX network on 64 binary inputs in parallel (bit-parallel SWAR).
 #[inline]
@@ -239,8 +235,8 @@ fn find_dpx_sort_cexs(
     let hi_count = 1u64 << (n - 6);
     for hi in 0..hi_count {
         wires[..6].copy_from_slice(&BASIS_64);
-        for w in 6..n {
-            wires[w] = if ((hi >> (w - 6)) & 1) != 0 { !0u64 } else { 0 };
+        for (offset, slot) in wires[6..n].iter_mut().enumerate() {
+            *slot = if ((hi >> offset) & 1) != 0 { !0u64 } else { 0 };
         }
         eval_dpx_64(layers, &mut wires, descending);
         let mut bad = 0u64;
@@ -381,16 +377,62 @@ fn verify_dpx_sorted_topk_sat(n: usize, k: usize, layers: &[Vec<DpxGate>]) -> Re
     Ok(())
 }
 
+#[cfg(feature = "sat")]
+fn verify_dpx_byz_trim3_sat(n: usize, f: usize, layers: &[Vec<DpxGate>]) -> Result<(), String> {
+    use crate::sat::Sat;
+    if !n.is_multiple_of(3) {
+        return Err(format!("ByzantineTrim3 expects N divisible by 3, got {n}"));
+    }
+    let m = n / 3;
+    // Slice 1: `f` ones -> ZERO ones may survive in middle third `m..(2*m)`.
+    {
+        let mut sat = Sat::new(120_000);
+        let (inputs, w) = encode_dpx_network_sat(&mut sat, n, layers);
+        sat.encode_exact_weight(&inputs, f);
+        let bad: Vec<i32> = (m..(2 * m)).map(|idx| w[idx]).collect();
+        sat.add_clause(&bad);
+        let rc = sat.solve();
+        if rc == 10 {
+            return Err(format!(
+                "DPX ByzantineTrim3({n}, f={f}) leaked a top-{f} outlier into middle third"
+            ));
+        } else if rc != 20 {
+            return Err(format!(
+                "DPX ByzantineTrim3({n}, f={f}) CaDiCaL returned unknown ({rc}) on top slice"
+            ));
+        }
+    }
+    // Slice 2: `n - f` ones (`f` zeros) -> ZERO zeros may survive in middle third `m..(2*m)`.
+    {
+        let mut sat = Sat::new(120_000);
+        let (inputs, w) = encode_dpx_network_sat(&mut sat, n, layers);
+        sat.encode_exact_weight(&inputs, n - f);
+        let bad: Vec<i32> = (m..(2 * m)).map(|idx| -w[idx]).collect();
+        sat.add_clause(&bad);
+        let rc = sat.solve();
+        if rc == 10 {
+            return Err(format!(
+                "DPX ByzantineTrim3({n}, f={f}) leaked a bottom-{f} outlier into middle third"
+            ));
+        } else if rc != 20 {
+            return Err(format!(
+                "DPX ByzantineTrim3({n}, f={f}) CaDiCaL returned unknown ({rc}) on bottom slice"
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn verify_dpx_median_swar(n: usize, layers: &[Vec<DpxGate>]) -> Result<(), String> {
     use std::sync::atomic::{AtomicBool, Ordering};
-    if n % 2 == 0 {
+    if n.is_multiple_of(2) {
         return Err(format!("DPX Median currently expects odd N, got {n}"));
     }
     if !(6..=28).contains(&n) {
         return Err(format!("DPX Median SWAR supports 6 <= N <= 28, got {n}"));
     }
     let med = n / 2;
-    let thresh = (n + 1) / 2;
+    let thresh = n.div_ceil(2);
     let mut lo_pop = [0usize; 64];
     for (lane, slot) in lo_pop.iter_mut().enumerate() {
         *slot = lane.count_ones() as usize;
@@ -432,8 +474,8 @@ fn verify_dpx_median_swar(n: usize, layers: &[Vec<DpxGate>]) -> Result<(), Strin
                         return;
                     }
                     wires[..6].copy_from_slice(&BASIS_64);
-                    for w in 6..n {
-                        wires[w] = if ((hi >> (w - 6)) & 1) != 0 { !0u64 } else { 0 };
+                    for (offset, slot) in wires[6..n].iter_mut().enumerate() {
+                        *slot = if ((hi >> offset) & 1) != 0 { !0u64 } else { 0 };
                     }
                     eval_dpx_64(layers, &mut wires[..n], false);
                     let u = hi.count_ones() as usize;
@@ -621,11 +663,7 @@ pub fn verify_dpx_exhaustive(net: &DpxNetwork) -> Result<(usize, usize, usize, u
                     "SortedTopKMerge({a},{b},{k}) verifier supports N <= 64"
                 ));
             }
-            let top_mask = if k >= 64 {
-                !0u64
-            } else {
-                ((1u64 << k) - 1) << (net.n - k)
-            };
+            let top_mask = full_wire_mask_u64(k) << (net.n - k);
             for ones_a in 0..=a {
                 let va = sorted_bits_u64(a, ones_a as u32, false);
                 for ones_b in 0..=b {
@@ -644,11 +682,232 @@ pub fn verify_dpx_exhaustive(net: &DpxNetwork) -> Result<(usize, usize, usize, u
                 }
             }
         }
+        DpxTask::ByzantineTrim3(f) => {
+            if !net.n.is_multiple_of(3) || f == 0 || f >= net.n / 3 {
+                return Err(format!("ByzantineTrim3(f={f}) invalid for N={}", net.n));
+            }
+            #[cfg(feature = "sat")]
+            {
+                verify_dpx_byz_trim3_sat(net.n, f, &net.layers)?;
+            }
+            #[cfg(not(feature = "sat"))]
+            {
+                return Err(format!(
+                    "DPX ByzantineTrim3({}, f={f}) requires SAT feature",
+                    net.n
+                ));
+            }
+        }
     }
     Ok(net.stats())
 }
 
-#[cfg(feature = "sat")]
+// =============================================================================
+// Native Constructive DPX Builders (Antipodal Mod-3 Merge-Sort & ByzTrim3)
+// =============================================================================
+
+fn merge_parallel_layers(dst: &mut Vec<Vec<DpxGate>>, src: &[Vec<DpxGate>]) {
+    if dst.len() < src.len() {
+        dst.resize_with(src.len(), Vec::new);
+    }
+    for (d, s) in dst.iter_mut().zip(src.iter()) {
+        d.extend_from_slice(s);
+    }
+}
+
+fn am3_merge_wires(a: &[usize], b: &[usize]) -> Vec<Vec<DpxGate>> {
+    let n1 = a.len();
+    let n2 = b.len();
+    let tot = n1 + n2;
+    if tot <= 1 || n1 == 0 || n2 == 0 {
+        return Vec::new();
+    }
+    if tot == 2 {
+        return vec![vec![DpxGate::Sort2(a[0], b[0])]];
+    }
+    if tot == 3 {
+        let mut ws = [0usize; 3];
+        for (i, &w) in a.iter().chain(b.iter()).enumerate() {
+            ws[i] = w;
+        }
+        ws.sort_unstable();
+        return vec![vec![DpxGate::Sort3(ws[0], ws[1], ws[2])]];
+    }
+    // Antipodal Mod-3 decimation: A_r = {A[i] : i % 3 == r}, B_r = {B[j] : 2 - (j % 3) == r}.
+    let mut sub_a: [Vec<usize>; 3] = [Vec::new(), Vec::new(), Vec::new()];
+    let mut sub_b: [Vec<usize>; 3] = [Vec::new(), Vec::new(), Vec::new()];
+    for (i, &w) in a.iter().enumerate() {
+        sub_a[i % 3].push(w);
+    }
+    for (j, &w) in b.iter().enumerate() {
+        sub_b[2 - (j % 3)].push(w);
+    }
+    let mut layers: Vec<Vec<DpxGate>> = Vec::new();
+    let mut cols: [Vec<usize>; 3] = [Vec::new(), Vec::new(), Vec::new()];
+    for r in 0..3 {
+        let mut merged = Vec::with_capacity(sub_a[r].len() + sub_b[r].len());
+        merged.extend_from_slice(&sub_a[r]);
+        merged.extend_from_slice(&sub_b[r]);
+        let sub_layers = am3_merge_wires(&sub_a[r], &sub_b[r]);
+        merge_parallel_layers(&mut layers, &sub_layers);
+        cols[r] = merged;
+    }
+    // Single parallel cleanup layer of Sort3/Sort2 across rows (columns have spread <= 1!).
+    let max_rows = cols.iter().map(|c| c.len()).max().unwrap_or(0);
+    let mut cleanup = Vec::with_capacity(max_rows);
+    for row in 0..max_rows {
+        let mut ws = Vec::with_capacity(3);
+        for col in &cols {
+            if row < col.len() {
+                ws.push(col[row]);
+            }
+        }
+        ws.sort_unstable();
+        match ws.len() {
+            2 => cleanup.push(DpxGate::Sort2(ws[0], ws[1])),
+            3 => cleanup.push(DpxGate::Sort3(ws[0], ws[1], ws[2])),
+            _ => {}
+        }
+    }
+    if !cleanup.is_empty() {
+        layers.push(cleanup);
+    }
+    layers
+}
+
+/// Exact depth-optimal (`ceil(log_3(n1 + n2))`) Antipodal Mod-3 2-Way Merge network on fixed
+/// sorted inputs `A = [0..n1)` and `B = [n1..n1+n2)`.
+pub fn build_am3_merge(n1: usize, n2: usize) -> DpxNetwork {
+    let a: Vec<usize> = (0..n1).collect();
+    let b: Vec<usize> = (n1..(n1 + n2)).collect();
+    DpxNetwork {
+        n: n1 + n2,
+        task: DpxTask::Merge(n1, n2),
+        layers: am3_merge_wires(&a, &b),
+    }
+}
+
+/// Constructive Antipodal Mod-3 DPX Merge-Sort for arbitrary `N >= 2`
+/// (`D ~ 0.3155 (log_2 N)^2`, exact `ceil(log_3 N)` per merge level).
+pub fn build_am3_sort(n: usize) -> DpxNetwork {
+    fn rec(wires: &[usize]) -> Vec<Vec<DpxGate>> {
+        let len = wires.len();
+        if len <= 1 {
+            return Vec::new();
+        }
+        if len == 2 {
+            return vec![vec![DpxGate::Sort2(wires[0], wires[1])]];
+        }
+        if len == 3 {
+            return vec![vec![DpxGate::Sort3(wires[0], wires[1], wires[2])]];
+        }
+        let mid = len / 2;
+        let left = rec(&wires[..mid]);
+        let right = rec(&wires[mid..]);
+        let mut layers = left;
+        merge_parallel_layers(&mut layers, &right);
+        let merge_layers = am3_merge_wires(&wires[..mid], &wires[mid..]);
+        layers.extend(merge_layers);
+        layers
+    }
+    let wires: Vec<usize> = (0..n).collect();
+    DpxNetwork {
+        n,
+        task: DpxTask::Sort,
+        layers: rec(&wires),
+    }
+}
+
+/// Hollow-Triangle-Free 3-Partite `Sort3` Byzantine Trimmed Mean (`N = 3m`, depth `D = f`).
+/// Uses quadratic triangle-free shifts `a_j = j, b_j = j(j+3)/2 (mod m)` when `m` is large enough,
+/// with automatic greedy hollow-triangle-free shift selection for small `m`.
+pub fn build_byz_trim3(n: usize, f: usize) -> DpxNetwork {
+    assert!(n.is_multiple_of(3), "ByzTrim3 requires N divisible by 3");
+    let m = n / 3;
+    assert!(f > 0 && f < m, "ByzTrim3 requires 0 < f < N/3");
+    // Choose shifts (a_j, b_j) mod m with distinct a_j, distinct b_j, distinct (b_j - a_j) mod m,
+    // and zero hollow triangles a_i + (b_j - a_j) == b_k for distinct i, j, k.
+    let mut shifts: Vec<(usize, usize)> = Vec::with_capacity(f);
+    let is_valid = |cand: (usize, usize), cur: &[(usize, usize)]| -> bool {
+        let (ac, bc) = cand;
+        let dc = (bc + m - ac) % m;
+        for &(a, b) in cur {
+            if a == ac || b == bc || (b + m - a) % m == dc {
+                return false;
+            }
+        }
+        // Causal hollow-triangle-free check: for any earlier layers i != j < k,
+        // disallow a_i + (b_j - a_j) == b_k (mod m).
+        for (i, &(ai, _)) in cur.iter().enumerate() {
+            for (j, &(aj, bj)) in cur.iter().enumerate() {
+                if i == j {
+                    continue;
+                }
+                let dj = (bj + m - aj) % m;
+                if (ai + dj) % m == bc {
+                    return false;
+                }
+            }
+        }
+        true
+    };
+    // Try closed-form quadratic shifts first: a_j = j % m, b_j = (j*(j+3)/2) % m
+    let mut quad_ok = true;
+    for j in 0..f {
+        let cand = (j % m, (j * (j + 3) / 2) % m);
+        if is_valid(cand, &shifts) {
+            shifts.push(cand);
+        } else {
+            quad_ok = false;
+            break;
+        }
+    }
+    if !quad_ok {
+        shifts.clear();
+        shifts.push((0, 0));
+        fn dfs(
+            m: usize,
+            f: usize,
+            start_a: usize,
+            shifts: &mut Vec<(usize, usize)>,
+            is_valid: &impl Fn((usize, usize), &[(usize, usize)]) -> bool,
+        ) -> bool {
+            if shifts.len() == f {
+                return true;
+            }
+            for a in start_a..m {
+                for b in 1..m {
+                    if is_valid((a, b), shifts) {
+                        shifts.push((a, b));
+                        if dfs(m, f, a + 1, shifts, is_valid) {
+                            return true;
+                        }
+                        shifts.pop();
+                    }
+                }
+            }
+            false
+        }
+        assert!(
+            dfs(m, f, 1, &mut shifts, &is_valid),
+            "no hollow-triangle-free shift set exists for N={n} (m={m}), f={f}"
+        );
+    }
+    let mut layers = Vec::with_capacity(f);
+    for &(a, b) in &shifts {
+        let mut lay = Vec::with_capacity(m);
+        for u in 0..m {
+            lay.push(DpxGate::Sort3(u, m + (u + a) % m, 2 * m + (u + b) % m));
+        }
+        layers.push(lay);
+    }
+    DpxNetwork {
+        n,
+        task: DpxTask::ByzantineTrim3(f),
+        layers,
+    }
+}
+
 pub fn save_dpx_json(path: &Path, net: &DpxNetwork) {
     if let Some(parent) = path.parent() {
         if !parent.as_os_str().is_empty() {
@@ -1232,6 +1491,53 @@ pub fn run_dpx_forge(cfg: DpxForgeConfig) {
         for m in cexs {
             add_pattern(&mut sat, m);
             added += 1;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_dpx_constructive_am3_merge_and_sort() {
+        // Exhaustively test Antipodal Mod-3 2-Way Merge across all 1 <= n1, n2 <= 16
+        for n1 in 1..=16 {
+            for n2 in 1..=16 {
+                let net = build_am3_merge(n1, n2);
+                verify_dpx_exhaustive(&net).unwrap_or_else(|e| {
+                    panic!("AM3 merge({n1},{n2}) failed: {e}");
+                });
+                let (d, _, _, _) = net.stats();
+                let mut bound = 0usize;
+                let mut cap = 1usize;
+                while cap < n1 + n2 {
+                    cap *= 3;
+                    bound += 1;
+                }
+                assert!(
+                    d <= bound,
+                    "AM3 merge({n1},{n2}) depth {d} > ceil(log_3({}))={bound}",
+                    n1 + n2
+                );
+            }
+        }
+        // Exhaustively test Antipodal Mod-3 Merge-Sort across all 2 <= n <= 16
+        for n in 2..=16 {
+            let net = build_am3_sort(n);
+            verify_dpx_exhaustive(&net).unwrap_or_else(|e| {
+                panic!("AM3 sort({n}) failed: {e}");
+            });
+        }
+    }
+
+    #[cfg(feature = "sat")]
+    #[test]
+    fn test_dpx_constructive_byz_trim3() {
+        for (n, f) in [(24, 4), (48, 5)] {
+            let net = build_byz_trim3(n, f);
+            let (d, _, _, _) = verify_dpx_exhaustive(&net).expect("ByzTrim3 verify");
+            assert_eq!(d, f);
         }
     }
 }

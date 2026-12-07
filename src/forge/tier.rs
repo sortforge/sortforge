@@ -13,46 +13,14 @@
 //!    `32x2=64`, `8x4=32`): alternates FREE in-lane `Sort_M` (0 shuffles) with ONE single
 //!    `__shfl_xor_sync` selective cross-lane compare-exchange per round!
 
-use crate::network::{pack_states_64, unpack_states_64};
+use crate::network::{pack_states_64, unpack_states_64, BASIS_64};
 use crate::sat::{FLit, Sat};
 use std::fs;
 use std::path::Path;
 use std::time::Instant;
 
-const BASIS_64: [u64; 6] = [
-    0xAAAA_AAAA_AAAA_AAAA,
-    0xCCCC_CCCC_CCCC_CCCC,
-    0xF0F0_F0F0_F0F0_F0F0,
-    0xFF00_FF00_FF00_FF00,
-    0xFFFF_0000_FFFF_0000,
-    0xFFFF_FFFF_0000_0000,
-];
-
 type Simd2Plan = (Vec<Vec<usize>>, Vec<u32>);
 type WarpRound = (usize, u32, (usize, usize));
-
-fn encode_exactly_one(sat: &mut Sat, vars: &[i32]) {
-    sat.add_clause(vars);
-    let m = vars.len();
-    if m <= 10 {
-        for a in 0..m {
-            for b in (a + 1)..m {
-                sat.add_clause(&[-vars[a], -vars[b]]);
-            }
-        }
-    } else {
-        let mut sp = sat.new_var();
-        sat.add_clause(&[-vars[0], sp]);
-        for &vk in &vars[1..(m - 1)] {
-            let sc = sat.new_var();
-            sat.add_clause(&[-vk, sc]);
-            sat.add_clause(&[-sp, sc]);
-            sat.add_clause(&[-vk, -sp]);
-            sp = sc;
-        }
-        sat.add_clause(&[-vars[m - 1], -sp]);
-    }
-}
 
 fn encode_local_sort(
     sat: &mut Sat,
@@ -161,27 +129,27 @@ impl TierTask {
         let zeros = n - x.count_ones() as usize;
         match self {
             TierTask::Sort => {
-                for i in 0..n {
-                    let lit = if i < zeros { out_w[i].neg() } else { out_w[i] };
+                for (i, &w) in out_w.iter().enumerate().take(n) {
+                    let lit = if i < zeros { w.neg() } else { w };
                     sat.add_fclause(&[lit]);
                 }
             }
             TierTask::TopK(k) => {
                 if zeros >= k {
-                    for i in 0..k {
-                        sat.add_fclause(&[out_w[i].neg()]);
+                    for &w in out_w.iter().take(k) {
+                        sat.add_fclause(&[w.neg()]);
                     }
                 }
                 if zeros <= k {
-                    for i in k..n {
-                        sat.add_fclause(&[out_w[i]]);
+                    for &w in out_w.iter().take(n).skip(k) {
+                        sat.add_fclause(&[w]);
                     }
                 }
             }
             TierTask::SortedTopK(k) => {
                 let wz = zeros.min(k);
-                for i in 0..k {
-                    let lit = if i < wz { out_w[i].neg() } else { out_w[i] };
+                for (i, &w) in out_w.iter().enumerate().take(k) {
+                    let lit = if i < wz { w.neg() } else { w };
                     sat.add_fclause(&[lit]);
                 }
             }
@@ -231,17 +199,13 @@ fn verify_ces_tseitin(n: usize, task: TierTask, ces: &[(usize, usize)]) -> Optio
             // (since network preserves 1-count, that's exact iff 0..k does not hold K smallest!)
             let any_one_in_k = sat.new_var();
             let mut cl1 = vec![-any_one_in_k];
-            for i in 0..k {
-                cl1.push(w[i]);
-            }
+            cl1.extend_from_slice(&w[..k]);
             sat.add_clause(&cl1);
             sat.add_clause(&[any_one_in_k]);
 
             let any_zero_outside = sat.new_var();
             let mut cl2 = vec![-any_zero_outside];
-            for j in k..n {
-                cl2.push(-w[j]);
-            }
+            cl2.extend(w[k..n].iter().map(|&v| -v));
             sat.add_clause(&cl2);
             sat.add_clause(&[any_zero_outside]);
         }
@@ -258,14 +222,10 @@ fn verify_ces_tseitin(n: usize, task: TierTask, ces: &[(usize, usize)]) -> Optio
             // Partition violation: (exists i<k: w[i]=1) & (exists j>=k: w[j]=0)
             let p_viol = sat.new_var();
             let mut cl1 = vec![-p_viol];
-            for i in 0..k {
-                cl1.push(w[i]);
-            }
+            cl1.extend_from_slice(&w[..k]);
             sat.add_clause(&cl1);
             let mut cl2 = vec![-p_viol];
-            for j in k..n {
-                cl2.push(-w[j]);
-            }
+            cl2.extend(w[k..n].iter().map(|&v| -v));
             sat.add_clause(&cl2);
             viol.push(p_viol);
             sat.add_clause(&viol);
@@ -361,8 +321,8 @@ fn sample_counterexamples(
             let hi_count = 1u64 << (n - 6);
             for hi in 0..hi_count {
                 wires[..6].copy_from_slice(&BASIS_64);
-                for w in 6..n {
-                    wires[w] = if ((hi >> (w - 6)) & 1) != 0 { !0u64 } else { 0 };
+                for (offset, slot) in wires[6..n].iter_mut().enumerate() {
+                    *slot = if ((hi >> offset) & 1) != 0 { !0u64 } else { 0 };
                 }
                 for &(lo, hi_w) in ces {
                     let a = wires[lo];
@@ -512,10 +472,10 @@ pub fn run_simd_1reg(cfg: Simd1RegConfig) -> bool {
             }
         }
 
-        for i in 0..n {
-            for j in 0..n {
+        for (i, row) in g_var[l].iter_mut().enumerate().take(n) {
+            for (j, slot) in row.iter_mut().enumerate().take(n) {
                 if i != j {
-                    g_var[l][i][j] = sat.new_var();
+                    *slot = sat.new_var();
                 }
             }
         }
@@ -530,7 +490,7 @@ pub fn run_simd_1reg(cfg: Simd1RegConfig) -> bool {
                     inc.push(g_var[l][other][w]);
                 }
             }
-            encode_exactly_one(&mut sat, &inc);
+            sat.encode_exactly_one(&inc);
         }
 
         // If intra_sel[k] is chosen, ONLY pairs (base + a, base + perm[a]) are permitted!
@@ -540,9 +500,9 @@ pub fn run_simd_1reg(cfg: Simd1RegConfig) -> bool {
                 let blk = i / 4;
                 let off = i % 4;
                 let partner = blk * 4 + perm[off];
-                for j in 0..n {
+                for (j, &gv) in g_var[l][i].iter().enumerate().take(n) {
                     if i != j && j != partner {
-                        sat.add_clause(&[-sv, -g_var[l][i][j]]);
+                        sat.add_clause(&[-sv, -gv]);
                     }
                 }
                 if partner == i {
@@ -652,9 +612,9 @@ pub fn run_simd_1reg(cfg: Simd1RegConfig) -> bool {
         for l in 0..d {
             cross_flags.push(sat.val_true(is_cross[l]));
             let mut ly = Vec::new();
-            for i in 0..n {
-                for j in 0..n {
-                    if i != j && sat.val_true(g_var[l][i][j]) {
+            for (i, row) in g_var[l].iter().enumerate().take(n) {
+                for (j, &gv) in row.iter().enumerate().take(n) {
+                    if i != j && sat.val_true(gv) {
                         ly.push((i, j));
                         flat_ces.push((i, j));
                     }
@@ -794,13 +754,13 @@ fn solve_simd2_fixed_perms(
     let t0 = Instant::now();
     let mut sat = Sat::new(timeout_ms);
     let mut dir_var = vec![vec![0i32; l]; r];
-    for t in 1..r {
-        for i in 0..l {
-            dir_var[t][i] = sat.new_var();
+    for (t, row) in dir_var.iter_mut().enumerate().take(r).skip(1) {
+        for slot in row.iter_mut().take(l) {
+            *slot = sat.new_var();
         }
         if t == r - 1 && task == TierTask::Sort {
-            for i in 0..l {
-                sat.add_clause(&[-dir_var[t][i]]);
+            for &dv in row.iter().take(l) {
+                sat.add_clause(&[-dv]);
             }
         }
     }
@@ -910,8 +870,8 @@ fn solve_simd2_fixed_perms(
         let mut dirs = vec![0u32; r];
         for t in 1..r {
             let mut dm = 0u32;
-            for i in 0..l {
-                if sat.val_true(dir_var[t][i]) {
+            for (i, &dv) in dir_var[t].iter().enumerate().take(l) {
+                if sat.val_true(dv) {
                     dm |= 1u32 << i;
                 }
             }
@@ -1120,32 +1080,22 @@ pub fn run_simd_2reg(cfg: Simd2RegConfig) -> bool {
 
     for t in 1..r {
         for i in 0..l {
-            for j in 0..l {
-                p_var[t][i][j] = sat.new_var();
+            for slot in p_var[t][i].iter_mut().take(l) {
+                *slot = sat.new_var();
             }
             dir_var[t][i] = sat.new_var();
         }
         // Bijection constraints: each row has exactly 1 true, each col has exactly 1 true.
-        for i in 0..l {
-            sat.add_clause(&p_var[t][i]);
-            for j1 in 0..l {
-                for j2 in (j1 + 1)..l {
-                    sat.add_clause(&[-p_var[t][i][j1], -p_var[t][i][j2]]);
-                }
-            }
+        for row in p_var[t].iter().take(l) {
+            sat.encode_exactly_one(row);
         }
         for j in 0..l {
-            let col: Vec<i32> = (0..l).map(|i| p_var[t][i][j]).collect();
-            sat.add_clause(&col);
-            for i1 in 0..l {
-                for i2 in (i1 + 1)..l {
-                    sat.add_clause(&[-col[i1], -col[i2]]);
-                }
-            }
+            let col: Vec<i32> = p_var[t].iter().take(l).map(|row| row[j]).collect();
+            sat.encode_exactly_one(&col);
         }
         if t == r - 1 && cfg.task == TierTask::Sort {
-            for i in 0..l {
-                sat.add_clause(&[-dir_var[t][i]]);
+            for &dv in dir_var[t].iter().take(l) {
+                sat.add_clause(&[-dv]);
             }
         }
     }
@@ -1165,10 +1115,10 @@ pub fn run_simd_2reg(cfg: Simd2RegConfig) -> bool {
         for t in 1..r {
             // 1) Permuted r1: r1p[i] = r1[perm[i]]
             let mut r1p: Vec<FLit> = Vec::with_capacity(l);
-            for i in 0..l {
+            for row in p_var[t].iter().take(l) {
                 let vp = FLit::Lit(sat.new_var());
-                for j in 0..l {
-                    let pv = FLit::Lit(p_var[t][i][j]);
+                for (j, &pij) in row.iter().enumerate().take(l) {
+                    let pv = FLit::Lit(pij);
                     sat.add_fclause(&[pv.neg(), vp.neg(), r1[j]]);
                     sat.add_fclause(&[pv.neg(), vp, r1[j].neg()]);
                 }
@@ -1283,8 +1233,8 @@ pub fn run_simd_2reg(cfg: Simd2RegConfig) -> bool {
                 if sat.val_true(dir_var[t][i]) {
                     dmask |= 1u32 << i;
                 }
-                for j in 0..l {
-                    if sat.val_true(p_var[t][i][j]) {
+                for (j, &pij) in p_var[t][i].iter().enumerate().take(l) {
+                    if sat.val_true(pij) {
                         perm[i] = j;
                         break;
                     }
@@ -1406,15 +1356,8 @@ fn verify_simd_2reg_tseitin(
             sat.add_clause(&viol);
         }
         TierTask::TopK(k) => {
-            let mut cl1 = Vec::with_capacity(k);
-            for i in 0..k {
-                cl1.push(w[i]);
-            }
-            sat.add_clause(&cl1);
-            let mut cl2 = Vec::with_capacity(n - k);
-            for j in k..n {
-                cl2.push(-w[j]);
-            }
+            sat.add_clause(&w[..k]);
+            let cl2: Vec<i32> = w[k..n].iter().map(|&v| -v).collect();
             sat.add_clause(&cl2);
         }
         TierTask::SortedTopK(k) => {
@@ -1427,14 +1370,10 @@ fn verify_simd_2reg_tseitin(
             }
             let pv = sat.new_var();
             let mut cl1 = vec![-pv];
-            for i in 0..k {
-                cl1.push(w[i]);
-            }
+            cl1.extend_from_slice(&w[..k]);
             sat.add_clause(&cl1);
             let mut cl2 = vec![-pv];
-            for j in k..n {
-                cl2.push(-w[j]);
-            }
+            cl2.extend(w[k..n].iter().map(|&v| -v));
             sat.add_clause(&cl2);
             viol.push(pv);
             sat.add_clause(&viol);
@@ -1466,33 +1405,22 @@ fn verify_simd_2reg(
     let n = 2 * l;
     let mut bad = Vec::new();
     let mut wires = [0u64; 64];
+    let mut ys = [0u64; 64];
     if n <= 16 {
         let total = 1usize << n;
+        let mut xs = [0u64; 64];
         let mut base = 0usize;
         while base < total && bad.len() < max_found {
             let chunk = (total - base).min(64);
-            for w in 0..n {
-                wires[w] = 0;
+            for (b, slot) in xs[..chunk].iter_mut().enumerate() {
+                *slot = (base + b) as u64;
             }
-            for b in 0..chunk {
-                let x = (base + b) as u64;
-                for w in 0..n {
-                    if ((x >> w) & 1) != 0 {
-                        wires[w] |= 1u64 << b;
-                    }
-                }
-            }
+            pack_states_64(n, &xs[..chunk], &mut wires);
             eval_simd_2reg_batch(l, perms, dirs, &mut wires);
+            unpack_states_64(n, chunk, &wires, &mut ys);
             for b in 0..chunk {
-                let mut y = 0u64;
-                for w in 0..n {
-                    if ((wires[w] >> b) & 1) != 0 {
-                        y |= 1u64 << w;
-                    }
-                }
-                let x = (base + b) as u64;
-                if !task.check_output(n, x, y) {
-                    bad.push(x);
+                if !task.check_output(n, xs[b], ys[b]) {
+                    bad.push(xs[b]);
                     if bad.len() >= max_found {
                         break;
                     }
@@ -1505,34 +1433,21 @@ fn verify_simd_2reg(
 
     // Random sampling then exact Tseitin!
     let mut rng = 0xabcdef0123456789u64 ^ (dirs.iter().sum::<u32>() as u64);
-    let mask = if n == 64 { u64::MAX } else { (1u64 << n) - 1 };
+    let mask = crate::network::full_wire_mask_u64(n);
     for _ in 0..256 {
         let mut xs = [0u64; 64];
-        for w in 0..n {
-            wires[w] = 0;
-        }
-        for b in 0..64 {
+        for slot in &mut xs {
             rng ^= rng << 13;
             rng ^= rng >> 7;
             rng ^= rng << 17;
-            let x = rng & mask;
-            xs[b] = x;
-            for w in 0..n {
-                if ((x >> w) & 1) != 0 {
-                    wires[w] |= 1u64 << b;
-                }
-            }
+            *slot = rng & mask;
         }
+        pack_states_64(n, &xs, &mut wires);
         eval_simd_2reg_batch(l, perms, dirs, &mut wires);
-        for b in 0..64 {
-            let mut y = 0u64;
-            for w in 0..n {
-                if ((wires[w] >> b) & 1) != 0 {
-                    y |= 1u64 << w;
-                }
-            }
-            if !task.check_output(n, xs[b], y) {
-                bad.push(xs[b]);
+        unpack_states_64(n, 64, &wires, &mut ys);
+        for (&x, &y) in xs.iter().zip(ys.iter()) {
+            if !task.check_output(n, x, y) {
+                bad.push(x);
                 if bad.len() >= max_found {
                     return bad;
                 }
@@ -1631,8 +1546,8 @@ fn solve_warp_tier_fixed(
     let mut lo_var = vec![vec![0i32; w_lanes]; r];
     for t in 0..r {
         let mask = masks[t];
-        for w in 0..w_lanes {
-            lo_var[t][w] = sat.new_var();
+        for slot in lo_var[t].iter_mut().take(w_lanes) {
+            *slot = sat.new_var();
         }
         for w in 0..w_lanes {
             let p = w ^ mask;
@@ -1748,8 +1663,8 @@ fn solve_warp_tier_fixed(
             }
             let mask = masks[t];
             let mut lo_mask = 0u32;
-            for w in 0..w_lanes {
-                if sat.val_true(lo_var[t][w]) {
+            for (w, &lv) in lo_var[t].iter().enumerate().take(w_lanes) {
+                if sat.val_true(lv) {
                     lo_mask |= 1u32 << w;
                     let p = w ^ mask;
                     flat_ces.push((w * m + m - 1, p * m));
@@ -1886,11 +1801,11 @@ fn scan_warp_tier(cfg: &WarpTierConfig) -> bool {
                         _ => {
                             // NOTE: Consecutive identical masks ARE allowed and crucial in warp-tier
                             // (repeating mask m transfers both registers across a pair (w, w^m)!).
-                            for t in 0..r {
+                            for slot in sched.iter_mut().take(r) {
                                 rng ^= rng << 13;
                                 rng ^= rng >> 7;
                                 rng ^= rng << 17;
-                                sched[t] = mask_pool[(rng as usize) % mask_pool.len()];
+                                *slot = mask_pool[(rng as usize) % mask_pool.len()];
                             }
                         }
                     }
@@ -2029,26 +1944,16 @@ pub fn run_warp_tier(cfg: WarpTierConfig) -> bool {
     let mut s_var = vec![vec![0i32; ns]; r];
 
     for t in 0..r {
-        for mi in 0..nm {
-            m_var[t][mi] = sat.new_var();
+        for slot in m_var[t].iter_mut().take(nm) {
+            *slot = sat.new_var();
         }
-        sat.add_clause(&m_var[t]);
-        for a in 0..nm {
-            for b in (a + 1)..nm {
-                sat.add_clause(&[-m_var[t][a], -m_var[t][b]]);
-            }
+        sat.encode_exactly_one(&m_var[t]);
+        for slot in s_var[t].iter_mut().take(ns) {
+            *slot = sat.new_var();
         }
-        for si in 0..ns {
-            s_var[t][si] = sat.new_var();
-        }
-        sat.add_clause(&s_var[t]);
-        for a in 0..ns {
-            for b in (a + 1)..ns {
-                sat.add_clause(&[-s_var[t][a], -s_var[t][b]]);
-            }
-        }
-        for w in 0..w_lanes {
-            lo_var[t][w] = sat.new_var();
+        sat.encode_exactly_one(&s_var[t]);
+        for slot in lo_var[t].iter_mut().take(w_lanes) {
+            *slot = sat.new_var();
         }
         for (mi, &mask) in masks.iter().enumerate() {
             let mv = m_var[t][mi];
@@ -2227,8 +2132,8 @@ pub fn run_warp_tier(cfg: WarpTierConfig) -> bool {
                 }
             }
             let mut lo_mask = 0u32;
-            for w in 0..w_lanes {
-                if sat.val_true(lo_var[t][w]) {
+            for (w, &lv) in lo_var[t].iter().enumerate().take(w_lanes) {
+                if sat.val_true(lv) {
                     lo_mask |= 1u32 << w;
                     let p = w ^ chosen_m;
                     flat_ces.push((w * m + chosen_s.0, p * m + chosen_s.1));

@@ -305,6 +305,31 @@ mod imp {
             }
         }
 
+        /// Encode `sum(vars) == 1` using pairwise clauses for small `m` and a Sinz sequential
+        /// counter (`O(m)` clauses) for larger `m`.
+        pub fn encode_exactly_one(&mut self, vars: &[i32]) {
+            self.add_clause(vars);
+            let m = vars.len();
+            if m <= 8 {
+                for a in 0..m {
+                    for b in (a + 1)..m {
+                        self.add_clause(&[-vars[a], -vars[b]]);
+                    }
+                }
+            } else {
+                let mut sp = self.new_var();
+                self.add_clause(&[-vars[0], sp]);
+                for &vk in &vars[1..(m - 1)] {
+                    let sc = self.new_var();
+                    self.add_clause(&[-vk, sc]);
+                    self.add_clause(&[-sp, sc]);
+                    self.add_clause(&[-vk, -sp]);
+                    sp = sc;
+                }
+                self.add_clause(&[-vars[m - 1], -sp]);
+            }
+        }
+
         /// Incremental Sinz Sequential Counter up to `k_max`.
         /// Returns final column `col` where `col[j]` means `sum(vars) >= j + 1`.
         pub fn build_sinz_counter(&mut self, vars: &[i32], k_max: usize) -> Vec<i32> {
@@ -370,6 +395,11 @@ mod imp {
 
         pub(crate) fn encode_exact_weight(&mut self, bits: &[i32], target: usize) {
             let n = bits.len();
+            if target > n / 2 {
+                let neg_bits: Vec<i32> = bits.iter().map(|&v| -v).collect();
+                self.encode_exact_weight(&neg_bits, n - target);
+                return;
+            }
             let mut prev: Vec<Option<i32>> = vec![None; target + 1];
             for (idx, &x) in bits.iter().enumerate() {
                 let i = idx + 1;

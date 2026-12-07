@@ -27,11 +27,11 @@ Pass `--features kissat` to enable Kissat alongside CaDiCaL, or `--no-default-fe
 
 ## Layout
 
-- `src/`: Core network and SAT types (`network.rs`, `sat.rs`) split into four modules:
+- `src/`: Core network, SAT, and CLI types (`main.rs`, `cli.rs`, `network.rs`, `sat.rs`) split into four modules:
   - `verify/`: Exact `ClusterGroup64` and bit-parallel `surf64` verifiers.
   - `search/`: Evolutionary, CEGIS, and SAT local-search optimizers.
-  - `prove/`: Exact SAT/DRAT depth and size lower-bound prover.
-  - `forge/`: Hardware-constrained SAT synthesizers (`xor`, `stride`, `dpx`).
+  - `prove/`: Exact SAT/DRAT depth and size lower-bound prover (with Active-Wire Lightcone pruning).
+  - `forge/`: Hardware-constrained SAT synthesizers and constructive DPX builders (`xor`, `stride`, `dpx`, `stream`, `tier`).
 - `cuda/`: GPU bit-parallel evaluator (`sortforge_surf64.cu`).
 - `proofs/`: Lean 4 optimality proofs and proof certificates.
 - `records/`: Verified classical and hardware-constrained network catalog.
