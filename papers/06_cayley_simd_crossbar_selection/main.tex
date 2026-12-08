@@ -1,0 +1,418 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1.25in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage{microtype}
+\usepackage[hidelinks]{hyperref}
+
+\setlist{itemsep=2pt,topsep=3pt,parsep=0pt}
+\setlength{\textfloatsep}{9pt plus 2pt minus 2pt}
+\setlength{\intextsep}{9pt plus 2pt minus 2pt}
+\renewcommand{\topfraction}{0.92}
+\renewcommand{\bottomfraction}{0.85}
+\renewcommand{\textfraction}{0.08}
+\renewcommand{\floatpagefraction}{0.85}
+\renewcommand{\arraystretch}{0.96}
+\linespread{1.0}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{proposition}[theorem]{Proposition}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\newcommand{\wt}{w}
+\newcommand{\blk}{\operatorname{blk}}
+\newcommand{\ops}{\operatorname{ops}}
+\newcommand{\Z}{\mathbb{Z}}
+
+\title{Zero-Blend Cyclic Schedules for Vectorized Top-$L$ Selection}
+
+\author{Anton Totomanov\\
+\small Independent Researcher\\
+\small ORCID: \href{https://orcid.org/0009-0006-9055-602X}{0009-0006-9055-602X} \quad \texttt{totomanov@protonmail.com}\\
+\small Code and proofs: \url{https://github.com/totomanov/sortforge}}
+
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Vectorized $\mathrm{Top}\text{-}L$ selection on two $L$-lane SIMD registers is dominated by blends, mask constants, and cross-block shuffles rather than comparisons. We prove that a zero-blend schedule solves $\mathrm{Top}\text{-}L$ if and only if its cumulative lane bijections cover every ordered pair of lanes. This characterization implies exact lower bounds of $L$ rounds and $B - 1$ cross-block shuffles across $B$ hardware blocks. A Hamiltonian walk on $\Z_B \times \Z_4$ meets both bounds simultaneously with zero blends, zero mask constants, and a direct multi-register streaming extension. On a single AVX2 core, verified kernels reach $14.99\times$ over a binary heap on descending streams and $138.2\times$ over quickselect on Zipf streams.
+\end{abstract}
+
+\section{Introduction}
+
+Suppose two $L$-lane SIMD registers $r_0$ and $r_1$ hold $2L$ keys (for instance, $L = 8$ 32-bit integers in AVX2 \texttt{ymm} registers or $L = 16$ in AVX-512 \texttt{zmm} registers), and we wish to partition them so that one register holds the $L$ smallest elements and the other holds the $L$ largest. This unordered $\mathrm{Top}\text{-}L$ partition is the inner kernel of streaming \texttt{ORDER BY ... LIMIT K} queries, vector-search candidate filters, and vectorized quickselect base cases.
+
+Classical comparator networks such as Batcher's bitonic merger~\cite{batcher1968,knuth1998,furtak2007,chhugani2008} treat all lane comparisons as equally cheap. On modern vector pipelines, however, arithmetic $\min$ and $\max$ execute in a single cycle with high throughput, while data movement dominates. Whenever a vector stage sends some lanes to $\min$ and others to $\max$ within the same register, AVX2 requires a \texttt{vpblendd} instruction (and ARM64 NEON requires \texttt{vbsl} plus a loaded mask register). Furthermore, x86 AVX2 and AVX-512 registers are partitioned physically into 128-bit blocks of $W = 4$ 32-bit lanes: an intra-128-bit permutation (\texttt{vpshufd}) takes $1$ cycle via an 8-bit immediate, whereas a cross-128-bit permutation (\texttt{vperm2i128}, \texttt{vpermd}, \texttt{vshufi32x4}) costs $3$ cycles on a single shuffle port and often occupies an extra index register. Bitonic $16 \to \mathrm{Top}\text{-}8$ on AVX2 uses $13$ shuffles, and bitonic $32 \to \mathrm{Top}\text{-}16$ on AVX-512 uses $29$.
+
+Consider instead forbidding blends altogether: in each round, permute $r_1$ by a bijection $\pi$ and apply a pure vertical compare-exchange $(r_0, r_1) \mapsto (\min(r_0, \pi(r_1)),\; \max(r_0, \pi(r_1)))$. Every lane of $r_0$ always takes $\min$ and every lane of $r_1$ always takes $\max$, so zero blends and zero mask constants are needed. Table~\ref{tab:avx2-trace} exhibits this construction for AVX2 ($L = 8$): six 1-cycle intra-128-bit rotations and a single cross-128-bit half-swap walk every element of $\Z_2 \times \Z_4$ once, partitioning $16$ integers into $\{0,\dots,7\}$ and $\{8,\dots,15\}$ in $8$ rounds and $7$ shuffles.
+
+\begin{table}[t]
+\centering
+\caption{Zero-blend $\Z_2 \times \Z_4$ Cayley schedule for AVX2 $2\times 8 \to \mathrm{Top}\text{-}8$ ($8$ rounds, $6$ single-cycle \texttt{vpshufd}, $1$ \texttt{vperm2i128}, $0$ blends, $0$ mask constants). Vertical bars separate the two 128-bit hardware blocks.}
+\label{tab:avx2-trace}
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}clllll@{}}
+\toprule
+Round & Step $\pi_t$ & $(q_t, r_t)$ & Cumulative $\varphi_t$ on $[0..3 \mid 4..7]$ & $r_0$ after $\min$ & $r_1$ after $\max$ \\
+\midrule
+Init & -- & -- & -- & $[15,13,11,9 \mid 7,5,3,1]$ & $[14,12,10,8 \mid 6,4,2,0]$ \\
+0 & $\mathrm{id}$ (no shfl) & $(0,0)$ & $[0,1,2,3 \mid 4,5,6,7]$ & $[14,12,10,8 \mid 6,4,2,0]$ & $[15,13,11,9 \mid 7,5,3,1]$ \\
+1 & \texttt{vpshufd} & $(0,1)$ & $[1,2,3,0 \mid 5,6,7,4]$ & $[13,11,9,8 \mid 5,3,1,0]$ & $[14,12,10,15 \mid 6,4,2,7]$ \\
+2 & \texttt{vpshufd} & $(0,2)$ & $[2,3,0,1 \mid 6,7,4,5]$ & $[12,10,9,8 \mid 4,2,1,0]$ & $[13,11,15,14 \mid 5,3,7,6]$ \\
+3 & \texttt{vpshufd} & $(0,3)$ & $[3,0,1,2 \mid 7,4,5,6]$ & $[11,10,9,8 \mid 3,2,1,0]$ & $[12,15,14,13 \mid 4,7,6,5]$ \\
+4 & \texttt{vperm2i128} & $(1,3)$ & $[7,4,5,6 \mid 3,0,1,2]$ & $[4,7,6,5 \mid 3,2,1,0]$ & $[11,10,9,8 \mid 12,15,14,13]$ \\
+5 & \texttt{vpshufd} & $(1,0)$ & $[4,5,6,7 \mid 0,1,2,3]$ & $[4,7,6,5 \mid 3,2,1,0]$ & $[10,9,8,11 \mid 15,14,13,12]$ \\
+6 & \texttt{vpshufd} & $(1,1)$ & $[5,6,7,4 \mid 1,2,3,0]$ & $[4,7,6,5 \mid 3,2,1,0]$ & $[9,8,11,10 \mid 14,13,12,15]$ \\
+7 & \texttt{vpshufd} & $(1,2)$ & $[6,7,4,5 \mid 2,3,0,1]$ & $[4,7,6,5 \mid 3,2,1,0]$ & $[8,11,10,9 \mid 13,12,15,14]$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+We prove that this construction is simultaneously optimal in every metric. Section~\ref{sec:model} develops the zero-blend model and establishes a necessary and sufficient covering characterization. Section~\ref{sec:cayley} derives exact lower bounds on round count and cross-block shuffles and proves that the $\Z_B \times \Z_4$ Cayley schedule attains both bounds simultaneously. Section~\ref{sec:multireg} extends the walk to multi-register $M \times L \to \mathrm{Top}\text{-}L$ halvers and streaming cascades. Section~\ref{sec:crossbar} complements the algebraic theory with $84$ hardware-exact SAT-synthesized networks across AVX-512, ARM64 NEON, AVX2/SSE4.1, GPU warps, and branchless scalar selection. Section~\ref{sec:benchmarks} reports live Intel Core i3-12100 benchmarks and disassembly audits, and Section~\ref{sec:repro} summarizes the Lean~4 formalization and reproduction artifacts.
+
+\section{Zero-Blend Model and Covering Characterization}
+\label{sec:model}
+
+Fix a vector width $L \ge 1$ and write $[L] = \{0, 1, \dots, L-1\}$. By the Zero-One Principle~\cite{knuth1998}, a fixed sequence of lane permutations and vertical $\min/\max$ steps partitions any $2L$ real numbers into their $L$ smallest and $L$ largest elements if and only if it does so on all pairs of Boolean vectors $(r_0, r_1) \in \{0,1\}^L \times \{0,1\}^L$. Let $S_L$ denote the symmetric group of bijections on $[L]$, with identity $\mathrm{id}_L$ and composition $(\pi_1 \circ \pi_2)(x) = \pi_1(\pi_2(x))$. For $r \in \{0,1\}^L$, let $\wt(r) = |\{i \in [L] : r(i) = 1\}|$ be its Hamming weight; any bijection preserves weight, $\wt(r \circ \pi) = \wt(r)$.
+
+One \emph{zero-blend round} with bijection $\pi \in S_L$ maps $(r_0, r_1)$ to
+\[
+    \mathrm{step}(\pi;\, r_0, r_1) = \bigl(i \mapsto r_0(i) \land r_1(\pi(i)),\;\; i \mapsto r_0(i) \lor r_1(\pi(i))\bigr).
+\]
+When $\pi = \mathrm{id}_L$ no shuffle instruction is issued; otherwise one shuffle permutes $r_1$, followed by one vector $\min$ and one vector $\max$. Iterating a schedule $\mathcal{S} = [\pi_1, \dots, \pi_R]$ produces output registers $(\mathrm{out}_0, \mathrm{out}_1)$. We say $(\mathrm{out}_0, \mathrm{out}_1)$ satisfies the $\mathrm{Top}\text{-}L$ property for $(r_0, r_1)$ if
+\[
+    \wt(\mathrm{out}_0) + \wt(\mathrm{out}_1) = \wt(r_0) + \wt(r_1) \qquad\text{and}\qquad
+    \wt(\mathrm{out}_1) = \min\bigl(L,\; \wt(r_0) + \wt(r_1)\bigr),
+\]
+so $\mathrm{out}_1$ holds the $L$ largest bits and $\mathrm{out}_0$ holds the $L$ smallest. A schedule $\mathcal{S}$ \emph{solves $\mathrm{Top}\text{-}L$} if this condition holds for all $(r_0, r_1) \in (\{0,1\}^L)^2$.
+
+\begin{lemma}[Weight Conservation and No-Inversion Criterion]
+\label{lem:weight-noinv}
+\leavevmode
+\begin{enumerate}[leftmargin=1.8em,label=(\alph*)]
+    \item For every schedule $\mathcal{S}$ and input $(r_0, r_1)$, $\wt(\mathrm{out}_0) + \wt(\mathrm{out}_1) = \wt(r_0) + \wt(r_1)$.
+    \item Under weight conservation, $(\mathrm{out}_0, \mathrm{out}_1)$ satisfies the $\mathrm{Top}\text{-}L$ property if and only if there is no $(1,0)$ inversion between $\mathrm{out}_0$ and $\mathrm{out}_1$:
+    \[
+        \forall i, j \in [L],\qquad \mathrm{out}_0(i) = 1 \implies \mathrm{out}_1(j) = 1.
+    \]
+\end{enumerate}
+\end{lemma}
+
+\begin{proof}
+For (a), $(p \land q) + (p \lor q) = p + q$ holds pointwise in every lane, and reindexing $r_1$ by $\pi$ preserves $\wt(r_1)$; induction over $\mathcal{S}$ preserves total weight. For (b), if $\mathrm{out}_0$ is identically $0$, then $\wt(\mathrm{out}_1) = \wt(r_0) + \wt(r_1) \le L$; otherwise some $\mathrm{out}_0(i) = 1$ forces $\mathrm{out}_1(j) = 1$ for every $j$, so $\wt(\mathrm{out}_1) = L \le \wt(r_0) + \wt(r_1)$.
+\end{proof}
+
+Permuting $r_1$ in place moves its values between physical lanes each round. To track which original lanes meet, we pass to \emph{unpermuted coordinates} where the second register stays stationary and the bijections accumulate. Define
+\[
+    \widetilde{\mathrm{step}}(\varphi;\, A, B) = \bigl(i \mapsto A(i) \land B(\varphi(i)),\;\; j \mapsto A(\varphi^{-1}(j)) \lor B(j)\bigr).
+\]
+Given an initial bijection $\alpha \in S_L$ and schedule $\mathcal{S} = [\pi_1, \dots, \pi_R]$, define the \emph{cumulative bijections} $\Phi(\alpha, \mathcal{S}) = [\varphi_1, \dots, \varphi_R]$ by $\varphi_t = \alpha \circ \pi_1 \circ \dots \circ \pi_t$, and let $\varphi_{\mathrm{fin}} = \varphi_R$ (with $\varphi_{\mathrm{fin}} = \alpha$ when $R = 0$). Let $(\tilde{\mathrm{out}}_0, \tilde{\mathrm{out}}_1)$ denote the result of applying $\widetilde{\mathrm{step}}$ along $\Phi(\alpha, \mathcal{S})$ to $(r_0, r_1)$.
+
+\begin{lemma}[Coordinate-Change Equivalence]
+\label{lem:coord-change}
+For every schedule $\mathcal{S}$, initial bijection $\alpha \in S_L$, and inputs $r_0, r_1 \in \{0,1\}^L$, let $(\mathrm{out}_0, \mathrm{out}_1)$ be the result of running $\mathcal{S}$ on $(r_0, r_1 \circ \alpha)$. Then $\mathrm{out}_0 = \tilde{\mathrm{out}}_0$ and $\mathrm{out}_1 = \tilde{\mathrm{out}}_1 \circ \varphi_{\mathrm{fin}}$.
+\end{lemma}
+
+\begin{proof}
+Induct on $\mathcal{S}$. For $\mathcal{S} = \pi :: \mathcal{S}'$, setting $\alpha' = \alpha \circ \pi$ yields $r_0(i) \lor r_1(\alpha(\pi(i))) = (j \mapsto r_0((\alpha')^{-1}(j)) \lor r_1(j))(\alpha'(i))$, so one physical step matches one unpermuted step up to reindexing the second register by $\alpha'$.
+\end{proof}
+
+In unpermuted coordinates, $A$ can only decrease monotonically from $1$ to $0$, whereas $B$ can only increase monotonically from $0$ to $1$. This monotonicity yields an exact characterization.
+
+\begin{theorem}[Exact Covering Characterization]
+\label{thm:covering}
+A zero-blend schedule $\mathcal{S} = [\pi_1, \dots, \pi_R]$ solves $\mathrm{Top}\text{-}L$ if and only if its cumulative bijections $\Phi(\mathrm{id}_L, \mathcal{S}) = [\varphi_1, \dots, \varphi_R]$ cover every ordered pair in $[L] \times [L]$:
+\[
+    \mathcal{S}\text{ solves }\mathrm{Top}\text{-}L \iff \forall i, j \in [L],\; \exists \varphi \in \Phi(\mathrm{id}_L, \mathcal{S}),\; \varphi(i) = j.
+\]
+\end{theorem}
+
+\begin{proof}
+By Lemmas~\ref{lem:weight-noinv} and~\ref{lem:coord-change} (at $\alpha = \mathrm{id}_L$) and bijectivity of $\varphi_{\mathrm{fin}}$, $\mathcal{S}$ solves $\mathrm{Top}\text{-}L$ iff $\tilde{\mathrm{out}}_0(i) = 1 \implies \tilde{\mathrm{out}}_1(j) = 1$ for all inputs and all $i, j \in [L]$.
+
+($\Leftarrow$) Suppose every pair $(i, j)$ is covered by some $\varphi_t$ with $\varphi_t(i) = j$. If $\tilde{\mathrm{out}}_0(i) = 1$, monotonicity of $A$ implies $A^{(t-1)}(i) = 1$ prior to round $t$. Round $t$ sets $B^{(t)}(j) = A^{(t-1)}(\varphi_t^{-1}(j)) \lor B^{(t-1)}(j) = A^{(t-1)}(i) \lor B^{(t-1)}(j) = 1$, and monotonicity of $B$ yields $\tilde{\mathrm{out}}_1(j) = 1$.
+
+($\Rightarrow$) Conversely, suppose some pair $(i_0, j_0)$ is uncovered: $\varphi_t(i_0) \neq j_0$ (equivalently $\varphi_t^{-1}(j_0) \neq i_0$) for all $t$. Consider the weight-$L$ input $A(i) = \mathbf{1}[i = i_0]$, $B(j) = \mathbf{1}[j \neq j_0]$. In every round $t$, $B(\varphi_t(i_0)) = 1$ keeps $A(i_0) = 1$ while all other entries of $A$ remain $0$, and $A(\varphi_t^{-1}(j_0)) = 0$ keeps $B(j_0) = 0$ while all other entries of $B$ remain $1$. Thus $(A, B)$ is a fixed point of the unpermuted schedule, leaving $\tilde{\mathrm{out}}_0(i_0) = 1$ and $\tilde{\mathrm{out}}_1(j_0) = 0$, contradicting $\mathrm{Top}\text{-}L$.
+\end{proof}
+
+\section{Exact Lower Bounds and the \texorpdfstring{$\Z_B \times \Z_4$}{Z\_B x Z\_4} Cayley Schedule}
+\label{sec:cayley}
+
+Theorem~\ref{thm:covering} reduces both lower bounds and optimal schedules to finite group combinatorics.
+
+\begin{theorem}[Round-Count Lower Bound]
+\label{thm:rounds-lb}
+For every $L \ge 1$, any zero-blend schedule $\mathcal{S}$ solving $\mathrm{Top}\text{-}L$ has length $|\mathcal{S}| \ge L$ (hence at least $L - 1$ shuffles).
+\end{theorem}
+
+\begin{proof}
+Fix lane $i_0 = 0$. By Theorem~\ref{thm:covering}, every $j \in [L]$ appears among the $R = |\mathcal{S}|$ values $\varphi_1(0), \dots, \varphi_R(0)$, so $L \le |\mathcal{S}|$ by pigeonhole.
+\end{proof}
+
+\begin{theorem}[Transitive $L$-Cycle Soundness]
+\label{thm:cyclic}
+For every $L \ge 1$ and every transitive $L$-cycle $\sigma \in S_L$ (satisfying $\forall i, j,\; \exists t < L,\; \sigma^t(i) = j$), the $L$-round schedule $[\mathrm{id}_L, \sigma, \dots, \sigma]$ solves $\mathrm{Top}\text{-}L$ in $L$ rounds, $L - 1$ shuffles, and zero blends.
+\end{theorem}
+
+\begin{proof}
+The cumulative bijections are $[\mathrm{id}_L, \sigma, \sigma^2, \dots, \sigma^{L-1}]$, which cover every pair $(i, j)$ by transitivity; Theorem~\ref{thm:covering} gives soundness.
+\end{proof}
+
+A naive $L$-cycle such as $x \mapsto (x + 1) \bmod L$ minimizes total shuffles, but on AVX2 ($L = 8$) or AVX-512 ($L = 16$) every step crosses a 128-bit boundary, issuing $L - 1$ slow cross-128-bit shuffles. To capture hardware locality, partition $L = W \cdot B$ lanes into $B$ blocks of width $W \ge 1$ via $\blk(x) = \lfloor x / W \rfloor \in [B]$. Call $\pi \in S_{WB}$ \emph{intra-block} if $\blk(\pi(x)) = \blk(x)$ for all $x$, and \emph{cross-block} otherwise. Let $\kappa(\mathcal{S})$ denote the number of cross-block bijections in $\mathcal{S}$.
+
+\begin{theorem}[Cross-Block Shuffle Lower Bound]
+\label{thm:cross-lb}
+For all $W \ge 1$, $B \ge 1$, and every zero-blend schedule $\mathcal{S}$ on $L = W \cdot B$ lanes solving $\mathrm{Top}\text{-}L$, $\kappa(\mathcal{S}) \ge B - 1$.
+\end{theorem}
+
+\begin{proof}
+Fix $j_0 = 0$ and track the block index $b_t = \blk(\varphi_t^{-1}(0))$ along $\varphi_0 = \mathrm{id}_L, \varphi_1, \dots, \varphi_R$. Whenever $\pi_t$ is intra-block, $\varphi_t^{-1}(0) = \pi_t^{-1}(\varphi_{t-1}^{-1}(0))$ lies in the same block as $\varphi_{t-1}^{-1}(0)$, so $b_t = b_{t-1}$. Hence $b_t$ can change only on cross-block steps, visiting at most $1 + \kappa(\mathcal{S})$ distinct blocks. Yet for every $b \in [B]$, Theorem~\ref{thm:covering} supplies some $\varphi_t$ with $\varphi_t(W \cdot b) = 0$, giving $b_t = \blk(W \cdot b) = b$. All $B$ blocks are visited, so $B \le 1 + \kappa(\mathcal{S})$.
+\end{proof}
+
+Now set $W = 4$ (four 32-bit lanes per 128-bit block) and identify $[4B]$ with the product group $\Z_B \times \Z_4$ via $x \leftrightarrow (\lfloor x/4 \rfloor,\; x \bmod 4)$. Define the group action
+\[
+    \gamma_{q,r}(x) = 4\bigl((\lfloor x/4 \rfloor + q) \bmod B\bigr) + \bigl((x \bmod 4 + r) \bmod 4\bigr),
+\]
+generated by two single-instruction hardware steps: the intra-128-bit rotation $\sigma_{\mathrm{intra}} = \gamma_{0,1}$ (\texttt{vpshufd \$0x39} or \texttt{vpermilps \$0x39}, $1$ cycle) and the cyclic block shift $\sigma_{\mathrm{cross}} = \gamma_{1,0}$ (\texttt{vperm2i128 \$0x01} on AVX2 for $B = 2$; \texttt{vshufi32x4 \$0x39} on AVX-512 for $B = 4$). The \emph{$\Z_B \times \Z_4$ Cayley schedule} of length $4B$ traces a Hamiltonian path on the Cayley graph of $\Z_B \times \Z_4$:
+\begin{equation}
+\label{eq:cayley-sched}
+    \mathcal{C}_B = \bigl[\mathrm{id}_{4B},\; \underbrace{\sigma_{\mathrm{intra}}, \sigma_{\mathrm{intra}}, \sigma_{\mathrm{intra}}, \sigma_{\mathrm{cross}}}_{\text{repeated } B - 1 \text{ times}},\; \sigma_{\mathrm{intra}}, \sigma_{\mathrm{intra}}, \sigma_{\mathrm{intra}}\bigr].
+\end{equation}
+
+\begin{theorem}[Exact Simultaneous Optimality of $\mathcal{C}_B$]
+\label{thm:cayley-opt}
+For every $B \ge 1$ and $L = 4B$, the Cayley schedule $\mathcal{C}_B$ satisfies:
+\begin{enumerate}[leftmargin=1.8em,label=(\alph*)]
+    \item $\mathcal{C}_B$ solves $\mathrm{Top}\text{-}(4B)$ with zero blends and zero vector mask constants;
+    \item $|\mathcal{C}_B| = 4B = L$ rounds ($L - 1$ shuffles), meeting Theorem~\ref{thm:rounds-lb};
+    \item $\kappa(\mathcal{C}_B) = B - 1$, meeting Theorem~\ref{thm:cross-lb}, with the other $3B$ shuffles being 1-cycle intra-128-bit rotations.
+\end{enumerate}
+In particular, AVX2 $2\times 8 \to \mathrm{Top}\text{-}8$ ($B = 2$) is exact-optimal at $8$ rounds, $7$ shuffles, and $1$ cross-128-bit shuffle; AVX-512 $2\times 16 \to \mathrm{Top}\text{-}16$ ($B = 4$) is exact-optimal at $16$ rounds, $15$ shuffles, and $3$ cross-128-bit shuffles.
+\end{theorem}
+
+\begin{proof}
+Since $\gamma_{q_1, r_1} \circ \gamma_{q_2, r_2} = \gamma_{q_1+q_2, r_1+r_2}$, executing~\eqref{eq:cayley-sched} visits the cumulative elements $(dq,\; (3\cdot dq + dr) \bmod 4)$ for every $0 \le dq < B$ and $0 \le dr < 4$, exhausting $\Z_B \times \Z_4$. Because the action is simply transitive on $[4B]$, for every pair $(i, j)$ setting $dq = (\lfloor j/4 \rfloor - \lfloor i/4 \rfloor) \bmod B$ and $dr = (j \bmod 4 - i \bmod 4 - 3\cdot dq) \bmod 4$ yields a cumulative bijection $\varphi$ with $\varphi(i) = j$. Theorem~\ref{thm:covering} gives (a). Counting steps in~\eqref{eq:cayley-sched} yields $|\mathcal{C}_B| = 1 + 4(B-1) + 3 = 4B$ and $\kappa(\mathcal{C}_B) \le B - 1$, which Theorem~\ref{thm:cross-lb} forces to equality.
+\end{proof}
+
+On live AVX2 hardware (Intel Core i3-12100), the $2\times 8$ kernel in Table~\ref{tab:avx2-trace} runs in $5.09$~ns, $2.02\times$ faster than AVX2 bitonic $16 \to \mathrm{Top}\text{-}8$ and $41.5\times$ faster than \texttt{std::nth\_element}.
+
+\section{Multi-Register \texorpdfstring{$M \times L \to \mathrm{Top}\text{-}L$}{M x L -> Top-L} Halvers and Streaming Cascades}
+\label{sec:multireg}
+
+For streaming queries, shuffling once per incoming vector still performs unnecessary permutations if we can absorb $M - 1$ new registers at once into the running $\mathrm{Top}\text{-}L$ register $r_0$. Hold $M$ registers $r_0, r_1, \dots, r_{M-1}$ of width $L = 4B$. In each of the $L$ rounds of $\mathcal{C}_B$, permute \emph{only} $r_0$ by $\pi_t$ (so total shuffles stay fixed at $3B$ intra-128-bit and $B - 1$ cross-128-bit), then execute $M - 1$ vertical zero-blend compare-exchanges $(r_0, r_m) \leftarrow (\min(r_0, r_m),\, \max(r_0, r_m))$ for $m = 1, \dots, M - 1$.
+
+The same unpermuted-coordinate argument as Theorem~\ref{thm:covering} proves soundness for every $M \ge 2$: in the 0--1 model, any lane $i$ of $r_0$ that ends at $1$ held $1$ in every round, so in the unique round $t$ where $\varphi_t(i) = j$ it forced $r_m(j) = 1$ for every $m \in \{1, \dots, M-1\}$. At termination, $\max(r_0) \le \min(r_1 \cup \dots \cup r_{M-1})$, so $r_0$ holds the exact $L$ smallest elements of all $M \cdot L$ inputs while $r_1,\dots,r_{M-1}$ hold the exact spill. We independently verified concrete multi-register instances via CaDiCaL~3.1.0 Tseitin UNSAT~\cite{biere2024}: AVX2 $3\times 8$ ($2^{24}$), $4\times 8$ ($2^{32}$), and $8\times 8$ ($2^{64}$), each using $7$ shuffles and $1$ cross-128-bit shuffle, plus AVX-512 $4\times 16 \to \mathrm{Top}\text{-}16$ ($2^{64}$ UNSAT in $0.00\,$s, $15$ shuffles, $3$ cross-128-bit shuffles).
+
+To track $\mathrm{Top}\text{-}(pL)$ across a stream (such as $\mathrm{Top}\text{-}32$ in four AVX2 registers $t_0, t_1, t_2, t_3$), we maintain the zero-blend tier invariant $\max(t_0) \le \min(t_1) \le \dots \le \min(t_{p-1})$ with no sorting inside any register. Incoming batches $c_0, \dots, c_{q-1}$ are first tested against $\max(t_{p-1})$ via a single horizontal comparison; batches containing any candidate below the threshold pass sequentially through $p$ zero-blend $(q+1) \times L$ Cayley halvers, updating $t_0, \dots, t_{p-1}$ in turn while carrying the spill forward. For AVX2 $\mathrm{Top}\text{-}32$ ($p = q = 4$), absorbing $32$ new elements costs $4 \times 7 = 28$ shuffles ($4$ cross-128-bit), zero blends, and zero intra-register sorting.
+
+\section{Hardware-Exact Synthesis Across Four Architectures}
+\label{sec:crossbar}
+
+Outside the closed-form Cayley family, tasks such as full sorting ($\mathrm{Sort}(16)$, $\mathrm{Sort}(32)$, $\mathrm{Sort}(64)$), single-register medians, ARM64 NEON sorting, and branchless scalar selection require SAT synthesis over the exact native instruction set of the target processor. Using CaDiCaL~3.1.0 Tseitin UNSAT proofs (up to $2^{64}$ states) and exhaustive verification, we synthesized $84$ verified Pareto-optimal networks ($65$ crossbar records and $19$ two-tier records) spanning four architecture tracks.
+
+On AVX-512, merge-masking (\texttt{vpminsd} followed by \texttt{vpmaxsd}$\{k\}$) executes directional compare-exchanges inside a \texttt{zmm} register with zero blends, while dead half-CE layers collapse to a single masked \texttt{vpminsd}$\{k\}$. Across $19$ verified AVX-512 networks, CaDiCaL proves $C \le 1$ cross-128-bit shuffles unsatisfiable for $1\times 16$ $\mathrm{TopK}4$, $\mathrm{TopK}8$, $\mathrm{Median}$, and $\mathrm{Sort}(16)$; achieves exact optimal depth $D = 9$ ($61$ CEs) for $\mathrm{Sort}(16)$~\cite{bundala2014}; and beats bitonic sort on both $2\times 16$ $\mathrm{Sort}(32)$ ($D = 14$, $185$ CEs vs.\ $D = 15$, $240$ CEs) and $4\times 16$ $\mathrm{Sort}(64)$ ($D = 20$, $521$ CEs vs.\ $D = 21$, $672$ CEs, certified $2^{64}$ UNSAT). Companion $2\times 16$ zero-blend kernels include $\mathrm{TopK}4(32)$ ($D = 10$, $2$ cross-128b), $\mathrm{TopK}8(32)$ ($D = 11$, $3$ cross-128b), $\mathrm{TopK}16(32)$ at both low latency ($D = 10$, $-37.5\%$ depth vs.\ Cayley) and minimum cross-lane cost ($D = 11$, $3$ cross-128b), and $\mathrm{Median}(32)$ ($D = 14$, $168$ CEs, or $D = 15$ with $5$ cross-128b).
+
+On ARM64 NEON, which lacks an arbitrary 4-lane immediate shuffle, restricting SAT synthesis to native permutes (\texttt{vrev64}, \texttt{vext}, \texttt{vtrn}, \texttt{vzip}, \texttt{vuzp}) with zero \texttt{vbsl} blends yields $10$ exhaustively verified networks across $2\times 4$ and $4\times 4$ registers. Highlights in Table~\ref{tab:crossbar} include exact-minimum permute counts for $2\times 4$ $\mathrm{TopK}4(8)$ ($3$ permutes, $P \le 2$ UNSAT), $\mathrm{TopK}2(8)$ ($4$, $P \le 3$ UNSAT), and $\mathrm{Median}(8)$ ($6$, $P \le 5$ UNSAT); $4\times 4$ $\mathrm{TopK}4(16)$ via a 3-permute Klein-4 walk on $r_0$ ($P \le 2$ UNSAT) and $\mathrm{TopK}8(16)$ ($4$ permutes, $P \le 3$ UNSAT, or $5$ permutes in $4$ compare rounds); and $\mathrm{Sort}(16)$ cutting permutes plus blends by $54\%$ column-major ($22$ vs.\ $48$) and $37.5\%$ row-major ($30$ vs.\ $48$) against NEON bitonic sort.
+
+\begin{table}[t]
+\centering
+\caption{Selected hardware-exact zero-blend SIMD crossbar networks across AVX-512 ($19$ total records) and ARM64 NEON ($10$ total records). All networks use zero blends and zero mask constants.}
+\label{tab:crossbar}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lllrrrl@{}}
+\toprule
+ISA & Layout & Task & Depth/Rds & Cross/Perms & CEs/Notes & Bound / Baseline \\
+\midrule
+AVX-512 & $1\times 16$ & $\mathrm{TopK}4(16)$ & \textbf{7} & \textbf{2} cross-128b & 40 CEs & $C \le 1$ UNSAT ($0.62\,$s) \\
+AVX-512 & $1\times 16$ & $\mathrm{TopK}8(16)$ & \textbf{7} & \textbf{2} cross-128b & 51 CEs & $C \le 1$ UNSAT ($1.34\,$s) \\
+AVX-512 & $1\times 16$ & $\mathrm{Median}(16)$ & \textbf{10} & \textbf{3} cross-128b & 66 CEs & $C \le 1$ UNSAT ($0.58\,$s) \\
+AVX-512 & $1\times 16$ & $\mathrm{Sort}(16)$ (opt-$D$) & \textbf{9} & 7 cross-128b & \textbf{61} CEs & Opt.\ $D=9$ ($D=8$ UNSAT) \\
+AVX-512 & $2\times 16$ & $\mathrm{Sort}(32)$ & \textbf{14} & 10 \texttt{vpermt2d}+2 & \textbf{185} CEs & vs.\ Bitonic ($D{=}15$, 240) \\
+AVX-512 & $4\times 16$ & $\mathrm{Sort}(64)$ & \textbf{20} & 18 \texttt{vpermt2d} & \textbf{521} CEs & vs.\ Bitonic ($D{=}21$, 672), $2^{64}$ \\
+\midrule
+NEON & $2\times 4$ & $\mathrm{TopK}4(8)$ & 4 rds & \textbf{3} perms & 11 insns & $P \le 2$ UNSAT ($0.13\,$s), opt. \\
+NEON & $4\times 4$ & $\mathrm{TopK}4(16)$ & 4 col-sorts & \textbf{3} perms & Klein-4 on $r_0$ & $P \le 2$ UNSAT ($0.07\,$s), opt. \\
+NEON & $4\times 4$ & $\mathrm{TopK}8(16)$ & 5 col-sorts & \textbf{4} perms & \texttt{vext} steps & $P \le 3$ UNSAT ($0.15\,$s), opt. \\
+NEON & $4\times 4$ & $\mathrm{Sort}(16)$ & 3 col-sorts & \textbf{22} / \textbf{30} perms & col / row maj. & $-54\%$/$-37.5\%$ vs.\ Bitonic (48) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Two-tier shuffle-minimal synthesis adds $19$ verified networks across SSE4.1, AVX2, AVX-512, and GPU warps. On SSE4.1/NEON $2\times 4$, $\mathrm{Sort}(8)$ achieves the exact minimum $6$ shuffles ($5$ UNSAT) versus $11$ in bitonic sort, running in $3.28$~ns on AVX2 ($1.37\times$ vs.\ bitonic, $20.3\times$ vs.\ \texttt{std::sort}). On AVX2 $1\times 8$ with $1$ cross-128-bit shuffle, CaDiCaL proves exact minimum shuffle counts for $\mathrm{TopK}4(8)$ and $\mathrm{TopK}2(8)$ ($4$, $D=3$ UNSAT), $\mathrm{SortedTopK}2(8)$ ($5$, $D=4$ UNSAT), $\mathrm{SortedTopK}4(8)$ ($6$, $D=5$ UNSAT), and $\mathrm{Sort}(8)$ ($6$: $5$ \texttt{vpshufd} + $1$ \texttt{vpermd}). Composing Cayley $\mathrm{Top}\text{-}8$ with $1\times 8$ $\mathrm{Sort}(8)$ yields $16 \to \mathrm{SortedTop}\text{-}8$ in $13$ shuffles ($9.78$~ns, $1.20\times$ vs.\ bitonic, $26.7\times$ vs.\ \texttt{std::partial\_sort}); sorted-invariant mergers reduce this further to $6$/$9$ shuffles on AVX2 and $10$/$14$ shuffles on AVX-512 ($2^{32}$ UNSAT). On GPU warps ($8$ lanes $\times$ $2$ registers for $16 \to \mathrm{Top}\text{-}8$), SAT finds a $7$-shuffle schedule beating bitonic's $10$ shuffles, yet live NVIDIA H100 measurements show that $7$ serial single-shuffle stages take $0.250$~ms versus $0.137$~ms for $5$ dual-issue two-shuffle stages. On Hopper warps, dual-issue stage depth outweighs raw shuffle count, underscoring why synthetic cost models must be validated on silicon.
+
+Finally, extending branchless small-sort synthesis~\cite{mankowitz2023} from full sorting to scalar selection via Half-CE dead-output pruning ($\ops = 2F + H$) yields $27$ verified scalar primitives across $\mathrm{Sort}(3..8)$, $\mathrm{Median}(3..15)$, and $\mathrm{TopK}(4..12)$. CaDiCaL proves exact minimum instruction counts for $\mathrm{Median}(3) = 4$ ($\le 3$ UNSAT), $\mathrm{Median}(5) = 10$ ($\le 9$ UNSAT, matched by an unrestricted monotone DAG), $\mathrm{Top}2(N) = 3N - 6$ for $N \in \{4..8\}$ (all exact at $D = 4$), $\mathrm{Top}3(6) = 13$ ($12$ UNSAT), and $\mathrm{Top}4(8) = 24$ ($23$ UNSAT at $D = 4$), along with $(D = 5, \ops \le 20)$ UNSAT for $\mathrm{Median}(7) = 20$ and verified upper bounds $\mathrm{Median}(9,11,13,15) = (32, 46, 64, 78)$, $\mathrm{Top}3(7,8,9) = (18, 21, 28)$, and $\mathrm{Top}4(9,12) = (29, 46)$, cutting instructions by $29\%$--$53\%$ relative to $\mathrm{Sort}(N)$.
+
+\section{Live AVX2 Benchmarks and Disassembly Audit}
+\label{sec:benchmarks}
+
+All CPU benchmarks run single-core on an Intel Core i3-12100 with \texttt{g++ -O3 -std=c++20 -march=native -mavx2}, verifying every output element against reference STL routines with zero mismatches. Table~\ref{tab:stream} reports streaming \texttt{int32} throughput in nanoseconds per element across Uniform Random, Adversarial Descending (every element enters the running $\mathrm{Top}\text{-}K$, defeating early-reject), and skewed Zipf streams.
+
+\begin{table}[t]
+\centering
+\caption{Live single-core AVX2 streaming \texttt{int32} throughput (ns/elem, Intel Core i3-12100, zero errors) for $4\times 8$ Cayley $\mathrm{Top}\text{-}8$ and 4-tier Cayley $\mathrm{Top}\text{-}32$ against Bitonic SIMD, \texttt{std::nth\_element}, \texttt{std::partial\_sort}, and \texttt{std::priority\_queue}.}
+\label{tab:stream}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}llrrrrrrrrr@{}}
+\toprule
+Task & Dist.\ ($N$) & \textbf{Cayley} & Bitonic & \texttt{nth\_el} & \texttt{p\_sort} & \texttt{prio\_q} & vs.\ PQ & vs.\ nth & vs.\ Bit. \\
+\midrule
+Top-8 & Random ($262$K) & \textbf{0.046} & 0.528 & 3.725 & 0.403 & 0.358 & \textbf{7.77$\times$} & \textbf{80.85$\times$} & \textbf{11.46$\times$} \\
+Top-8 & Random ($1$M) & \textbf{0.072} & 0.557 & 6.897 & 0.554 & 0.373 & \textbf{5.19$\times$} & \textbf{95.99$\times$} & \textbf{7.76$\times$} \\
+Top-8 & Desc.\ ($262$K) & \textbf{0.368} & 0.507 & 0.566 & 3.158 & 4.390 & \textbf{11.93$\times$} & \textbf{1.54$\times$} & \textbf{1.38$\times$} \\
+Top-8 & Desc.\ ($1$M) & \textbf{0.377} & 0.534 & 0.882 & 3.895 & 5.647 & \textbf{14.99$\times$} & \textbf{2.34$\times$} & \textbf{1.42$\times$} \\
+Top-8 & Zipf ($16$K) & \textbf{0.046} & 0.522 & 1.186 & 0.548 & 0.467 & \textbf{10.21$\times$} & \textbf{25.93$\times$} & \textbf{11.41$\times$} \\
+Top-8 & Zipf ($262$K) & \textbf{0.036} & 0.523 & 3.145 & 0.409 & 0.349 & \textbf{9.81$\times$} & \textbf{88.40$\times$} & \textbf{14.69$\times$} \\
+\midrule
+Top-32 & Random ($262$K) & \textbf{0.065} & 0.962 & 6.204 & 0.411 & 0.361 & \textbf{5.57$\times$} & \textbf{95.69$\times$} & \textbf{14.84$\times$} \\
+Top-32 & Random ($1$M) & \textbf{0.064} & 0.964 & 6.009 & 0.485 & 0.353 & \textbf{5.50$\times$} & \textbf{93.64$\times$} & \textbf{15.02$\times$} \\
+Top-32 & Desc.\ ($262$K) & 1.217 & 0.964 & 0.578 & 13.086 & 7.496 & \textbf{6.16$\times$} & 0.48$\times$ & 0.79$\times$ \\
+Top-32 & Zipf ($262$K) & \textbf{0.062} & 1.033 & 8.589 & 0.477 & 0.523 & \textbf{8.42$\times$} & \textbf{138.23$\times$} & \textbf{16.63$\times$} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Several additional measurements round out the streaming profile at $N = 262{,}144$. Widening the halver to $8\times 8$ Cayley $\mathrm{Top}\text{-}8$ absorbs $56$ new elements per $7$ shuffles and drops Adversarial Descending latency to $0.307$~ns/elem ($1.27\times$ faster than $4\times 8$, $14.3\times$ vs.\ \texttt{priority\_queue}, $1.65\times$ vs.\ bitonic). Two-tier Cayley $\mathrm{Top}\text{-}16$ reaches $0.036$~ns/elem on both Random ($9.96\times$ vs.\ PQ, $67.95\times$ vs.\ \texttt{nth\_element}) and Zipf ($9.65\times$ vs.\ PQ, $106.71\times$ vs.\ \texttt{nth\_element}), and $0.821$~ns/elem on Descending ($5.89\times$--$11.42\times$ vs.\ PQ across $N = 16\text{K}$--$1\text{M}$). On \texttt{float32}, Cayley $\mathrm{Top}\text{-}8$ achieves $0.050$~ns/elem on Random ($104.66\times$ vs.\ \texttt{nth\_element}, $9.31\times$ vs.\ PQ) and $0.041$~ns/elem on Zipf ($119.03\times$ vs.\ \texttt{nth\_element}, $11.01\times$ vs.\ PQ). Table~\ref{tab:stream} also highlights the exact crossover of the 4-tier $\mathrm{Top}\text{-}32$ cascade: on small arrays ($N = 1{,}024$ Random: $1.082$~ns vs.\ $0.976$~ns bitonic) or adversarial descending input where every batch enters all four tiers ($1.217$~ns), $28$ shuffles per $32$ elements trails bitonic ($0.964$~ns) and already-sorted \texttt{std::nth\_element} ($0.578$~ns), while on realistic Random and Zipf streams for $N \ge 16\text{K}$ ($0.261$~ns Random and $0.290$~ns Zipf at $16\text{K}$; $0.165$~ns Zipf at $1\text{M}$) it reaches up to $16.63\times$ over bitonic and $138.23\times$ over \texttt{std::nth\_element}.
+
+Tables~\ref{tab:qselect} and~\ref{tab:scalar-audit} report register-only AVX2 \texttt{nth\_element} base cases (zero stack spills, zero function calls, $8.16\times$--$12.18\times$ over \texttt{std::nth\_element}) and scalar branchless Half-CE primitives audited with \texttt{objdump -d}. Every scalar Half-CE kernel lowers to the exact theoretical count $2F + H$ of x86-64 \texttt{vpminsd}/\texttt{vpmaxsd} instructions with zero conditional branches (\texttt{jcc = 0}), achieving $7.21\times$--$17.84\times$ speedups over the standard library.
+
+\begin{table}[t]
+\centering
+\caption{Live single-core AVX2 \texttt{nth\_element(N, k)} register-only base cases ($100\text{K}$ random \texttt{int32} arrays, zero stack spills, zero calls, zero errors).}
+\label{tab:qselect}
+\footnotesize
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Base Case & Shuffles (Cross) & Blends & \textbf{Cayley AVX2} & \texttt{std::nth\_element} & \textbf{Speedup} \\
+\midrule
+\texttt{nth\_element(16, 8)} & \textbf{7} (1 cross) & \textbf{0} & \textbf{23.84 ns} & 194.58 ns & \textbf{8.16$\times$} \\
+\texttt{nth\_element(24, 8)} & \textbf{7} (1 cross) & \textbf{0} & \textbf{25.74 ns} & 250.56 ns & \textbf{9.73$\times$} \\
+\texttt{nth\_element(24, 12)} & \textbf{20} (3 cross) & 6 & \textbf{21.46 ns} & 261.49 ns & \textbf{12.18$\times$} \\
+\texttt{nth\_element(32, 8)} & \textbf{7} (1 cross) & \textbf{0} & \textbf{27.21 ns} & 304.71 ns & \textbf{11.20$\times$} \\
+\texttt{nth\_element(32, 16)} & \textbf{14} (2 cross) & \textbf{0} & \textbf{26.12 ns} & 311.91 ns & \textbf{11.94$\times$} \\
+\texttt{nth\_element(64, 8)} & \textbf{7} (1 cross) & \textbf{0} & \textbf{46.37 ns} & 490.98 ns & \textbf{10.59$\times$} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Scalar branchless Half-CE primitives on Intel Core i3-12100 ($100\text{K}$ random \texttt{int32} arrays) with exact \texttt{objdump -d} instruction and branch counts.}
+\label{tab:scalar-audit}
+\footnotesize
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Primitive & Theory $2F{+}H$ & Emitted \texttt{vpmin/max} & \texttt{jcc} & \textbf{Half-CE} & STL Baseline & \textbf{Speedup} \\
+\midrule
+\texttt{Sort(5)} & 18 & \textbf{18} & \textbf{0} & \textbf{3.85 ns} & 32.52 ns & \textbf{8.45$\times$} \\
+\texttt{Sort(8)} & 38 & \textbf{38} & \textbf{0} & \textbf{6.57 ns} & 60.92 ns & \textbf{9.27$\times$} \\
+\texttt{Median(5)} & 10 & \textbf{10} & \textbf{0} & \textbf{5.12 ns} & 36.87 ns & \textbf{7.21$\times$} \\
+\texttt{Median(7)} & 20 & \textbf{20} & \textbf{0} & \textbf{7.23 ns} & 56.84 ns & \textbf{7.86$\times$} \\
+\texttt{Median(9)} & 32 & \textbf{32} & \textbf{0} & \textbf{5.26 ns} & 83.12 ns & \textbf{15.81$\times$} \\
+\texttt{Median(15)} & 78 & \textbf{78} & \textbf{0} & \textbf{14.52 ns} & 160.46 ns & \textbf{11.05$\times$} \\
+\texttt{Top2(8)} & 18 & \textbf{18} & \textbf{0} & \textbf{3.58 ns} & 63.89 ns & \textbf{17.84$\times$} \\
+\texttt{Top4(8)} & 24 & \textbf{24} & \textbf{0} & \textbf{4.94 ns} & 79.36 ns & \textbf{16.08$\times$} \\
+\texttt{Top4(12)} & 46 & \textbf{46} & \textbf{0} & \textbf{9.80 ns} & 125.98 ns & \textbf{12.85$\times$} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Formal Verification and Artifacts}
+\label{sec:repro}
+
+The pure core Lean~4.35.0~\cite{demoura2021} file \texttt{proofs/CayleyTopL.lean} (478 lines, zero external imports, zero \texttt{sorry}, zero warnings) machine-checks every theorem in Sections~\ref{sec:model} and~\ref{sec:cayley}. Table~\ref{tab:lean-map} lists each exported theorem; all entries depend solely on the standard core axioms \texttt{propext}, \texttt{Classical.choice}, and \texttt{Quot.sound}.
+
+\begin{table}[t]
+\centering
+\caption{Paper-to-Lean correspondence in \texttt{proofs/CayleyTopL.lean} (Lean~4.35.0; all declarations depend solely on \texttt{[propext, Classical.choice, Quot.sound]}).}
+\label{tab:lean-map}
+\footnotesize
+\begin{tabular}{@{}ll@{}}
+\toprule
+Paper Result & Lean Declaration (\texttt{CayleyTopL.*}) \\
+\midrule
+Theorem~\ref{thm:covering} (Covering characterization) & \texttt{schedule\_topL\_iff\_covering} \\
+Theorem~\ref{thm:rounds-lb} (Round-count lower bound) & \texttt{zero\_blend\_rounds\_lower\_bound} \\
+Theorem~\ref{thm:cyclic} (Transitive $L$-cycle soundness) & \texttt{cyclic\_schedule\_topL\_sound} \\
+Theorem~\ref{thm:cross-lb} (Cross-block lower bound) & \texttt{cross\_block\_lower\_bound} \\
+Theorem~\ref{thm:cayley-opt}(a) ($\Z_B \times \Z_4$ soundness) & \texttt{cayley\_ZBxZ4\_topL\_sound} \\
+Theorem~\ref{thm:cayley-opt}(a--c) (Exact optimality) & \texttt{cayley\_ZBxZ4\_exact\_optimal} \\
+Theorem~\ref{thm:cayley-opt} (AVX2 $2\times 8$ instantiation) & \texttt{avx2\_2x8\_exact\_optimal} \\
+Theorem~\ref{thm:cayley-opt} (AVX-512 $2\times 16$ instantiation) & \texttt{avx512\_2x16\_exact\_optimal} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+All $65$ crossbar records and $19$ two-tier records reside in \texttt{records/crossbar/} and \texttt{records/tier/} in the repository and can be lowered to AVX2, AVX-512, NEON, C++, Rust, or GPU targets via \texttt{sortforge emit}. From the repository root, the proofs, live benchmarks, and disassembly audit reproduce in three commands:
+{\small\begin{verbatim}
+lean proofs/CayleyTopL.lean
+g++ -O3 -std=c++20 -march=native -mavx2 scripts/bench_crossbar_cpu.cpp \
+    -o /tmp/bench_crossbar && /tmp/bench_crossbar
+objdump -d /tmp/bench_crossbar | grep -A 45 "<.*halfce_median5"
+\end{verbatim}}
+
+\paragraph{AI Disclosure.}
+AI coding and reasoning assistants were used during this project to script SAT synthesis pipelines, develop Lean~4 proof tactics, and edit prose. No theorem, network record, or benchmark relies on unverified AI output: every theorem is mechanically verified by the pure core Lean~4.35.0 kernel with zero \texttt{sorry}, every network record is independently certified by exhaustive evaluation or CaDiCaL~3.1.0 Tseitin UNSAT proofs (up to $2^{64}$), and every timing and code-generation claim is measured live on hardware with bit-exact checks and \texttt{objdump -d}.
+
+{\small
+\begin{thebibliography}{9}
+\setlength{\itemsep}{2pt}
+
+\bibitem{batcher1968}
+K.~E. Batcher.
+\newblock Sorting networks and their applications.
+\newblock In \emph{Proceedings of the AFIPS Spring Joint Computer Conference}, vol.~32, pp.~307--314, 1968.
+
+\bibitem{biere2024}
+A.~Biere, T.~Faller, K.~Fazekas, M.~Fleury, N.~Froleyks, and F.~Pollitt.
+\newblock {CaDiCaL 2.0}.
+\newblock In \emph{Computer Aided Verification (CAV 2024)}, LNCS~14681, Springer, pp.~133--152, 2024.
+
+\bibitem{bundala2014}
+D.~Bundala and J.~Z\'avodn\'y.
+\newblock Optimal sorting networks.
+\newblock In \emph{Language and Automata Theory and Applications (LATA 2014)}, LNCS~8370, Springer, pp.~236--247, 2014.
+
+\bibitem{chhugani2008}
+J.~Chhugani, A.~D. Nguyen, V.~W. Lee, W.~Macy, M.~Baransi, A.~D. Benson, N.~Satish, C.~Kim, Y.-K. Chen, and P.~Dubey.
+\newblock Efficient implementation of sorting on multi-core {SIMD} {CPU} architecture.
+\newblock \emph{Proceedings of the VLDB Endowment}, 1(2):1313--1324, 2008.
+
+\bibitem{demoura2021}
+L.~de~Moura and S.~Ullrich.
+\newblock The {Lean 4} theorem prover and programming language.
+\newblock In \emph{Automated Deduction (CADE 28)}, LNCS~12699, Springer, pp.~625--635, 2021.
+
+\bibitem{furtak2007}
+T.~Furtak, J.~N. Amaral, and R.~Niewiadomski.
+\newblock Using {SIMD} registers and instructions to enable instruction-level parallelism in sorting algorithms.
+\newblock In \emph{Proceedings of the 19th Annual ACM Symposium on Parallel Algorithms and Architectures (SPAA)}, pp.~348--357, 2007.
+
+\bibitem{knuth1998}
+D.~E. Knuth.
+\newblock \emph{The Art of Computer Programming, Volume 3: Sorting and Searching}.
+\newblock 2nd edition, Addison-Wesley, 1998.
+
+\bibitem{mankowitz2023}
+D.~J. Mankowitz, A.~Michi, A.~Zhernov, M.~Gelmi, M.~Selvi, C.~Paduraru, E.~Leurent, S.~Iqbal, J.-B. Lespiau, A.~Ahern, T.~K\"oppe, K.~Millikin, S.~Gaffney, S.~Elster, J.~Broshear, C.~Gamble, K.~Milan, R.~Tung, M.~Hwang, T.~Cemgil, M.~Barendrecht, A.~Fawzi, M.~Hubert, P.~Kohli, and D.~Silver.
+\newblock Faster sorting algorithms discovered using deep reinforcement learning.
+\newblock \emph{Nature}, 618:257--263, 2023.
+
+\end{thebibliography}
+}
+
+\end{document}

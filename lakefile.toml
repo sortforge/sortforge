@@ -1,0 +1,19 @@
+name = "sortforge"
+version = "0.1.0"
+defaultTargets = ["SortforgeProofs"]
+
+[[lean_lib]]
+name = "SortforgeProofs"
+srcDir = "proofs"
+roots = [
+  "AntipodalModK",
+  "CayleyTopL",
+  "CkksSingerMapB",
+  "DpxOptimality",
+  "HalfMirrorMerge",
+  "MedianOptimality",
+  "PeriodicMerge",
+  "TripleKraft",
+  "WindowOptimality",
+  "ZeroConflictPeriodic",
+]

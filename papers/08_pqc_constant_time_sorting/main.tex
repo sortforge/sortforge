@@ -1,0 +1,390 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1.25in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{microtype}
+\usepackage{enumitem}
+\usepackage{hyperref}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue,
+  citecolor=blue,
+  urlcolor=blue,
+  pdftitle={Zero-Conflict Column-Major Periodic Sorting for Post-Quantum Cryptography},
+  pdfauthor={Anton Totomanov}
+}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\newcommand{\code}[1]{\texttt{\small #1}}
+\newcommand{\us}{\_\allowbreak}
+\newcommand{\djbsort}{\code{djbsort}}
+\newcommand{\sntrup}{\code{sntrup761}}
+\newcommand{\vpmin}{\code{vpminsd}}
+\newcommand{\vpmax}{\code{vpmaxsd}}
+\newcommand{\intmax}{\code{INT32\_MAX}}
+\newcommand{\intmin}{\code{INT32\_MIN}}
+
+\title{\textbf{Zero-Conflict Column-Major Periodic Sorting for Post-Quantum Cryptography}}
+
+\author{
+  Anton Totomanov\\
+  \small ORCID: \href{https://orcid.org/0009-0006-9055-602X}{0009-0006-9055-602X} \quad\textbar\quad \texttt{totomanov@protonmail.com}\\
+  \small Artifact Repository: \url{https://github.com/totomanov/sortforge}
+}
+
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Post-quantum schemes like OpenSSH's \sntrup{} and Classic McEliece require constant-time integer sorting, where bitonic SIMD libraries suffer intra-vector shuffle pressure and power-of-two recursion tails on prime lengths. We prove in Lean~4 that any periodic comparator $(u,s)$ on a $g$-column grid with $u\bmod g \neq (u+s)\bmod g$ runs bit-for-bit identically under padded column-major SIMD and sequential scalar execution, eliminating shuffles, blends, and scalar tails. A boundary-pruning theorem drops wires $\ge M$ from any standard $N$-wire sorter, cutting gates by $15.3\%$ to $18.4\%$ versus bitonic \djbsort{}. On Intel Alder Lake, \sntrup{} padded to $768$ runs in 3,572 cycles, $2.18\times$ faster than AVX2 bitonic \djbsort{}, with zero secret-dependent instructions and a 5-cycle timing spread.
+\end{abstract}
+
+\section{Introduction}
+
+In post-quantum cryptography (PQC), integer sorting runs directly on secret key material and must leak zero timing information. Streamlined NTRU Prime (\sntrup{}~\cite{BernsteinNTRUPrime}), OpenSSH's default hybrid key exchange, samples a fixed-weight ternary polynomial of length $N = 761$ by attaching random 30-bit keys to fixed low bits and sorting 761 signed 32-bit integers. Classic McEliece~\cite{BernsteinMcEliece} generates Goppa-code supports by sorting $N \in \{512, 1024, 2048, 4096\}$ secret 32-bit words. General-purpose comparison sorts such as \code{std::sort} leak secret comparisons through branch mispredictions and data-dependent cache accesses.
+
+Dan Bernstein's \djbsort{}~\cite{BernsteinDjbsort} turned comparator networks into a fast, constant-time, machine-verified AVX2 primitive, showing that branchless \vpmin{}/\vpmax{} sorting can be both safer and faster than standard library sorts. Looking closely at \djbsort{}'s AVX2 execution reveals two structural bottlenecks independent of low-level coding polish. First, whenever a bitonic merge drops below stride~8, AVX2 must compare lanes inside the same 256-bit register, forcing a serial cascade of \code{vperm2i128}, \code{vpshufd}, and \code{vpblendd} instructions on Intel's Port~5 even though \vpmin{}/\vpmax{} retires at two vectors per cycle. Second, splitting a prime length such as $N = 761$ into power-of-two subproblems ($512 + 249 \to 128 + 121 \to 64 + 57 \to \dots$) introduces unaligned partial-vector merges and scalar or masked cleanup passes at every level of recursion.
+
+We eliminate both bottlenecks by combining vertical optimal small networks, zero-conflict column-major periodic merge cleanups~\cite{DowdPeriodic,LeeBatcher}, and padding-aligned decomposition. Both algebraic guarantees are machine-checked in Lean~4, and the resulting AVX2 kernels run $1.28\times$ to $2.18\times$ faster than faithful AVX2 bitonic \djbsort{} on live Intel Alder Lake silicon while keeping a verified zero-branch binary profile.
+
+\section{Two Concrete Worked Examples}
+\label{sec:examples}
+
+\subsection{Why \texorpdfstring{$u \bmod g \neq (u + s) \bmod g$}{u mod g != (u+s) mod g} Removes Loop-Carried Dependencies}
+
+Consider a $g = 4$ periodic merge grid holding $4R$ integers in column-major layout: four contiguous arrays $\mathrm{Col}[0..3][0..R + 7]$, where flat wire $4r + c$ sits at $\mathrm{Col}[c][r]$ and the eight padding slots $r \in [R, R + 7]$ in each column hold \intmax{} ($+\infty$).
+
+Take the first periodic gate $(u, s) = (2, 6)$ of our promoted cleanup kernel $F(4, 4)$. On flat wires, it compares $4r + 2$ with $4r + 8 = 4(r + 2) + 0$. In column-major coordinates, the source column is $u = 2$, the target column is $v = (2 + 6) \bmod 4 = 0$, and the row shift is $q = \lfloor (2 + 6)/4 \rfloor = 2$:
+\[
+\bigl(\mathrm{Col}[2][r],\; \mathrm{Col}[0][r + 2]\bigr) \;\leftarrow\; \bigl(\min,\, \max\bigr)\bigl(\mathrm{Col}[2][r],\; \mathrm{Col}[0][r + 2]\bigr).
+\]
+Can we execute eight consecutive rows $r, \dots, r + 7$ simultaneously with one AVX2 \vpmin{}\slash\vpmax{} pair? Yes. Because $u = 2 \neq 0 = v$, every row reads and writes column~2 at row $r$ and column~0 at row $r + 2$; no cell written by row $r$ is read by rows $r + 1, \dots, r + 7$. There is zero loop-carried dependency, zero intra-vector shuffle, zero blend, and zero scalar cleanup at the end of the array, because reading a sentinel $\mathrm{Col}[0][r + 2] = \intmax{}$ for $r + 2 \ge R$ leaves $\min(x, \intmax{}) = x$ and $\max(x, \intmax{}) = \intmax{}$ unchanged. Moreover, Stage~1 of $F(4, 4)$ also contains gate $(3, 6)$ touching columns $3$ and $1$; since $\{2, 0\} \cap \{3, 1\} = \emptyset$, both gates fuse into one dual-vector AVX2 loop:
+{\small
+\begin{verbatim}
+for (int r = 0; r < R; r += 8) {
+    __m256i a0 = _mm256_load_si256((const __m256i*)(cu0 + r));
+    __m256i b0 = _mm256_loadu_si256((const __m256i*)(cv0 + r));
+    __m256i a1 = _mm256_load_si256((const __m256i*)(cu1 + r));
+    __m256i b1 = _mm256_loadu_si256((const __m256i*)(cv1 + r));
+    _mm256_store_si256((__m256i*)(cu0 + r), _mm256_min_epi32(a0, b0));
+    _mm256_storeu_si256((__m256i*)(cv0 + r), _mm256_max_epi32(a0, b0));
+    _mm256_store_si256((__m256i*)(cu1 + r), _mm256_min_epi32(a1, b1));
+    _mm256_storeu_si256((__m256i*)(cv1 + r), _mm256_max_epi32(a1, b1));
+}
+\end{verbatim}
+}
+
+Contrast what fails when $u \bmod g = (u + s) \bmod g$. Take $g = 1$, $R = 3$, and gate $(u, s) = (0, 1)$, so row $r$ compares cell $r$ with cell $r + 1$. Start from the Boolean vector $[1, 0, 0]$ padded with $1$ ($+\infty$) for $r \ge 3$. Running sequentially, row $0$ swaps $(0, 1) \to [0, 1, 0]$, and then row $1$ reads the updated cell $1$ and swaps $(1, 2) \to [0, 0, 1]$, leaving cell~2 equal to $1$. Under a 2-wide SIMD chunk covering $r \in \{0, 1\}$ simultaneously, both rows read the old array: row $0$ writes $0$ to cell~0 and $1$ to cell~1, while row $1$ compares old cell~1 ($0$) with old cell~2 ($0$) and leaves cell~2 equal to $0 \neq 1$.
+
+\subsection{Why Padding \texorpdfstring{$761 \to 768 = 8 \times 96$}{761 to 768 = 8 x 96} Eliminates Prime-Length Tails}
+
+In \sntrup{}, $N = 761$ is prime, so recursive power-of-two splits leave non-multiples of the AVX2 width $W = 8$ at every level. The next multiple of 8 is $768 = 8 \times 96 = 8 \times 8 \times 12$. Copying the 761 secret integers into a stack-aligned 768-word buffer and filling slots $761..767$ with \intmax{} allows every compare-exchange to execute at full 8-wide AVX2 width with zero scalar loops and zero masking. The entire 768-element sort factors into three zero-shuffle stages separated by just three $8 \times 8$ in-register transposes: vertical $\mathrm{Sort}_{96}$ (971 vector CEs, 0 shuffles), transpose, vertical 8-way merge $M_8(12)$ (659 vector CEs, 0 shuffles), transpose into column-major $F(8, 8)\langle 96 \rangle$ (432 vector CEs, 0 shuffles), and transpose out to copy the first 761 sorted words back. At the abstract comparator-network level, every comparator $(a, b)$ with $a < b$ and $b \ge 761$ is a provable no-op on \intmax{}; pruning those 114 dead gates from our verified $\mathrm{Sort}_{768}$ ($16{,}269$ CEs) directly produces an exact zero-padding constant-time $\mathrm{Sort}_{761}$ ($16{,}155$ CEs, depth 57).
+
+\section{Zero-Conflict Column-Major Periodic SIMD Execution Theorem}
+\label{sec:zeroconflict}
+
+To verify soundness simultaneously for Boolean 0-1 wires and for fixed-width signed or unsigned integers with top sentinel \intmax{}, we work over a minimal algebraic carrier.
+
+\begin{definition}[Bounded Linear Order with Top Sentinel]
+A \emph{bounded linear order} $(\alpha, \le, \min, \max, \top)$ is a carrier $\alpha$ whose operations satisfy the top-sentinel laws $\min(x, \top) = x$ and $\max(x, \top) = \top$ for all $x \in \alpha$. Concrete instances include $\mathbb{B}$ ($\top = 1$) and $\mathrm{Fin}(K + 1)$ ($\top = K$), which models fixed-width integers such as \code{int32\_t} shifted by $2^{31}$ with $\top = \intmax{}$.
+\end{definition}
+
+A periodic gate is a pair $\gamma = (u, s) \in \mathbb{N}^2$. Relative to column count $g$, its target column is $v = (u + s) \bmod g$, its row shift is $q = \lfloor (u + s)/g \rfloor$, and it is \emph{well-formed} when $u < g$ and $s > 0$. By Euclidean division, flat wire $r \cdot g + u + s$ maps identically to $(r + q) \cdot g + v$.
+
+\begin{definition}[Zero-Conflict Gate and Top-Padded Grid]
+A periodic gate $\gamma = (u, s)$ is \emph{zero-conflict} modulo $g$ if $u \bmod g \neq (u + s) \bmod g$. When $\gamma$ is well-formed, $u < g$ gives $u \neq v$. A column-major grid $G : \mathbb{N} \to \mathbb{N} \to \alpha$ is \emph{$R$-top-padded} if $G(c, r) = \top$ for every column $c$ and every row $r \ge R$.
+\end{definition}
+
+All five execution semantics (single scalar row, sequential scalar loop, single $W$-wide SIMD chunk, SIMD chunk loop, and simultaneous all-row update) unify under a single masked parallel update operator $\mathcal{T}_{\gamma, P}(G)$ parameterized by a row predicate $P : \mathbb{N} \to \mathrm{Prop}$:
+\[
+\mathcal{T}_{\gamma, P}(G)(c, r) =
+\begin{cases}
+\min\bigl(G(u, r),\, G(v, r + q)\bigr) & \text{if } c = u \land P(r),\\
+\max\bigl(G(u, r - q),\, G(v, r)\bigr) & \text{if } c = v \land q \le r \land P(r - q),\\
+G(c, r) & \text{otherwise.}
+\end{cases}
+\]
+Setting $P(r') \equiv (r' = r \land r + q < R)$ and iterating $r = 0, \dots, R - 1$ gives sequential scalar execution $\mathcal{S}_R(\gamma, G)$; setting $P(r') \equiv (k W \le r' < (k + 1) W)$ and iterating $k = 0, \dots, C - 1$ gives $W$-wide SIMD chunk execution $\mathcal{V}_{W, C}(\gamma, G)$; and setting $P(r') \equiv \mathrm{True}$ gives simultaneous all-row semantics $\mathcal{T}_{\gamma, \mathrm{True}}(G)$.
+
+\begin{lemma}[Composition Laws for Masked Periodic Updates]
+\label{lem:mask-laws}
+For any bounded linear order, column count $g$, and grid $G$:
+\begin{enumerate}[label=(\arabic*),leftmargin=2em,itemsep=1pt]
+  \item If $u \neq v$ and row predicates $P, Q$ are disjoint ($\forall r,\, \neg(P(r) \land Q(r))$), then $\mathcal{T}_{\gamma, Q}(\mathcal{T}_{\gamma, P}(G)) = \mathcal{T}_{\gamma, P \lor Q}(G)$.
+  \item If $\{u_1, v_1\} \cap \{u_2, v_2\} = \emptyset$, then $\mathcal{T}_{\gamma_2, P_2}(\mathcal{T}_{\gamma_1, P_1}(G)) = \mathcal{T}_{\gamma_1, P_1}(\mathcal{T}_{\gamma_2, P_2}(G))$ for all predicates $P_1, P_2$.
+\end{enumerate}
+\end{lemma}
+
+\begin{proof}
+Both identities hold pointwise at every cell $(c, r)$. For (1), since $u \neq v$, updating $(u, r)$ when $Q(r)$ holds reads $(u, r)$ and $(v, r + q)$ from $\mathcal{T}_{\gamma, P}(G)$. Neither cell was modified by $P$, because $P$ updates $(u, r)$ or $(v, r + q)$ only when $P(r)$ holds, contradicting $Q(r)$; the symmetric argument applies at $(v, r)$. Part (2) follows directly because the read/write column sets $\{u_1, v_1\}$ and $\{u_2, v_2\}$ do not intersect.
+\end{proof}
+
+Iterating Lemma~\ref{lem:mask-laws}(1) collapses the scalar loop onto $\{r < R \land r + q < R\}$ and collapses the SIMD chunk loop onto $\{r < C W\}$. Comparing the two predicates on an $R$-top-padded grid establishes the main execution theorem.
+
+\begin{theorem}[Zero-Conflict Column-Major SIMD Execution]
+\label{thm:zeroconflict}
+Let $(\alpha, \le, \min, \max, \top)$ be a bounded linear order, let $R \le C W$, and let $G$ be $R$-top-padded.
+\begin{enumerate}[label=(\arabic*),leftmargin=2em,itemsep=2pt]
+  \item For any well-formed zero-conflict gate $\gamma$, $G_{\mathrm{simd}} = \mathcal{V}_{W, C}(\gamma, G)$ satisfies $G_{\mathrm{simd}}(c, r) = \mathcal{S}_R(\gamma, G)(c, r) = \mathcal{T}_{\gamma, \mathrm{True}}(G)(c, r)$ for all $c$ and $r < R$, and $G_{\mathrm{simd}}$ remains $R$-top-padded.
+  \item For any sequence of well-formed zero-conflict gates, full-network $W$-wide SIMD execution agrees with sequential scalar execution on every active cell ($r < R$) and preserves $R$-top-padding.
+  \item Any two well-formed zero-conflict gates with disjoint column pairs commute identically under $W$-wide SIMD execution on every grid $G$, justifying 2-way and 4-way fused SIMD loops.
+  \item The zero-conflict hypothesis is necessary: at $g = 1, R = 3, W = 2, C = 2$, gate $(0, 1)$ diverges on cell $(0, 2)$ between SIMD and scalar execution on the top-padded Boolean input $[1, 0, 0]$.
+\end{enumerate}
+\end{theorem}
+
+\begin{remark}[No sentinel collision with secret \intmax{} inputs]
+Theorem~\ref{thm:zeroconflict} places no restriction on values in active rows $r < R$. Even when secret cryptographic inputs contain \intmax{} or \intmin{}, any SIMD lane reading a sentinel cell at $r + q \ge R$ applies $\min(x, \top) = x$ and $\max(x, \top) = \top$, leaving the active cell untouched and preserving the sentinel.
+\end{remark}
+
+\begin{theorem}[Promoted PQC Periodic Cleanup Kernels]
+\label{thm:promoted-zc}
+Every gate in the four staged periodic cleanup kernels $F(4, 4)$ ($g = 4$, 5 stages, 8 gates), $F(4, 8)$ ($g = 4$, 8 stages, 12 gates), $F(4, 16)$ ($g = 4$, 10 stages, 16 gates), and $F(8, 8)$ ($g = 8$, 10 stages, 36 gates) listed in Table~\ref{tab:periodic-stages} is well-formed and zero-conflict, and every fused stage touches pairwise disjoint columns. This check is verified by Lean kernel computation with zero axioms.
+\end{theorem}
+
+\begin{table}[t]
+\centering
+\caption{Exact staged periodic cleanup kernels verified zero-conflict and stage-disjoint by Theorem~\ref{thm:promoted-zc}. Gate $(u, s)$ pairs column $u$ at row $r$ with column $v = (u + s) \bmod g$ at row $r + \lfloor (u + s)/g \rfloor$.}
+\label{tab:periodic-stages}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrl@{}}
+\toprule
+Kernel & $g$ & Stg / Gts & Fused Column-Disjoint Stages $(u, s)$ \\
+\midrule
+$F(4, 4)$ & 4 & 5 / 8 &
+  $[(2,6),(3,6)]$, $[(1,3),(3,3)]$, $[(3,5)]$, $[(2,2),(3,2)]$, $[(3,1)]$ \\
+\midrule
+$F(4, 8)$ & 4 & 8 / 12 &
+  $[(2,14),(3,14)]$, $[(1,7),(3,7)]$, $[(3,13)]$, $[(2,6),(3,6)]$, \\
+  & & & $[(3,5)]$, $[(2,2),(3,2)]$, $[(1,1)]$, $[(3,1)]$ \\
+\midrule
+$F(4, 16)$ & 4 & 10 / 16 &
+  $[(2,30),(3,30)]$, $[(1,15),(3,15)]$, $[(3,29)]$, $[(2,14),(3,14)]$, $[(3,13)]$, \\
+  & & & $[(2,6),(3,6)]$, $[(1,3),(3,3)]$, $[(3,5)]$, $[(2,2),(3,2)]$, $[(3,1)]$ \\
+\midrule
+$F(8, 8)$ & 8 & 10 / 36 &
+  $[(4,28),(5,28),(6,28),(7,28)]$, $[(2,14),(3,14),(6,14),(7,14)]$, \\
+  & & & $[(6,26),(7,26)]$, $[(4,12),(5,12),(6,12),(7,12)]$, $[(6,10),(7,10)]$, \\
+  & & & $[(4,4),(5,4),(6,4),(7,4)]$, $[(2,2),(3,2),(6,2),(7,2)]$, \\
+  & & & $[(1,7),(3,7),(5,7),(7,7)]$, $[(1,3),(3,3),(5,3),(7,3)]$, \\
+  & & & $[(1,1),(3,1),(5,1),(7,1)]$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Exact \texorpdfstring{$+\infty$}{+inf} Boundary-Pruning Theorem}
+\label{sec:pruning}
+
+Beyond justifying runtime $+\infty$ padding to $768 = 8 \times 96$, the top-sentinel laws yield a general reduction for constructing zero-padding networks on arbitrary non-power-of-two lengths. Call an $N$-wire comparator network $\Pi$ \emph{standard} if every comparator $(a, b) \in \Pi$ satisfies $a < b < N$. Given an input $v : \mathbb{N} \to \alpha$, let $\mathrm{pad}_M(v)$ equal $v(i)$ for $i < M$ and $\top$ for $i \ge M$, and let $\mathrm{prune}_M(\Pi)$ keep only those comparators $(a, b) \in \Pi$ with $b < M$.
+
+\begin{lemma}[Simulation under Top-Padding]
+\label{lem:prune-sim}
+For any bounded linear order, any $M, N \in \mathbb{N}$, any standard $N$-wire network $\Pi$, and any input $v : \mathbb{N} \to \alpha$:
+\begin{enumerate}[label=(\arabic*),leftmargin=2em,itemsep=1pt]
+  \item $\Pi(\mathrm{pad}_M(v))(i) = \mathrm{prune}_M(\Pi)(v)(i)$ for all $i < M$, and
+  \item $\Pi(\mathrm{pad}_M(v))(i) = \top$ for all $i \ge M$.
+\end{enumerate}
+\end{lemma}
+
+\begin{proof}
+By induction on $\Pi$, strengthening the hypothesis to any pair $(u_{\mathrm{full}}, u_{\mathrm{pruned}})$ agreeing on $i < M$ with $u_{\mathrm{full}}(i) = \top$ for $i \ge M$. For a gate $(a, b)$ with $a < b$: if $b < M$, then $a < M$ as well, so the gate performs the identical update on both states and leaves wires $\ge M$ unchanged; if $b \ge M$, then $u_{\mathrm{full}}(b) = \top$, so $\min(u_{\mathrm{full}}(a), \top) = u_{\mathrm{full}}(a)$ and $\max(u_{\mathrm{full}}(a), \top) = \top$ makes the gate a no-op on $u_{\mathrm{full}}$, matching its deletion in $\mathrm{prune}_M(\Pi)$.
+\end{proof}
+
+\begin{theorem}[Exact $+\infty$ Boundary-Pruning Soundness]
+\label{thm:pruning}
+\leavevmode
+\begin{enumerate}[label=(\arabic*),leftmargin=2em,itemsep=1pt]
+  \item Over any bounded linear order and any $M \le N$, if $\Pi$ is a standard $N$-wire sorting network, then $\mathrm{prune}_M(\Pi)$ is a standard $M$-wire sorting network with $|\mathrm{prune}_M(\Pi)| \le |\Pi|$.
+  \item Specializing $N = 768, M = 761$ proves that deleting all comparators touching wires $761..767$ from any verified standard $\mathrm{Sort}_{768}$ produces an exact constant-time $\mathrm{Sort}_{761}$.
+\end{enumerate}
+\end{theorem}
+
+Applying Theorem~\ref{thm:pruning} to our verified $\mathrm{Sort}_{768}$ ($16{,}269$ comparators, depth 57) removes 114 dead gates and yields an exact zero-padding constant-time $\mathrm{Sort}_{761}$ ($16{,}155$ comparators, depth 57).
+
+\section{Verified PQC Network Catalog and AVX2 Architecture}
+\label{sec:catalog}
+
+We construct six constant-time sorting networks for $N \in \{512, 761, 768, 1024, 2048, 4096\}$. Every network combines direct CaDiCaL~\cite{BiereCaDiCaL} $2^N$ Tseitin UNSAT leaf proofs up to $N = 256$ (Table~\ref{tab:leaf-proofs}), exhaustive verification of the small multi-way mergers ($M_4^{Q_2}(3)$ with 27 CEs, $M_4^{Q_2}(4)$ with 41 CEs, $M_8^{\mathrm{none}}(2)$ with 52 CEs, and $M_8^{C_8}(8)$), machine-checked Lean~4 proofs of the periodic cleanup kernels $F(4, 4)[\sigma = 11]$, $F(4, 8)$, $F(4, 16)[\sigma = 55]$, and $F(8, 8)[\sigma = 59]$, and Theorem~\ref{thm:pruning} for $768 \to 761$. Table~\ref{tab:pqc-catalog} compares our networks against Batcher Odd-Even~\cite{Batcher1968} and \djbsort{} Bitonic: comparator counts drop by \textbf{15.3\% to 18.4\%} versus \djbsort{} Bitonic (saving 2,123 comparators at $N = 512$, 3,314 at $N = 761$, and 24,435 at $N = 4096$) and by 330 to 3,954 comparators versus Batcher Odd-Even.
+
+\begin{table}[t]
+\centering
+\caption{Formally verified constant-time PQC sorting networks compared against Batcher Odd-Even and \djbsort{} Bitonic.}
+\label{tab:pqc-catalog}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}rrrrrrl@{}}
+\toprule
+$N$ & Size $L$ & $D$ & Batcher OE & \texttt{djbsort} Bit. & vs.\ Bitonic & Formal Verification Certificate \\
+\midrule
+512 & \textbf{9,397} & \textbf{54} & 9,727 ($-330$) & 11,520 & \textbf{$-2{,}123$ ($-18.4\%$)} & Lean $F(8,8)$ + $M_8^{C_8}(8)$ + $2^{64}$ $\mathrm{Sort}_{64}$ \\
+\textbf{761} & \textbf{16,155} & \textbf{57} & 16,762 ($-607$) & 19,469 & \textbf{$-3{,}314$ ($-17.0\%$)} & Thm.~\ref{thm:pruning} on $\mathrm{Sort}_{768}$ ($16{,}269{-}114$) \\
+768 & \textbf{16,269} & \textbf{57} & 16,895 ($-626$) & 19,712 & \textbf{$-3{,}443$ ($-17.5\%$)} & Lean $F(4,4)$ + $M_4^{Q_2}(3)$ + $2^{192}$ $\mathrm{Sort}_{192}$ \\
+1024 & \textbf{23,275} & \textbf{70} & 24,063 ($-788$) & 28,160 & \textbf{$-4{,}885$ ($-17.3\%$)} & Lean $F(2,8), F(8,8)$ + $M_8^{C_8}(8)$ + $2^{128}$ \\
+2048 & \textbf{56,579} & \textbf{81} & 58,367 ($-1{,}788$) & 67,584 & \textbf{$-11{,}005$ ($-16.3\%$)} & Lean $F(4,8), F(8,8)$ + $M_8^{C_8}(8)$ + $2^{256}$ \\
+4096 & \textbf{135,309} & \textbf{90} & 139,263 ($-3{,}954$) & 159,744 & \textbf{$-24{,}435$ ($-15.3\%$)} & Lean $F(4,16)$ + $2^{256}$ $\mathrm{Sort}_{256}$ + $\mathrm{Sort}_{16}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Direct CaDiCaL $2^N$ Tseitin UNSAT leaf proofs backing the PQC network catalog and AVX2 base sorters.}
+\label{tab:leaf-proofs}
+\footnotesize
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}rrrrl@{}}
+\toprule
+Leaf Network & Size $L$ & Depth $D$ & CaDiCaL Proof & Role in PQC Sorters \\
+\midrule
+$\mathrm{Sort}_{32}$ & 185 & 14 & 0.019\,s & Base building block \\
+$\mathrm{Sort}_{48}$ & 349 & 20 & 0.044\,s & Component of AVX2 $\mathrm{Sort}_{96}$ \\
+$\mathrm{Sort}_{64}$ & 521 & 20 & 0.125\,s & Leaf for $\mathrm{Sort}_{512}$ and AVX2 $\mathrm{Sort}_{4096}$ \\
+$\mathrm{Sort}_{96}$ & 971 & 27 & 0.279\,s & AVX2 \sntrup{} ($768 = 8 \times 96$) Stage-1 leaf \\
+$\mathrm{Sort}_{128}$ & 1,411 & 34 & 1.12\,s & Leaf for $\mathrm{Sort}_{1024}$ \\
+$\mathrm{Sort}_{192}$ & 2,541 & 36 & 2.74\,s & Leaf for $\mathrm{Sort}_{768}$ and $\mathrm{Sort}_{761}$ \\
+$\mathrm{Sort}_{256}$ & 3,693 & 40 & 9.23\,s & Leaf for $\mathrm{Sort}_{2048}$ and $\mathrm{Sort}_{4096}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{AVX2 microarchitectural design.}
+Fewer comparators do not automatically yield faster x86-64 code; shuffle port pressure, memory passes, and L1D cache residency matter equally. Our five AVX2 kernels ($N \in \{512, 761, 1024, 2048, 4096\}$) follow four principles. First, each 256-bit register holds eight independent 32-bit lanes, so instead of intra-vector bitonic tails we execute small optimal sorters and mergers vertically across registers: $\mathrm{Sort}_{12}$ (39 CEs), $\mathrm{Sort}_{16}$ (60 CEs), $M_4^{Q_2}(3)$ (27 CEs), $M_4^{Q_2}(4)$ (41 CEs), and $M_8^{\mathrm{none}}(2)$ (52 CEs), where every comparator is a single \vpmin{}/\vpmax{} pair retiring at two ops/cycle with zero shuffles or blends. Second, by Theorems~\ref{thm:zeroconflict} and~\ref{thm:promoted-zc}, the final 8-column periodic cleanup $F(8, 8)$ runs on column-major buffers padded with eight \intmax{} sentinels, fusing 2-way and 4-way column-disjoint stages to saturate both load/store and vector ALU ports. Third, at $N = 1024$ and $N = 4096$, the vertical 8-way merger writes in split-8 layout $B[u][k]$ (logical row $8k + u$), and a direct $8 \times 8$ block transpose (24 AVX2 instructions, $0.375$ ops/element) transposes straight from $B$ into column-major buffers, eliminating an entire $O(N)$ memory pass. Fourth, padding each column stride by $+8$ words ($72, 104, 136, 264, 520$ words for $N = 512..4096$) avoids power-of-two 512B/1024B/4K cache-aliasing conflicts, and union-aliasing the scratch buffer with the column buffers keeps even $N = 4096$ within $\le 32.6\,\mathrm{KB}$, comfortably inside Golden Cove's $48\,\mathrm{KB}$ L1D cache.
+
+\section{Live Silicon Evaluation, Disassembly Audit, and Timing Invariance}
+\label{sec:eval}
+
+We compiled all kernels and baselines in a single translation unit with \code{g++ -O3 -march=native -mavx2 -Wall -Wextra -Werror -std=c++20} and executed them pinned to a single physical core on a 12th Gen Intel Core i3-12100 (Alder Lake Golden Cove, 48\,KB L1D). Timing brackets each run with serialized \code{lfence} and \code{rdtscp} across 81 warmed-up batches (after 200 warmup iterations), reporting median cycles and nanoseconds per sort. Before timing, the harness validates \textbf{102,535 random and adversarial trials} across all five PQC sizes against \code{std::sort}, covering sorted, reverse-sorted, alternating \intmin{}/\intmax{}, all-\intmax{}, all-\intmin{}, bitonic, small-duplicate, and 500 binary inputs per size; every trial matches \code{std::sort} bit-for-bit.
+
+We compare head-to-head against four reference baselines in the same binary: faithful AVX2 bitonic \djbsort{} (register-fused 32-element base, vectorized bitonic merge, and recursive power-of-two split for $N = 761$), faithful AVX2 Odd-Even Merge-Exchange \djbsort{} (vectorized Knuth 5.2.2M~\cite{Knuth1998}), portable scalar constant-time \djbsort{}, and non-constant-time \code{std::sort}. Table~\ref{tab:pqc-bench} reports the live RDTSC measurements. Our kernels outperform AVX2 bitonic \djbsort{} by \textbf{$1.28\times$ to $2.18\times$}, AVX2 Odd-Even \djbsort{} by \textbf{$3.51\times$ to $4.38\times$}, and \code{std::sort} by \textbf{$3.74\times$ to $14.22\times$}. On OpenSSH's \sntrup{} ($N = 761$), padding to $768 = 8 \times 96$ runs in \textbf{3,572 cycles} ($1{,}083\,\mathrm{ns}$) versus 7,784 cycles ($2{,}358\,\mathrm{ns}$) for AVX2 bitonic \djbsort{}, a \textbf{$2.18\times$ speedup}, and $3.74\times$ faster than \code{std::sort}. Even on power-of-two Classic McEliece dimensions with no tail misalignment, removing intra-vector shuffle cascades delivers $1.46\times$ at $N = 512$, $1.53\times$ at $N = 1024$, $1.29\times$ at $N = 2048$, and $1.28\times$ at $N = 4096$.
+
+\begin{table}[t]
+\centering
+\caption{Live head-to-head AVX2 benchmark on Intel Core i3-12100 (Alder Lake Golden Cove, core 0, median of 81 warmed-up RDTSC batches). Cycles (and ns) per sort; $^*$denotes non-constant-time \code{std::sort}.}
+\label{tab:pqc-bench}
+\footnotesize
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{@{}rlrrrrrrr@{}}
+\toprule
+$N$ & Target & \textbf{Ours} & \texttt{djbsort} Bit. & \texttt{djbsort} OE & Port. & \texttt{std::sort}$^*$ & vs.\ Bit. & vs.\ OE \\
+\midrule
+512 & McEliece & \textbf{1,864} (566\,ns) & 2,716 (824\,ns) & 8,163 & 28,914 & 9,150 & \textbf{1.46$\times$} & \textbf{4.38$\times$} \\
+\textbf{761} & \textbf{\texttt{sntrup761}} & \textbf{3,572} (1,083\,ns) & 7,784 (2,358\,ns) & 14,221 & 46,406 & 13,357 & \textbf{2.18$\times$} & \textbf{3.98$\times$} \\
+1024 & McEliece & \textbf{4,701} (1,426\,ns) & 7,176 (2,175\,ns) & 20,086 & 68,542 & 19,524 & \textbf{1.53$\times$} & \textbf{4.27$\times$} \\
+2048 & McEliece & \textbf{12,050} (3,655\,ns) & 15,496 (4,702\,ns) & 44,901 & 155,767 & 139,952 & \textbf{1.29$\times$} & \textbf{3.73$\times$} \\
+4096 & McEliece & \textbf{28,021} (8,501\,ns) & 35,970 (10,904\,ns) & 98,272 & 511,583 & 398,488 & \textbf{1.28$\times$} & \textbf{3.51$\times$} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Binary disassembly audit and live timing invariance.}
+Because optimizing compilers can introduce branches or conditional moves into branchless C++ source, we audited the full call-graph disassembly (\code{objdump -d -C}) across all 11 compiled x86-64 symbols (the five top-level PQC kernels and all six helper routines). The audit confirmed \textbf{0} \code{vpcmp*} vector comparisons, \textbf{0} \code{cmov*} conditional moves, \textbf{0} \code{vpgather*}/\code{vpscatter*} secret-indexed memory operations, and \textbf{0} data-dependent conditional branches (\code{jcc}; every remaining \code{jcc} is a public compile-time loop-counter test or a compiler stack-canary check on \code{\%fs:0x28}).
+
+To check timing invariance directly on silicon, we timed the \sntrup{} ($N = 761$) kernel across four adversarial secret-input distributions (Table~\ref{tab:timing-inv}). Median RDTSC cycle counts span \textbf{5 cycles (0.14\%)} across all four classes, within normal OS and hardware noise.
+
+\begin{table}[t]
+\centering
+\caption{Live timing-invariance check on \sntrup{} ($N = 761$, median of 81 batches of 64 calls, pinned to core 0).}
+\label{tab:timing-inv}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Input Distribution & All-zeros & Already-sorted & Reverse-sorted & Uniform-random & Max$-$Min Spread \\
+\midrule
+Median RDTSC Cycles & \textbf{3,611\,c} & \textbf{3,606\,c} & \textbf{3,607\,c} & \textbf{3,606\,c} & \textbf{5\,c (0.14\%)} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{remark}[Threat model and compiler hygiene]
+Our constant-time guarantee holds in the standard cryptographic model: fixed instruction trace, fixed memory addresses independent of secret values, and constant-latency AVX2 integer \vpmin{}/\vpmax{} and transpose instructions. Because compilers change across versions, production deployments should run the \code{objdump} instruction-class audit in CI or emit fixed assembly.
+\end{remark}
+
+\section{Formal Verification and Artifacts}
+\label{sec:artifacts}
+
+All formal proofs, verified PQC networks, and benchmark harnesses are public at \url{https://github.com/totomanov/sortforge}. Sections~\ref{sec:zeroconflict} and~\ref{sec:pruning} are verified in Lean~4.35.0 (\code{proofs/\allowbreak ZeroConflictPeriodic.lean}, zero external imports, zero \code{sorry}). Running \code{\#print axioms} confirms that \code{promoted\us pqc\us kernels\us zero\us conflict} depends on \textbf{zero axioms}, \code{conflict\us breaks\us simd} depends on \code{[propext}, \code{Quot.sound]}, and all remaining main theorems depend strictly on \code{[propext}, \code{Classical.choice}, \code{Quot.sound]}. Periodic merge correctness is verified in \code{proofs/\allowbreak PeriodicMerge.lean}, and leaf sorters up to $N = 256$ are verified by CaDiCaL Tseitin UNSAT proofs. Table~\ref{tab:lean-map} lists the full mapping.
+
+\begin{table}[t]
+\centering
+\caption{Mapping of paper theorems and artifacts to Lean~4 declarations (\code{proofs/ZeroConflictPeriodic.lean}) and repository files.}
+\label{tab:lean-map}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}l>{\raggedright\arraybackslash}p{0.58\linewidth}@{}}
+\toprule
+Paper Result & Lean~4 Declaration / Artifact Path \\
+\midrule
+Bounded linear order & \texttt{BoundedLinOrd}, \texttt{boolBoundedLinOrd}, \texttt{finBoundedLinOrd} \\
+Periodic gate and masked update & \texttt{PGate}, \texttt{ZeroConflict}, \texttt{TopPadded}, \texttt{applyPGateMask} \\
+Lemma~\ref{lem:mask-laws} (Composition laws) & \texttt{applyPGateMask\us disjoint\us union}, \texttt{applyPGateMask\us commute} \\
+Theorem~\ref{thm:zeroconflict}(1--3) (SIMD eq., fusion) & \texttt{zeroConflict\us gate\us simd\us eq\us scalar}, \texttt{*\us net\us *}, \texttt{disjoint\us cols\us simd\us commute} \\
+Theorem~\ref{thm:zeroconflict}(4) (Necessity) & \texttt{conflict\us breaks\us simd} \\
+Theorem~\ref{thm:promoted-zc} (Promoted kernels) & \texttt{promoted\us pqc\us kernels\us zero\us conflict} (zero axioms, \texttt{by decide}) \\
+Lemma~\ref{lem:prune-sim}, Theorem~\ref{thm:pruning} & \texttt{applyNet\us padTop\us eq\us prune}, \texttt{pruneTopPosInf\us sorts}, \texttt{sort768\us to\us sort761\us sound} \\
+PQC network catalog & \texttt{records/pqc/}, \texttt{src/forge/pqc.rs}, \texttt{proofs/\allowbreak PeriodicMerge.lean}, \texttt{scripts/verify\us sat.py} \\
+AVX2 benchmark and audit & \texttt{scripts/bench\us pqc\us djbsort.cpp}, \texttt{records/pqc/README.md} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Reproducing the Lean proof, AVX2 benchmark, disassembly audit, and CaDiCaL/Rust build requires four commands:
+{\small
+\begin{verbatim}
+lean proofs/ZeroConflictPeriodic.lean
+g++ -O3 -march=native -mavx2 -Wall -Wextra -Werror -std=c++20 \
+    scripts/bench_pqc_djbsort.cpp -o /tmp/bench_pqc_djbsort
+taskset -c 0 /tmp/bench_pqc_djbsort
+objdump -d -C /tmp/bench_pqc_djbsort
+./scripts/build-cadical.sh && cargo build --release
+\end{verbatim}
+}
+
+\paragraph{Use of AI.}
+AI coding and reasoning assistants assisted with network search, Lean~4 tactic development, AVX2 kernel engineering, and manuscript drafting. All mathematical theorems are independently machine-checked by pure core Lean~4.35.0 with standard axioms only (and zero axioms for the promoted kernel check), all leaf sorters are independently verified by CaDiCaL Tseitin UNSAT proofs, and all performance and constant-time claims come from live x86-64 RDTSC measurements and \code{objdump} binary audits.
+
+\section{Conclusion}
+
+Constant-time sorting for post-quantum cryptography need not trade off bitonic shuffle cascades against unaligned prime-length recursion tails. Enforcing $u \bmod g \neq (u + s) \bmod g$ on every periodic cleanup gate makes column-major AVX2 execution bit-for-bit identical to sequential scalar execution with zero loop-carried dependencies, zero shuffles, and zero blends, proved in pure core Lean~4. Combined with exact $+\infty$ boundary pruning and $768 = 8 \times 96$ padding alignment, this cuts comparator counts by up to $18.4\%$ and accelerates OpenSSH \sntrup{} sorting to 3,572 cycles ($2.18\times$ faster than AVX2 bitonic \djbsort{}) while maintaining a verified zero-branch, $0.14\%$-spread constant-time execution profile.
+
+\begin{thebibliography}{9}
+
+\bibitem{BernsteinDjbsort}
+D.~J. Bernstein, ``\texttt{djbsort}: High-speed constant-time sorting library,'' \url{https://sorting.cr.yp.to/}, 2018--2019.
+
+\bibitem{BernsteinNTRUPrime}
+D.~J. Bernstein, C.~Chuengsatiansup, T.~Lange, and C.~van Vredendaal, ``NTRU Prime: Reducing attack surface at low cost,'' in \emph{Selected Areas in Cryptography (SAC 2017)}, LNCS vol.~10719, pp.~235--260, Springer, 2018.
+
+\bibitem{BernsteinMcEliece}
+M.~R. Albrecht, D.~J. Bernstein, T.~Chou, C.~Cid, J.~Gilcher, T.~Lange, V.~Maram, I.~von Maurich, R.~Misoczki, R.~Niederhagen, K.~G. Paterson, E.~Persichetti, C.~Peters, P.~Schwabe, N.~Sendrier, J.~Szefer, C.~J. Tjhai, M.~Tomlinson, and W.~Wang, ``Classic McEliece: Conservative code-based cryptography,'' NIST PQC Round~4 Submission, 2022.
+
+\bibitem{Batcher1968}
+K.~E. Batcher, ``Sorting networks and their applications,'' in \emph{Proceedings of the AFIPS Spring Joint Computer Conference}, vol.~32, pp.~307--314, 1968.
+
+\bibitem{Knuth1998}
+D.~E. Knuth, \emph{The Art of Computer Programming, Volume 3: Sorting and Searching}, 2nd ed., Addison-Wesley, 1998.
+
+\bibitem{DowdPeriodic}
+M.~Dowd, Y.~Perl, L.~Rudolph, and M.~Saks, ``The periodic balanced sorting network,'' \emph{Journal of the ACM}, vol.~36, no.~4, pp.~738--757, 1989.
+
+\bibitem{LeeBatcher}
+D.-L. Lee and K.~E. Batcher, ``A multiway merge sorting network,'' \emph{IEEE Transactions on Parallel and Distributed Systems}, vol.~6, no.~2, pp.~211--215, 1995.
+
+\bibitem{BiereCaDiCaL}
+A.~Biere, T.~Faller, K.~Fazekas, M.~Fleury, N.~Froleyks, and F.~Pollitt, ``CaDiCaL 2.0,'' in \emph{Computer Aided Verification (CAV)}, LNCS, Springer, 2024.
+
+\end{thebibliography}
+
+\end{document}

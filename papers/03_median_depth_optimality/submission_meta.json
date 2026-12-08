@@ -1,0 +1,22 @@
+{
+  "title": "Optimal Depth of Median Selection Networks for up to 16 Inputs",
+  "authors": [
+    {
+      "name": "Anton Totomanov",
+      "orcid": "0009-0006-9055-602X",
+      "email": "totomanov@protonmail.com"
+    }
+  ],
+  "abstract": "We determine the minimum parallel depth D_M(N) of median selection networks for all N <= 16. Under the standard unordered-median convention for even N, the exact sequence for N = 1, ..., 16 is 0, 0, 3, 2, 5, 4, 6, 5, 7, 6, 8, 7, 9, 8, 9, 8, showing D_M(2k) = D_M(2k - 1) - 1 for 2 <= k <= 8. Machine-checked structural reductions, two-slice prefix subsumption, and SAT refutation prove D_M(13) = 9, D_M(14) = 8, and M_7(12) >= 29, and double-deletion monotonicity closes D_M(15) = 9 and D_M(16) = 8. We also obtain 38 improved sorting and median networks for 29 <= N <= 64.",
+  "primarySubject": "cs.LO",
+  "secondarySubjects": [
+    "math.CO",
+    "cs.DM"
+  ],
+  "license": "HEX 1.0",
+  "authorshipMode": "mixed",
+  "humanUnderstanding": "all",
+  "provenance": "https://github.com/totomanov/sortforge",
+  "targetJournal": "Journal of Automated Reasoning",
+  "leanFile": "proofs/MedianOptimality.lean"
+}

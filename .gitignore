@@ -1,4 +1,5 @@
 /target
+/.lake
 /third_party
 /forge_records
 __pycache__/

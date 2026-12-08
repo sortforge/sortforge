@@ -1,0 +1,21 @@
+{
+  "title": "Exact Optimality and Shared-Core DAGs for Sliding-Window Median Filters",
+  "authors": [
+    {
+      "name": "Anton Totomanov",
+      "orcid": "0009-0006-9055-602X",
+      "email": "totomanov@protonmail.com"
+    }
+  ],
+  "abstract": "Sliding-window median filters built from comparator networks usually process each window from scratch and ignore dead output wires. We prove a wire-conservation law showing that backward pruning fixes the half-comparator count at H = N_used - |O|, settling column-presorted 3x3 medians at 10 comparators, depth 5, and 12 instructions. We next prove that value-multiplicity conservation prevents any fan-out-1 comparator network from outputting two overlapping window medians simultaneously. Shared-core forked DAGs overcome this obstacle through a read-once merge kernel proved optimal at 2S gates even over arbitrary binary Boolean DAGs. On a single AVX2 core, bit-exact filtering reaches 790.3 Mpix/s on 5x5 images, 505.3 Mpix/s on 7x7 images, and 336.7 Mvox/s on 3x3x3 volumes.",
+  "primarySubject": "cs.DS",
+  "secondarySubjects": [
+    "cs.CG"
+  ],
+  "license": "HEX 1.0",
+  "authorshipMode": "mixed",
+  "humanUnderstanding": "all",
+  "provenance": "https://github.com/totomanov/sortforge",
+  "targetJournal": "Hexagon Math + Zenodo DOI",
+  "leanFile": "proofs/WindowOptimality.lean"
+}

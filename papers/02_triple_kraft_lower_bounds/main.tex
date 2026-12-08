@@ -1,0 +1,426 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1.25in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{array}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage{microtype}
+\usepackage[hidelinks]{hyperref}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\newcommand{\N}{\mathbb{N}}
+\newcommand{\Fin}{\mathrm{Fin}}
+\newcommand{\code}[1]{\ifmmode\text{\ttfamily\small #1}\else{\ttfamily\small #1}\fi}
+\newcommand{\us}{\textunderscore\allowbreak}
+\newcommand{\swap}{\mathrm{swap}}
+\newcommand{\PhiThree}{\Phi_3}
+\newcommand{\PhiTwo}{\Phi_2}
+\newcommand{\LCA}{\mathrm{LCA}}
+
+\title{Three-Element Pruning Lower Bounds for Sorting Networks}
+
+\author{Anton Totomanov\\
+\small Independent Researcher \quad $\cdot$ \quad ORCID: \href{https://orcid.org/0009-0006-9055-602X}{0009-0006-9055-602X}\\
+\small \texttt{totomanov@protonmail.com}}
+
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Let $S(n)$ be the minimum size of an $n$-wire sorting network. Lower bounds above $n = 17$ use pruning recurrences $S(n) \ge S(n - k) + P(k, n)$, yet $k \le 2$ steps stall at $15$ comparators from $17$ to $20$ and $16$ from $24$ to $27$. We introduce a nested binary-rounded Kraft potential $\PhiThree$ that is monotone under every comparator, together with closed-antichain and vault bounds on the Red-Blue comparator skeleton. These prove $P(3, 11) \ge 13$, $P(3, 16) \ge 14$, $P(3, 20) \ge 16$, $P(3, 27) \ge 17$, and the non-power-of-two value $P(3, 15) = 14$, improving $S(n)$ on ten sizes from $20$ to $32$, including $S(20) \ge 82$, $S(27) \ge 121$, and $S(32) \ge 151$.
+\end{abstract}
+
+\section{Introduction}
+
+In 1962, Bose and Nelson~\cite{bosenelson1962} asked for $S(n)$, the minimum number of comparators in an $n$-wire sorting network. Exact values for $n \le 8$ were settled early (see Knuth~\cite{knuth1998}); SAT encodings established $S(9) = 25$ and $S(10) = 29$~\cite{codish2016}; Harder~\cite{harder2020} proved $S(11) = 35$ and $S(12) = 39$; and Tomar~\cite{tomar2026a,tomar2026b} resolved the two-element pruning framework, proving $S(13) = 45$, $S(16) = 60$, and lower bounds through $S(17) \ge 66$ (alongside $S(18) \ge 71$, $S(19) \ge 76$, and $S(20) \ge 81$).
+
+Above $n = 17$, all known lower bounds come from \emph{$k$-element pruning}. Given an $n$-wire sorting network $\mathcal{N}$ and $1 \le k < n$, place the $k$ largest values $\{k, k - 1, \dots, 1\}$ on $k$ distinct input wires and $0$ on the remaining $n - k$ wires. Deleting every comparator touched by a nonzero value during execution, while tracking the induced wire swaps, leaves a valid sorting network on $n - k$ wires. Letting $P(k, n)$ denote the minimum, over all Top-$k$ selection networks on $n$ wires, of the worst-case number of comparators touched across all $n(n - 1)\cdots(n - k + 1)$ placements of $(k, \dots, 1)$, we obtain the recurrence
+\begin{equation}
+\label{eq:prune-rec}
+S(n) \ge S(n - k) + P(k, n).
+\end{equation}
+For $k = 1$, a Kraft bound on the maximum-selection tree yields Van Voorhis's classic inequality $P(1, n) = \lceil \log_2 n \rceil$~\cite{vanvoorhis1972}. For $k = 2$, Van Voorhis defined the tree-product recurrence $F(1) = 0$ (height $0$) and, for $m \ge 2$ and $h \ge 1$,
+\[
+\mathrm{dp}(m, h) = \min_{\substack{a + b = m,\; a, b \ge 1 \\ \max(h_a, h_b) = h - 1}} \Bigl(2\,\mathrm{dp}(a, h_a) + 2\,\mathrm{dp}(b, h_b) + 2^{h_a + h_b + 1}\Bigr), \qquad F(m) = \min_h \mathrm{dp}(m, h).
+\]
+Tomar~\cite{tomar2026a} proved unconditionally that $P(2, m) = \lceil \log_2 F(m) \rceil$ for all $m \ge 2$.
+
+Beyond $n = 17$, compositions of $k \le 2$ steps encounter a parity and sub-additivity ceiling. Starting from $S(17) \ge 66$ (or from Tomar's pure $k \le 2$ baseline $S(17) \ge 63$, which uses only $S(11) = 35$, $S(12) = 39$, and $P(2, m)$), both ways of stepping from $17$ to $20$ via $k \le 2$ give
+\[
+P(1, 18) + P(2, 20) = 5 + 10 = 15, \qquad P(2, 19) + P(1, 20) = 10 + 5 = 15,
+\]
+capping $S(20)$ at $81$ (or $78$). Similarly, stepping from $24$ to $27$ via $k \le 2$ yields $P(1, 25) + P(2, 27) = P(2, 26) + P(1, 27) = 16$, and stepping through odd sizes from $17$ to $27$ gives $10 + 11 + 11 + 11 + 11 = 54$, capping $S(27)$ at $120$. Advancing past these ceilings requires super-additive three-element bounds: $P(3, 20) \ge 16$ and $P(3, 27) \ge 17$. The same gap appears earlier at $n = 11$ ($P(3, 11) \ge 13 > 4 + 8$) and $n = 15$ ($P(3, 15) = 14 > 4 + 9$).
+
+This paper develops the formal and computational machinery to prove unconditional $k = 3$ lower bounds. Section~\ref{sec:pruning} proves the exact three-element pruning reduction $S(n) \ge S(n - 3) + P(3, n)$. Section~\ref{sec:phi3} introduces the nested binary-rounded Kraft potential $\PhiThree$, proves that it is non-decreasing under every comparator, and derives immediate zero-search bounds including $P(3, 3) \ge 3$, $P(3, 4) \ge 5$, $P(3, 11) \ge 12$, and $P(2, 19) \ge 10$. Section~\ref{sec:vault} analyzes the Red-Blue comparator skeleton through closed-antichain and sealed-vault bounds, establishing $P(3, 11) \ge 13$, $P(3, 16) \ge 14$, $P(3, 20) \ge 16$, and $P(3, 27) \ge 17$. Section~\ref{sec:slop} extends the vault method to nonzero Kraft slop $\varepsilon_0 = 1 - F(N)/2^{P(2, N)} > 0$, establishing the first non-power-of-two exact $k = 3$ bound $P(3, 15) = 14$ ($F(15) = 480 < 512$). Section~\ref{sec:records} chains these bounds with $P(2, m)$ to improve $S(n)$ on ten sizes from $n = 20$ through $n = 32$, and Section~\ref{sec:verify} collects the formal Lean~4 verification map, empirical audit on $21$ optimal sorting networks, and reproduction commands.
+
+\section{Three-Element Pruning Reduction}
+\label{sec:pruning}
+
+A comparator on $n$ wires is a pair $c = (a, b) \in \{0, \dots, n - 1\}^2$, called \emph{non-degenerate} if $a \ne b$. Applying $c$ to a vector $v : \{0, \dots, n - 1\} \to \N$ updates $v(a) \leftarrow \min(v(a), v(b))$ and $v(b) \leftarrow \max(v(a), v(b))$. We say $c$ is \emph{touched} by $v$ if $v(a) \ne 0$ or $v(b) \ne 0$. Given a network $\mathcal{N}$, let $\tau(\mathcal{N}, v)$ denote the number of touched comparators along the execution of $\mathcal{N}$ on $v$. For pairwise distinct wires $x, y, z$, define the three-value probe $e_{x, y, z}$ placing $3$ on wire $x$, $2$ on wire $y$, $1$ on wire $z$, and $0$ elsewhere. A network $\mathcal{N}$ is \emph{Top-$3$ correct} with distinct outputs $(o_1, o_2, o_3)$ if for every pairwise distinct $(x, y, z)$, running $\mathcal{N}$ on $e_{x, y, z}$ produces $3$ on $o_1$, $2$ on $o_2$, and $1$ on $o_3$. Then $P(3, n) \ge B$ means that every non-degenerate Top-$3$ correct network on $n$ wires admits a distinct triple $(x, y, z)$ with $\tau(\mathcal{N}, e_{x, y, z}) \ge B$.
+
+Deleting touched comparators requires care when a comparator $(a, b)$ meets $v(a) > 0$ and $v(b) = 0$: it swaps wires $a$ and $b$, so simply removing $(a, b)$ would misroute the $0$-channel value in subsequent gates. We therefore thread a wire bijection $\pi$ forward through $\mathcal{N}$, starting from the identity. At each comparator $c$, form its relabeled image $c' = (\pi(a), \pi(b))$: if $c'$ is touched with $v(\pi(a)) \ne 0$ and $v(\pi(b)) = 0$, drop $c'$ and update $\pi \leftarrow \swap(\pi(a), \pi(b)) \circ \pi$ while keeping $v$ fixed; if $c'$ is touched without swapping a nonzero value past a zero, drop $c'$ and advance $v \leftarrow c'(v)$; if $c'$ is untouched ($v(\pi(a)) = v(\pi(b)) = 0$), keep $c'$ in the pruned network $\mathcal{N}_{\mathrm{pr}}$. Say that a vector $u$ \emph{dominates} $v$ above a threshold $M \in \N$ if for every wire $w$, $v(w) = 0 \implies u(w) \le M$ and $v(w) \ne 0 \implies u(w) = M + v(w)$.
+
+\begin{theorem}[Three-element pruning reduction]
+\label{thm:prune-agree}
+Let $\mathcal{N}$ be any comparator network on $n$ wires, $v$ any probe vector, and $(\mathcal{N}_{\mathrm{pr}}, \pi)$ the output of the permutation-threaded pruning procedure above. Then:
+\begin{enumerate}[label=(\arabic*),leftmargin=2em]
+\item $|\mathcal{N}_{\mathrm{pr}}| + \tau(\mathcal{N}, v) = |\mathcal{N}|$.
+\item Every comparator in $\mathcal{N}_{\mathrm{pr}}$ touches only $v$-zero wires, and every output wire $w$ with $\mathcal{N}(v)(w) = 0$ satisfies $v(\pi(w)) = 0$.
+\item For every threshold $M \in \N$, every input $u$ dominating $v$ above $M$, and every output wire $w$ with $\mathcal{N}(v)(w) = 0$,
+\[
+\mathcal{N}_{\mathrm{pr}}(u)(\pi(w)) = \mathcal{N}(u)(w).
+\]
+\end{enumerate}
+\end{theorem}
+\begin{proof}
+All three assertions follow simultaneously by induction on the length of $\mathcal{N}$, generalized to an arbitrary starting bijection $\pi$. At the head comparator $c$ with $c' = \pi(c)$, permuting inputs commutes with applying $c$: $c(u \circ \pi) = c'(u) \circ \pi$. If $c'$ is touched with $v(c'.a) \ne 0$ and $v(c'.b) = 0$, domination implies $u(c'.a) > M \ge u(c'.b)$, so $c'$ swaps both $v$ and $u$; absorbing the transposition into $\pi' = \swap(c'.a, c'.b) \circ \pi$ leaves $v$ unchanged and preserves domination. If $c'$ is touched otherwise, either both endpoints are nonzero in $v$ (leaving all $v$-zero entries of $u$ unchanged) or $v(c'.a) = 0 < v(c'.b)$ (so $u(c'.a) \le M < u(c'.b)$ and $c'$ does not swap $u$); in both cases $u$ and $c'(u)$ agree on all $c'(v)$-zero wires and domination is preserved. If $c'$ is untouched, both endpoints hold $0$ in $v$, so retaining $c'$ in $\mathcal{N}_{\mathrm{pr}}$ advances both executions identically.
+\end{proof}
+
+\begin{corollary}[Pruning recurrence]
+\label{cor:s-prune}
+For all $n \ge 4$, $S(n) \ge S(n - 3) + P(3, n)$.
+\end{corollary}
+\begin{proof}
+Take a minimum-size sorting network $\mathcal{N}$ of size $S(n)$ and omit any degenerate self-comparators. Then $\mathcal{N}$ is Top-$3$ correct for $(n - 1, n - 2, n - 3)$, so some distinct triple $(x, y, z)$ has $\tau(\mathcal{N}, e_{x,y,z}) \ge P(3, n)$. By Theorem~\ref{thm:prune-agree}, $\mathcal{N}_{\mathrm{pr}}$ acts exclusively on the $n - 3$ wires $\{w : e_{x,y,z}(w) = 0\}$ and sorts every input $u$ on those wires (setting $M = \max u$ and $u = M + e_{x,y,z}$ on $\{x, y, z\}$), up to the fixed output bijection $\pi$. Relabeling those $n - 3$ wires gives an $(n - 3)$-wire sorting network of size $|\mathcal{N}_{\mathrm{pr}}| \le S(n) - P(3, n)$.
+\end{proof}
+
+\section{The Nested Triple-Kraft Potential}
+\label{sec:phi3}
+
+Rather than tracking individual input triples through a network, maintain a cost table $f : \{0, \dots, n - 1\}^3 \to \N \cup \{\bot\}$, called \emph{well-formed} if $f(p, q, r) = \bot$ whenever two indices coincide. The initial table $f_0$ assigns $0$ to every distinct triple $(p, q, r)$ and $\bot$ to diagonal triples. When a non-degenerate comparator $(a, b)$ arrives, define the abstract update $f' = T_{a, b}(f)$ by inspecting $v = e_{p, q, r}$ on wires $a$ and $b$: if $v(a) > v(b)$, set $f'(p, q, r) = \bot$; if $v(a) = v(b) = 0$, keep $f'(p, q, r) = f(p, q, r)$; and if $v(a) < v(b)$, the state $(p, q, r)$ can be entered either without a swap from $(p, q, r)$ or with a swap from $(\sigma p, \sigma q, \sigma r)$ where $\sigma = \swap(a, b)$, touching $(a, b)$ in both cases, so set
+\[
+f'(p, q, r) = 1 + \max\bigl(f(\sigma p, \sigma q, \sigma r),\; f(p, q, r)\bigr),
+\]
+with $\max(\bot, d) = d$ and $1 + \bot = \bot$.
+
+Attach the Kraft weight $w(d) = 2^d$ ($w(\bot) = 0$) and the binary-rounding operator
+\[
+R(0) = 0, \qquad R(x) = 2^{\lceil \log_2 x \rceil} \quad (x \ge 1).
+\]
+Inserting $R$ between the three nested summations over $r$, $q$, and $p$ defines
+\begin{align*}
+S_2(f; p, q) &= \sum_{r} w(f(p, q, r)), \qquad S_1(f; p) = \sum_{q} R\bigl(S_2(f; p, q)\bigr), \\
+\PhiThree(f) &= \sum_{p} R\bigl(S_1(f; p)\bigr).
+\end{align*}
+On the initial table $f_0$, every distinct triple has weight $1$, so $S_2(f_0; p, q) = n - 2$ for $p \ne q$, $S_1(f_0; p) = (n - 1) R(n - 2)$, and
+\begin{equation}
+\label{eq:phi3-init}
+\PhiThree(f_0) = n \cdot R\bigl((n - 1) \cdot R(n - 2)\bigr).
+\end{equation}
+
+\begin{example}[Small-wire trace and root evaluation]
+\label{ex:phi3}
+On $n = 3$ wires, $f_0$ places cost $0$ on all six distinct triples, giving $S_2(f_0; p, q) = 1$, $S_1(f_0; p) = 2$, and $\PhiThree(f_0) = 6 > 2^2$. Apply the comparator $(0, 1)$: triples with $v(0) > v(1)$ vanish, leaving cost $1$ (weight $2$) on $(1, 0, 2)$, $(1, 2, 0)$, and $(2, 1, 0)$. The $p = 0$ and $p = 1$ rows merge into $p = 1$ with $S_1(f'; 1) = R(2) + R(2) = 4$, absorbing $R(S_1(f_0; 0)) + R(S_1(f_0; 1)) = 2 + 2$, while inside $p = 2$ the pair $(2, 0, 1)$ and $(2, 1, 0)$ merges into $S_2(f'; 2, 1) = 2$, absorbing $R(1) + R(1) = 2$; hence $\PhiThree(f') = 0 + 4 + 2 = 6$. Applying $(1, 2)$ next leaves cost $2$ (weight $4$) on $(2, 0, 1)$ and $(2, 1, 0)$, giving $S_1(f''; 2) = R(4) + R(4) = 8$ and $\PhiThree(f'') = 8$. Table~\ref{tab:phi3-small} compares the flat triple count $n(n-1)(n-2)$ with $\PhiThree(f_0)$ on $n = 3, 4, 11, 20$; at $n = 11$ and $n = 20$, nested rounding gains two full comparators with zero search.
+\end{example}
+
+\begin{table}[t]
+\centering
+\caption{Comparison of the flat triple bound $\lceil \log_2 n(n-1)(n-2) \rceil$ and the nested root potential $\PhiThree(f_0) = n\, R((n-1) R(n-2))$ on small wire counts.}
+\label{tab:phi3-small}
+\smallskip
+\begin{tabular}{@{}rrrrrrr@{}}
+\toprule
+$n$ & $n(n-1)(n-2)$ & Flat bound & $S_2$ & $S_1$ & $\PhiThree(f_0)$ & $\lceil \log_2 \PhiThree(f_0) \rceil$ \\
+\midrule
+$3$ & $6$ & $3$ & $1$ & $2$ & $6$ & $3$ \\
+$4$ & $24$ & $5$ & $2$ & $6$ & $32$ & $5$ \\
+$11$ & $990$ & $10$ & $9$ & $160$ & $2{,}816$ & $12$ \\
+$20$ & $6{,}840$ & $13$ & $18$ & $608$ & $20{,}480$ & $15$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The operator $R$ satisfies $x \le R(x)$, $R(2x) = 2 R(x)$, monotonicity, and the Kraft doubling inequality: if $2x \le z$ and $2y \le z$, then $R(x) + R(y) \le R(z)$. This lifts through finite sums as follows.
+
+\begin{lemma}[Kraft-layer lifting]
+\label{lem:kraft-lift}
+Let $a, b \in \{0, \dots, n - 1\}$ with $a \ne b$, and let $\sigma = \swap(a, b)$.
+\begin{enumerate}[label=(\arabic*),leftmargin=2em]
+\item If $F, F'$ satisfy $2 F(a) \le F'(b)$, $2 F(b) \le F'(b)$, and $F(i) \le F'(i)$ for all $i \notin \{a, b\}$, then $\sum_i R(F(i)) \le \sum_i R(F'(i))$.
+\item If $F_1, F_2, F'$ satisfy $2 F_1(\sigma i) \le F'(i)$ and $2 F_2(i) \le F'(i)$ for all $i$, then $2 \sum_i R(F_1(i)) \le \sum_i R(F'(i))$ and $2 \sum_i R(F_2(i)) \le \sum_i R(F'(i))$.
+\end{enumerate}
+\end{lemma}
+\begin{proof}
+For~(1), pull $a$ and $b$ out of the sum: $R(F(a)) + R(F(b)) \le R(F'(b)) \le R(F'(a)) + R(F'(b))$ by Kraft doubling, and $R(F(i)) \le R(F'(i))$ for $i \notin \{a, b\}$. For~(2), apply $2 R(x) = R(2x)$ termwise and reindex the first sum by the involution $\sigma$.
+\end{proof}
+
+\begin{theorem}[Nested Kraft monotonicity]
+\label{thm:phi3-mono}
+For every $n \ge 1$, every non-degenerate comparator $(a, b)$, and every well-formed cost table $f$,
+\[
+\PhiThree(f) \le \PhiThree\bigl(T_{a, b}(f)\bigr).
+\]
+\end{theorem}
+\begin{proof}
+Write $f' = T_{a, b}(f)$ and $\sigma = \swap(a, b)$. Whenever $e_{p,q,r}(a) < e_{p,q,r}(b)$, well-formedness and the transition rule give $2 w(f(p, q, r)) \le w(f'(p, q, r))$ and $2 w(f(\sigma p, \sigma q, \sigma r)) \le w(f'(p, q, r))$ (both left-hand sides vanish on diagonal triples). Summing over $r$ yields the $S_2$-doubling rule: whenever $(p', q')$ satisfies $e_{p', q', r}(a) < e_{p', q', r}(b)$ for all $r$,
+\[
+2 S_2(f; \sigma p', \sigma q') \le S_2(f'; p', q') \qquad \text{and} \qquad 2 S_2(f; p', q') \le S_2(f'; p', q').
+\]
+
+We verify Lemma~\ref{lem:kraft-lift}(1) at the outer $p$-level for $F(p) = S_1(f; p)$ and $F'(p) = S_1(f'; p)$. First, for $p' = b$, wire $b$ holds $3$, so $e_{b, q', r}(b) = 3 > e_{b, q', r}(a)$ for all $(q', r)$. The $S_2$-doubling rule gives $2 S_2(f; a, \sigma q') \le S_2(f'; b, q')$ and $2 S_2(f; b, q') \le S_2(f'; b, q')$ for every $q'$, so Lemma~\ref{lem:kraft-lift}(2) yields $2 S_1(f; a) \le S_1(f'; b)$ and $2 S_1(f; b) \le S_1(f'; b)$. Second, for $p \notin \{a, b\}$, we check $S_1(f; p) \le S_1(f'; p)$ via Lemma~\ref{lem:kraft-lift}(1) on the inner $q$-sum: when $q' = b$, wire $b$ holds $2$ while wire $a$ holds $0$ or $1$, so $S_2$-doubling gives $2 S_2(f; p, a) \le S_2(f'; p, b)$ and $2 S_2(f; p, b) \le S_2(f'; p, b)$; when $q \notin \{a, b\}$, wire $b$ holds $1$ and wire $a$ holds $0$ at $r = b$, giving $w(f(p, q, a)) + w(f(p, q, b)) \le w(f'(p, q, b))$, while $f'(p, q, r) = f(p, q, r)$ for $r \notin \{a, b\}$, so $S_2(f; p, q) \le S_2(f'; p, q)$. Applying Lemma~\ref{lem:kraft-lift}(1) across $p$ concludes the proof.
+\end{proof}
+
+By induction on $\mathcal{N}$, every finite entry $f(p, q, r) = d$ reached by running $T_{a, b}$ sequentially from $f_0$ is realized by an actual input triple $(x, y, z)$ with $\tau(\mathcal{N}, e_{x,y,z}) = d$. Moreover, if $\mathcal{N}$ is Top-$3$ correct with outputs $(o_1, o_2, o_3)$ and worst-case touch count at most $L$, then the final state $f_{\mathrm{fin}}$ is supported solely on $(o_1, o_2, o_3)$ with weight at most $2^L$, so $\PhiThree(f_{\mathrm{fin}}) \le R(R(2^L)) = 2^L$.
+
+\begin{theorem}[Closure soundness and root bound]
+\label{thm:closure}
+Let $n, L \in \N$.
+\begin{enumerate}[label=(\arabic*),leftmargin=2em]
+\item If a set $\mathcal{S}$ of cost tables contains $f_0$, avoids all goal states of cost at most $L$, and is closed under $T_{a, b}$ whenever $\PhiThree(T_{a, b}(f)) \le 2^L$, then $P(3, n) \ge L + 1$.
+\item In particular, if $2^L < \PhiThree(f_0)$, then $P(3, n) \ge L + 1$.
+\end{enumerate}
+\end{theorem}
+
+Instantiating Theorem~\ref{thm:closure}(2) immediately gives $P(3, 3) \ge 3$, $P(3, 4) \ge 5$, and $P(3, 11) \ge 12$, while its two-element counterpart $\PhiTwo(19) = 19 \cdot R(18) = 608 > 512 = 2^9$ proves $P(2, 19) \ge 10$ with zero search.
+
+\section{Red-Blue Skeleton, Closed Antichains, and Sealed Vaults}
+\label{sec:vault}
+
+On our target sizes, $\PhiThree(f_0)$ lands exactly one comparator short of the $k \le 2$ ceiling ($P(3, 11) \ge 12$ instead of $13$, and $P(3, 20) \ge 15$ instead of $16$) because it discards the tree topology linking the paths of the three largest elements $X_1 = 3$, $X_2 = 2$, and $X_3 = 1$. To recover that comparator, we decompose any hypothetical Top-$3$ correct network $\mathcal{N}$ on $N$ wires with worst-case touch count at most $L$ into its Red-Blue skeleton.
+
+Track on each wire whether $X_1$ can currently occupy it (initially all $N$ wires). A comparator $(a, b)$ where both wires can hold $X_1$ is a \emph{Red branch comparator}: it merges two subtrees, sends the winner to $b$, and eliminates $X_1$ from $a$. A comparator where only one wire can hold $X_1$ is a \emph{Red unary pass-through}: it increments the pass-through count $k_v$ above the active Red node $v$ and forwards $X_1$ to $b$. Since $X_1$ must reach a unique output $o_1$, the Red branch comparators form a full binary tree $T_1$ with $N$ leaves and $N - 1$ internal branch nodes, equipped with $m = \sum_v k_v$ pass-through ports.
+
+On input $e_{x, y, z}$, $X_1$ starting at leaf $x$ touches $\delta(x)$ Red comparators (branches plus pass-throughs) along its root path in $T_1$. Pruning those $\delta(x)$ comparators leaves a Top-$2$ network on $N - 1$ wires, which touches at least $P(2, N - 1)$ further comparators on some $(y, z)$. Every leaf $x$ of $T_1$ therefore obeys the Red path cap
+\begin{equation}
+\label{eq:H-cap}
+\delta(x) \le H := L - P(2, N - 1).
+\end{equation}
+For $(N, L) = (20, 15)$, our zero-search bound $P(2, 19) \ge 10$ forces $H = 5$, leaving only $201$ unlabeled binary tree shapes on $20$ leaves. Similarly, letting $E_{12}(x, y)$ be the set of comparators touched by $(X_1, X_2)$ when $X_1$ starts at $x$ and $X_2$ starts at $y$, deleting $E_{12}(x, y)$ leaves a maximum-selection network for $X_3$ on $N - 2$ wires, which must touch at least $\lceil \log_2(N - 2) \rceil$ comparators; thus
+\begin{equation}
+\label{eq:L12-cap}
+|E_{12}(x, y)| \le L_{12} := L - \lceil \log_2(N - 2) \rceil.
+\end{equation}
+
+Whenever $X_2$ loses to $X_1$ at their lowest common ancestor $c = \LCA_{T_1}(x, y)$, $X_2$ exits the losing output of branch $c$ and travels through \emph{Blue} comparators (untouched by $X_1$ on that run) toward $o_2$, possibly re-entering $T_1$ via a Red pass-through port $r \in \{1, \dots, m\}$. The Blue comparators therefore form a forest of binary trees: a root tree $T_2^{(0)}$ delivering to $o_2$, plus auxiliary trees $T_2^{(1)}, \dots, T_2^{(m)}$ feeding the non-Red inputs of the $m$ pass-through ports. A port $r$ may receive no $X_2$ sources (serving only $X_3$); our search explicitly permits empty $X_3$-only ports as well as arbitrary assignments of losing sources $s \in \{0, \dots, N - 2\}$ to ports.
+
+Once $(T_1, k_v)$ and the Blue depths $d(s)$ of losing sources are fixed, two global constraints sharply couple $X_3$ to $T_1$ and $T_2^{(0)}$.
+
+\begin{theorem}[Closed-antichain bound]
+\label{thm:closed-antichain}
+Fix distinct $(x, y)$ in a Top-$3$ network of worst-case touch count at most $L$, and mark all Red nodes and comparators touched by $(X_1, X_2)$ on $(x, y)$. Call a Red node $u$ \emph{closed} if $u$ and all nodes in its subtree are unmarked and every edge strictly inside its subtree has $k_v = 0$. Define its closed height $h(u)$ by $h(\mathrm{leaf}) = 0$ and $h(u) = 1 + \max(h(u_L), h(u_R))$. Then the set $\mathcal{A}(x, y)$ of maximal closed nodes satisfies
+\[
+\sum_{v \in \mathcal{A}(x, y)} 2^{h(v)} \le 2^{L - |E_{12}(x, y)|}.
+\]
+\end{theorem}
+\begin{proof}
+Each maximal closed subtree $v \in \mathcal{A}(x, y)$ contains only comparators untouched by $(X_1, X_2)$ and no internal pass-throughs, so its tournament runs intact inside $\mathcal{N} \setminus E_{12}(x, y)$ and routes a winner of height $h(v)$ to the root of $v$. Because distinct maximal closed subtrees have disjoint leaf sets, their outputs enter the remaining $X_3$ tournament on distinct wires. The Kraft inequality on the remaining $X_3$ binary tree of height at most $D_3 = L - |E_{12}(x, y)|$ gives $\sum_{v \in \mathcal{A}(x, y)} 2^{h(v) - D_3} \le 1$.
+\end{proof}
+
+Theorem~\ref{thm:closed-antichain} counts the Red height inside unmarked subtrees but ignores the Blue comparators of $T_2^{(0)}$ that their outputs traverse. When the Kraft budget of $T_2^{(0)}$ is tight, those Blue comparators are sealed as well.
+
+\begin{theorem}[Sealed-vault bound]
+\label{thm:sealed-vault}
+Consider a candidate Red skeleton and Blue routing for worst-case touch count at most $L$. Suppose all pass-through ports $r = 1, \dots, m$ are nonempty and every active source $s \in S_0$ of $T_2^{(0)}$ is tight against~\eqref{eq:L12-cap} and Theorem~\ref{thm:closed-antichain} (incrementing $d(s)$ by $1$ violates one of them), so that $\sum_{s \in S_0} 2^{-d(s)} = 1$ (zero Kraft slop, $\varepsilon_0 = 0$). Then:
+\begin{enumerate}[label=(\arabic*),leftmargin=2em]
+\item The subcircuit $T_1 \cup T_2^{(0)} \cup \dots \cup T_2^{(m)}$ contains no unary blue pass-throughs and no external inputs entering $T_2^{(0)}$.
+\item For every $(x, y)$ whose final $X_2$ entry into $T_2^{(0)}$ is $s_{\mathrm{last}} \in S_0$, every maximal unmarked Blue subtree $B_b$ branching off the root path $P_2(s_{\mathrm{last}})$ in $T_2^{(0)}$ acts as a closed $X_3$ tournament, and letting $H(B_b)$ be the maximum combined Red-plus-Blue height over unmarked closed Red branches attached to leaves of $B_b$,
+\[
+\sum_{B_b \text{ off } P_2(s_{\mathrm{last}})} 2^{H(B_b)} \le 2^{L - |E_{12}(x, y)|}.
+\]
+\end{enumerate}
+\end{theorem}
+\begin{proof}
+Any unary blue pass-through or external input entering $T_2^{(0)}$ would increase the Blue depth of at least one source $s \in S_0$ by $1$ while preserving the $X_2$ Kraft inequality $\sum_{s \in S_0} 2^{-d(s)} \le 1$, contradicting tightness of every source in $S_0$. Because $T_2^{(0)}$ is sealed, once $X_2$ enters at $s_{\mathrm{last}}$ and follows $P_2(s_{\mathrm{last}})$ to $o_2$, every off-path subtree $B_b$ is untouched by both $X_1$ and $X_2$. Any unmarked closed Red subtree attached to a leaf $j \in B_b$ delivers its winner intact to $j$; since $X_3$ defeats every non-$\{X_1, X_2\}$ element up to $\LCA_{T_2^{(0)}}(s_{\mathrm{last}}, j)$, the subtree $B_b$ contributes a closed $X_3$ tournament of height at least $H(B_b)$. Summing $2^{H(B_b)}$ across the disjoint off-path subtrees $B_b$ yields~(2).
+\end{proof}
+
+When $\varepsilon_0 = 0$, exact enumeration of all dyadic splits of $S_0$ into left and right subtrees of exact Kraft weight $2^{-(d + 1)}$ at depth $d$ tests Theorem~\ref{thm:sealed-vault}(2) exhaustively across all $(x, y)$. Running this exact refutation search over all Red binary tree shapes and pass-through configurations establishes four unconditional bounds.
+
+\begin{theorem}[Zero-slop pruning bounds]
+\label{thm:zero-slop}
+For every sorting (or Top-$3$ selection) network,
+\[
+P(3, 11) \ge 13, \qquad P(3, 16) \ge 14, \qquad P(3, 20) \ge 16, \qquad P(3, 27) \ge 17.
+\]
+\end{theorem}
+
+Every case in Theorem~\ref{thm:zero-slop} relies solely on unconditionally proved values of $P(2, N - 1)$: our zero-search bound $P(2, 19) \ge 10$ from Section~\ref{sec:phi3}, and Tomar's exact values $P(2, 10) = 8$, $P(2, 15) = 9$, and $P(2, 26) = 11$~\cite{tomar2026a}. Table~\ref{tab:refute} summarizes the exhaustive refutations together with the nonzero-slop proof of $N = 15$ developed next.
+
+\begin{table}[t]
+\centering
+\caption{Exhaustive $k = 3$ refutation summary. In every case, zero feasible configurations survive.}
+\label{tab:refute}
+\smallskip
+\begin{tabular}{@{}rrrrrrrl@{}}
+\toprule
+$N$ & $L$ & $F(N)$ & $H$ & Tree shapes & Configs & Refuted leaves & Proved bound \\
+\midrule
+$11$ & $12$ & $256$ & $4$ & $7$ & $125$ & $1{,}281$ & $P(3, 11) \ge 13$ \\
+$15$ & $13$ & $480$ & $4$ & $1$ & $2$ & $448$ & $P(3, 15) = 14$ \\
+$16$ & $13$ & $512$ & $4$ & $1$ & $1$ & $0$ & $P(3, 16) \ge 14$ \\
+$20$ & $15$ & $1{,}024$ & $5$ & $201$ & $102{,}739$ & $53{,}751{,}866$ & $P(3, 20) \ge 16$ \\
+$27$ & $16$ & $2{,}048$ & $5$ & $26$ & $509$ & $15{,}499{,}746$ & $P(3, 27) \ge 17$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Nonzero Kraft Slop and Exact \texorpdfstring{$P(3, 15) = 14$}{P(3, 15) = 14}}
+\label{sec:slop}
+
+Each size in Theorem~\ref{thm:zero-slop} satisfies $F(N) = 2^{P(2, N)}$, leaving zero Kraft slop in $T_2^{(0)}$. At $N = 15$, by contrast, $F(15) = 480 < 512 = 2^9$, leaving normalized Kraft slop $\varepsilon_0 = (512 - 480)/512 = 1/16$. Even on the clean skeleton ($m = 0$), the adversary holds $1/16$ of spare Kraft mass inside $T_2^{(0)}$, which can either shorten some source depths $d'(s) < d_{\max}(s)$ or pay for unary blue pass-throughs that break strict sealing. Three sound extensions handle arbitrary slop $\varepsilon_0 \in [0, 1/2)$.
+
+First, consider depth-$1$ half-tree constraints across all marked nodes. Let $b_1, b_2$ be the two subtrees directly below the root $o_2$ of $T_2^{(0)}$. When $\varepsilon_0 < 1/2$, any unary blue pass-through $q$ inside $T_2^{(0)}$ absorbs Kraft mass at least $2^{-(d(q) + 1)} \le \varepsilon_0$, forcing its depth below $o_2$ to satisfy
+\[
+d(q) \ge D_{\min} := \lceil \log_2(1/\varepsilon_0) \rceil - 1.
+\]
+Fix $(x, y)$ with final entry $s_{\mathrm{last}} \in S_0$, and examine any marked Red branch $w \in S_0 \setminus \{s_{\mathrm{last}}\}$ with unmarked child subtree height $h_w \ge 0$ and admissible depth interval $[d_{\min}(w), d_{\max}(w)]$. If $s_{\mathrm{last}}$ and $w$ lie in opposite halves of $T_2^{(0)}$, then an $X_3$ starting in the unmarked child of $w$ traverses $h_w$ unmarked Red gates and at least $d_{\min}(w) - 1$ Blue gates inside $w$'s half before meeting $X_2$ at $o_2$. Thus if $|E_{12}(x, y)| + h_w + d_{\min}(w) - 1 > L$, then $s_{\mathrm{last}}$ and $w$ must lie in the same half of $T_2^{(0)}$. If equality $|E_{12}(x, y)| + h_w + d_{\min}(w) - 1 = L$ holds, placing them in opposite halves consumes the entire budget $L$ just to reach the losing output of $o_2$, forcing that output to be $o_3$ with zero remaining gates; hence no other unmarked branch $p \in S_0$ in the half of $s_{\mathrm{last}}$ with $|E_{12}(x, y)| + h_p + D_{\min} > L$ can share that half, since an $X_3$ starting in $p$ would still require at least $D_{\min}$ Blue gates to reach a pass-through or $o_2$. Enforcing these union and conditional-exclusion constraints across all marked nodes $w \in S_0$ eliminates broad families of sloppy configurations at depth~$1$.
+
+Second, on a clean skeleton ($m = 0$) with $0 < \varepsilon_0 < 1/2$, we extend dyadic subtree search across multiple levels. We first enumerate all depth-shortening assignments $d'(s) \le d_{\max}(s)$ whose excess Kraft mass $\sum_s (2^{-d'(s)} - 2^{-d_{\max}(s)})$ fits within $\varepsilon_0$. For each assignment, we recursively split $S_0$ under the relaxed subtree capacity bounds $w_L \le 2^{-(d + 1)}$ and $w_R \le 2^{-(d + 1)}$. Even when positive remaining slop permits pass-throughs elsewhere in $T_2^{(0)}$, whenever $X_3$ enters at a leaf $j$ of $T_2^{(0)}$ with unmarked Red height $h(j)$ and $X_2$ enters at $c$, $X_3$ defeats every non-$\{X_1, X_2\}$ element up to $\LCA_{T_2^{(0)}}(c, j)$, so its Blue path length to that ancestor is unconditionally at least $d'(j) - \mathrm{depth}(\LCA(c, j))$.
+
+Third, when empty or unsealed pass-through ports $p$ exist, $X_3$ cannot escape through $p$ whenever $X_1$ traverses the Red ancestor of $p$ on run $(x, y)$, and otherwise must traverse at least the untouched edge distance from its entry to $p$, soundly bounding the effective escape depth from below.
+
+\begin{theorem}[Exact bound at $n = 15$]
+\label{thm:p3-15}
+$P(3, 15) = 14$.
+\end{theorem}
+\begin{proof}
+To refute $L = 13$ at $N = 15$, note that $P(2, 14) = 9$~\cite{tomar2026a} forces $H = 13 - 9 = 4$ and $L_{12} = 13 - \lceil \log_2 13 \rceil = 9$. There is a unique binary tree shape on $15$ leaves of height at most $4$ (the balanced $8 + 7$ tree), yielding only two pass-through configurations ($m = 0$ and $m = 1$). The slop-tolerant search refutes both exhaustively ($448$ leaves, $2{,}051$ nodes, zero feasible survivors; Table~\ref{tab:refute}), proving $P(3, 15) \ge 14$. Conversely, evaluating the known optimal $15$-input sorting networks of size $56$ (depth $10$) and size $57$ (depth $9$) across all $15 \cdot 14 \cdot 13 = 2{,}730$ ordered triples yields maximum three-value touch count $14$, so $P(3, 15) \le 14$.
+\end{proof}
+
+\begin{remark}[Frontier at $N = 19$ and $N = 26$]
+Running the same slop-tolerant search on $(N, L) = (19, 15)$ ($F(19) = 960$, $\varepsilon_0 = 1/16$) and $(26, 16)$ ($F(26) = 1{,}936$, $\varepsilon_0 = 7/128$) already eliminates all clean-skeleton ($m = 0$) configurations. The only surviving branches occur at $m = 1$ where the current implementation falls back to depth-$1$ half-tree pruning instead of multi-level subtree search over interval depths $[d_{\min}, d_{\max}]$. Extending multi-level slop search to interval-depth $m \ge 1$ leaves is the clear next step toward $P(3, 19) \ge 16$ and $P(3, 25) \ge 17$.
+\end{remark}
+
+\section{Lower Bounds for \texorpdfstring{$S(20)$}{S(20)} through \texorpdfstring{$S(32)$}{S(32)}}
+\label{sec:records}
+
+Combining Corollary~\ref{cor:s-prune}, Theorem~\ref{thm:zero-slop} ($P(3, 20) \ge 16$ and $P(3, 27) \ge 17$), and Tomar's exact two-element bounds $P(2, m) = \lceil \log_2 F(m) \rceil$~\cite{tomar2026a} yields ten improved Bose--Nelson lower bounds.
+
+\begin{theorem}[Lower bounds for $S(20)$ through $S(32)$]
+\label{thm:bn-records}
+\leavevmode
+\begin{enumerate}[label=(\arabic*),leftmargin=2em]
+\item Starting from $S(17) \ge 66$~\cite{tomar2026b} together with $P(2, m)$, $P(3, 20) \ge 16$, and $P(3, 27) \ge 17$:
+\begin{align*}
+S(20) &\ge 82, & S(22) &\ge 93, & S(24) &\ge 104, & S(26) &\ge 115, & S(27) &\ge 121, \\
+S(28) &\ge 127, & S(29) &\ge 133, & S(30) &\ge 139, & S(31) &\ge 145, & S(32) &\ge 151.
+\end{align*}
+\item Starting from the pure $k \le 2$ baseline $S(17) \ge 63$ (implied by $S(11) = 35$, $S(12) = 39$, and $P(2, m)$~\cite{tomar2026a}):
+\begin{align*}
+S(20) &\ge 79, & S(22) &\ge 90, & S(24) &\ge 101, & S(26) &\ge 112, & S(27) &\ge 118, \\
+S(28) &\ge 124, & S(29) &\ge 130, & S(30) &\ge 136, & S(31) &\ge 142, & S(32) &\ge 148.
+\end{align*}
+\end{enumerate}
+\end{theorem}
+
+Every one of these ten bounds raises the best prior $k \le 2$ bound by $+1$ under both baselines, improving every integer from $N = 26$ through $N = 32$ as well as $N \in \{20, 22, 24\}$. Table~\ref{tab:bn-bounds} gives $F(N)$, $P(2, N)$, the normalized slop $\varepsilon_0$, and the exact derivation of all ten bounds.
+
+\begin{table}[t]
+\centering
+\caption{The ten improved sorting network lower bounds from $N = 20$ through $N = 32$ under both the $S(17) \ge 66$ baseline~\cite{tomar2026b} and the pure $k \le 2$ baseline $S(17) \ge 63$~\cite{tomar2026a}.}
+\label{tab:bn-bounds}
+\smallskip
+\footnotesize
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{@{}rrrrrrrrl@{}}
+\toprule
+$N$ & $F(N)$ & $P(2, N)$ & $\varepsilon_0$ & Prior ($66$) & New ($66$) & Prior ($63$) & New ($63$) & Derivation \\
+\midrule
+$20$ & $1{,}024$ & $10$ & $0.0000$ & $81$ & $\mathbf{82}$ & $78$ & $\mathbf{79}$ & $S(17) + P(3, 20) \ge +16$ \\
+$22$ & $1{,}296$ & $11$ & $0.3672$ & $92$ & $\mathbf{93}$ & $89$ & $\mathbf{90}$ & $S(20) + P(2, 22)$ \\
+$24$ & $1{,}472$ & $11$ & $0.2813$ & $103$ & $\mathbf{104}$ & $100$ & $\mathbf{101}$ & $S(22) + P(2, 24)$ \\
+$26$ & $1{,}936$ & $11$ & $0.0547$ & $114$ & $\mathbf{115}$ & $111$ & $\mathbf{112}$ & $S(24) + P(2, 26)$ \\
+$27$ & $2{,}048$ & $11$ & $0.0000$ & $120$ & $\mathbf{121}$ & $117$ & $\mathbf{118}$ & $S(24) + P(3, 27) \ge +17$ \\
+$28$ & $2{,}112$ & $12$ & $0.4844$ & $126$ & $\mathbf{127}$ & $123$ & $\mathbf{124}$ & $S(26) + P(2, 28)$ \\
+$29$ & $2{,}320$ & $12$ & $0.4336$ & $132$ & $\mathbf{133}$ & $129$ & $\mathbf{130}$ & $S(27) + P(2, 29)$ \\
+$30$ & $2{,}384$ & $12$ & $0.4180$ & $138$ & $\mathbf{139}$ & $135$ & $\mathbf{136}$ & $S(28) + P(2, 30)$ \\
+$31$ & $2{,}496$ & $12$ & $0.3906$ & $144$ & $\mathbf{145}$ & $141$ & $\mathbf{142}$ & $S(29) + P(2, 31)$ \\
+$32$ & $2{,}560$ & $12$ & $0.3750$ & $150$ & $\mathbf{151}$ & $147$ & $\mathbf{148}$ & $S(30) + P(2, 32)$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Formal Verification and Artifacts}
+\label{sec:verify}
+
+All formal proofs, standalone C++17 provers, archived refutation logs, and optimal-network audit inputs are publicly available at \url{https://github.com/totomanov/sortforge}. The pruning reduction, nested Kraft potential, zero-search bounds, and arithmetic derivations of Theorem~\ref{thm:bn-records} are machine-checked in pure-core Lean~4.35.0 (\code{proofs/TripleKraft.lean}, zero external imports, zero \code{sorry}, using only the standard axioms \code{[propext, Classical.choice, Quot.sound]}; \code{phi2\_init\_19\_gt} uses zero axioms). Table~\ref{tab:lean-p2} maps each result to its Lean declarations.
+
+\begin{table}[t]
+\centering
+\caption{Mapping between theorems in this paper and declarations in \code{proofs/TripleKraft.lean}.}
+\label{tab:lean-p2}
+\smallskip
+\footnotesize
+\begin{tabular}{@{}l>{\raggedright\arraybackslash}p{0.60\linewidth}@{}}
+\toprule
+Paper Result & Lean~4.35.0 Declarations \\
+\midrule
+Theorem~\ref{thm:prune-agree} (Pruning reduction) & \code{pruneNetPerm\us length\us add}, \code{pruneNetPerm\us zero\us invariant}, \code{pruneNetPerm\us agrees\us on\us low} \\
+Lemma~\ref{lem:kraft-lift} (Kraft-layer lifting) & \code{sumFin\us nextPow2\us step}, \code{sumFin\us nextPow2\us double} \\
+Theorem~\ref{thm:phi3-mono} (Monotonicity) & \code{phi3\us fstep3\us mono}, \code{phi3\us runF3\us mono} \\
+Theorem~\ref{thm:closure} (Closure and root) & \code{runF3\us realizable}, \code{phi3\us goal\us le}, \code{closure3\us sound}, \code{phi3\us p3\us bound} \\
+Zero-search bounds & \code{p3\us 3\us ge\us 3}, \code{p3\us 4\us ge\us 5}, \code{p3\us 11\us ge\us 12}, \code{phi2\us init\us 19\us gt} \\
+Theorem~\ref{thm:bn-records} (Ten bounds) & \code{bose\us nelson\us all\us 10\us records}, \code{bose\us nelson\us v6\us all\us 10\us records} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The exhaustive refutations of Theorems~\ref{thm:zero-slop} and~\ref{thm:p3-15} are produced by the standalone C++17 provers \code{k3\us lower\us bound\us prover.cpp} and \code{math\us k3\us slop\us prover.cpp} in \code{scripts/}, with full logs archived under \code{proofs/\allowbreak certificates/} (\code{p3\us 15\us ge\us 14.done}, \code{p3\us 20\us ge\us 16.done}, and \code{p3\us 27\us ge\us 17.done}). As an empirical soundness check, both provers include a \code{--verify-real-nets} mode that extracts the true Red skeleton of any sorting network, evaluates all $N(N - 1)(N - 2)$ triples, and tests every prover inequality on every pair $(x, y)$. Across all $21$ optimal sorting networks in \code{records/\allowbreak optimal\us sort/} (\code{Sort\us 3} through \code{Sort\us 16}, including \code{Sort\us 15\us 56\us 10.json} and \code{Sort\us 15\us 57\us 9.json}, plus \code{Sort\us 32}), both provers report $21/21$ networks checked with zero violations. Everything can be reproduced from the repository root:
+\begin{small}
+\begin{verbatim}
+lean proofs/TripleKraft.lean
+g++ -O3 -std=c++17 -Wall -Wextra -Werror \
+    scripts/k3_lower_bound_prover.cpp -o k3_prover
+g++ -O3 -std=c++17 -Wall -Wextra -Werror \
+    scripts/math_k3_slop_prover.cpp -o k3_slop_prover
+./k3_prover --verify-real-nets records/optimal_sort
+./k3_slop_prover --verify-real-nets records/optimal_sort
+./k3_prover 11 12 && ./k3_slop_prover 15 13 && ./k3_prover 16 13
+for s in 0 1 2 3 4 5 6 7; do ./k3_prover 20 15 $s 8; done
+for s in 0 1 2 3 4 5 6 7; do ./k3_prover 27 16 $s 8; done
+\end{verbatim}
+\end{small}
+
+\paragraph{AI Disclosure.} AI tools assisted with search-heuristic exploration, Lean~4 tactic drafting, and prose editing. The core theorems ($\PhiThree$ monotonicity, realizability, closure soundness, three-element pruning, and the ten lower-bound derivations) are independently checked by the pure-core Lean~4.35.0 kernel with zero external imports and zero \code{sorry}, and all five $P(3, N)$ refutations are produced by standalone C++17 provers audited with zero violations across all $21$ known optimal sorting networks.
+
+\begin{thebibliography}{9}
+
+\bibitem{bosenelson1962}
+R.~C.~Bose and R.~J.~Nelson,
+\emph{A sorting problem},
+Journal of the ACM \textbf{9} (1962), no.~2, 282--296.
+
+\bibitem{codish2016}
+M.~Codish, L.~Cruz-Filipe, M.~Frank, and P.~Schneider-Kamp,
+\emph{Sorting nine inputs requires twenty-five comparisons},
+Journal of Computer and System Sciences \textbf{82} (2016), no.~3, 551--563.
+
+\bibitem{harder2020}
+J.~Harder,
+\emph{An answer to the Bose--Nelson sorting problem for 11 and 12 channels},
+arXiv:2012.04400, 2020.
+
+\bibitem{knuth1998}
+D.~E.~Knuth,
+\emph{The Art of Computer Programming, Volume 3: Sorting and Searching},
+2nd ed., Addison-Wesley, 1998, Section~5.3.4.
+
+\bibitem{tomar2026a}
+T.~S.~Tomar,
+\emph{Sorting networks on 13 inputs need 45 comparators},
+Hexagon Math preprint, November 2026.
+
+\bibitem{tomar2026b}
+T.~S.~Tomar,
+\emph{Sorting networks on 13 to 20 inputs need 45, 50, 55, 60, 66, 71, 76 and 81 comparators},
+Hexagon Math preprint, November 2026.
+
+\bibitem{vanvoorhis1972}
+D.~C.~Van Voorhis,
+\emph{Toward a lower bound for sorting networks},
+in R.~E.~Miller and J.~W.~Thatcher (eds.), \emph{Complexity of Computer Computations}, Plenum Press, 1972, pp.~119--129.
+
+\end{thebibliography}
+
+\end{document}

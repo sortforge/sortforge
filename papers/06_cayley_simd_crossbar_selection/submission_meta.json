@@ -1,0 +1,21 @@
+{
+  "title": "Zero-Blend Cyclic Schedules for Vectorized Top-L Selection",
+  "authors": [
+    {
+      "name": "Anton Totomanov",
+      "orcid": "0009-0006-9055-602X",
+      "email": "totomanov@protonmail.com"
+    }
+  ],
+  "abstract": "Vectorized Top-L selection on two L-lane SIMD registers is dominated by blends, mask constants, and cross-block shuffles rather than comparisons. We prove that a zero-blend schedule solves Top-L if and only if its cumulative lane bijections cover every ordered pair of lanes. This characterization implies exact lower bounds of L rounds and B - 1 cross-block shuffles across B hardware blocks. A Hamiltonian walk on Z_B x Z_4 meets both bounds simultaneously with zero blends, zero mask constants, and a direct multi-register streaming extension. On a single AVX2 core, verified kernels reach 14.99x over a binary heap on descending streams and 138.2x over quickselect on Zipf streams.",
+  "primarySubject": "cs.DS",
+  "secondarySubjects": [
+    "cs.DM"
+  ],
+  "license": "HEX 1.0",
+  "authorshipMode": "mixed",
+  "humanUnderstanding": "all",
+  "provenance": "https://github.com/totomanov/sortforge",
+  "targetJournal": "Hexagon Math + Zenodo DOI",
+  "leanFile": "proofs/CayleyTopL.lean"
+}
