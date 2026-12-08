@@ -976,8 +976,8 @@ pub(super) fn parse_record(json_src: &str, source_label: &str) -> Result<ParsedR
         }
     }
 
-    // 2. AVX-512 2x16 vpermt2d
-    if model == "avx512-2x16-vpermt2d" {
+    // 2. AVX-512 2x16 vpermt2d (with explicit layer schedule; otherwise falls through to `nw`)
+    if model == "avx512-2x16-vpermt2d" && root.get("layers").is_some() {
         let lanes = lanes_opt.unwrap_or(16);
         let n = n_opt.unwrap_or(lanes * 2);
         let layers_arr = root

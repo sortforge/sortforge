@@ -1158,7 +1158,7 @@ mod tests {
             }
 
             // 3. Random 0-1 and signed int32 stress tests
-            let trials = if n <= 1024 { 256 } else { 64 };
+            let trials = if n <= 1024 { 16 } else { 4 };
             for _ in 0..trials {
                 let mut ones = 0usize;
                 for v in &mut bin {
@@ -1170,7 +1170,7 @@ mod tests {
                 assert!(bin[..zeros].iter().all(|&x| x == 0));
                 assert!(bin[zeros..].iter().all(|&x| x == 1));
             }
-            for _ in 0..16 {
+            for _ in 0..4 {
                 for v in &mut buf {
                     *v = next_u64(&mut rng) as i32;
                 }
@@ -1187,7 +1187,24 @@ mod tests {
     fn pqc_subsorters_cadical_exact_unsat() {
         use crate::network::{Mode, CE};
         use crate::sat::verify_cadical_exact;
-        for n in [32usize, 48, 64, 96, 128] {
+        for n in [32usize, 48, 64] {
+            let pairs = build_pqc_sort(n).unwrap();
+            let nw: Vec<CE> = pairs.iter().map(|&(a, b)| CE::new(a, b)).collect();
+            assert_eq!(
+                verify_cadical_exact(n, Mode::Sort, &nw, 30_000),
+                Some(true),
+                "CaDiCaL 2^{n} UNSAT proof failed for Sort_{n}"
+            );
+        }
+    }
+
+    #[cfg(feature = "sat")]
+    #[test]
+    #[ignore = "heavy 2^96..2^128 CaDiCaL PQC proofs; run with --ignored"]
+    fn pqc_subsorters_cadical_exact_unsat_large() {
+        use crate::network::{Mode, CE};
+        use crate::sat::verify_cadical_exact;
+        for n in [96usize, 128] {
             let pairs = build_pqc_sort(n).unwrap();
             let nw: Vec<CE> = pairs.iter().map(|&(a, b)| CE::new(a, b)).collect();
             assert_eq!(

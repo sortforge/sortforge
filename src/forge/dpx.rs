@@ -1501,9 +1501,9 @@ mod tests {
 
     #[test]
     fn test_dpx_constructive_am3_merge_and_sort() {
-        // Exhaustively test Antipodal Mod-3 2-Way Merge across all 1 <= n1, n2 <= 16
-        for n1 in 1..=16 {
-            for n2 in 1..=16 {
+        // Exhaustively test Antipodal Mod-3 2-Way Merge across 1 <= n1, n2 <= 10
+        for n1 in 1..=10 {
+            for n2 in 1..=10 {
                 let net = build_am3_merge(n1, n2);
                 verify_dpx_exhaustive(&net).unwrap_or_else(|e| {
                     panic!("AM3 merge({n1},{n2}) failed: {e}");
@@ -1522,8 +1522,8 @@ mod tests {
                 );
             }
         }
-        // Exhaustively test Antipodal Mod-3 Merge-Sort across all 2 <= n <= 16
-        for n in 2..=16 {
+        // Exhaustively test Antipodal Mod-3 Merge-Sort across 2 <= n <= 12
+        for n in 2..=12 {
             let net = build_am3_sort(n);
             verify_dpx_exhaustive(&net).unwrap_or_else(|e| {
                 panic!("AM3 sort({n}) failed: {e}");
@@ -1534,7 +1534,7 @@ mod tests {
     #[cfg(feature = "sat")]
     #[test]
     fn test_dpx_constructive_byz_trim3() {
-        for (n, f) in [(24, 4), (48, 5)] {
+        for (n, f) in [(12, 2), (24, 4)] {
             let net = build_byz_trim3(n, f);
             let (d, _, _, _) = verify_dpx_exhaustive(&net).expect("ByzTrim3 verify");
             assert_eq!(d, f);

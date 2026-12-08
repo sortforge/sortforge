@@ -605,4 +605,55 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn test_emit_corpus_all_records() {
+        fn walk(dir: &Path, ok: &mut usize) {
+            for ent in fs::read_dir(dir).unwrap().flatten() {
+                let p = ent.path();
+                if p.is_dir() {
+                    walk(&p, ok);
+                } else if p.extension().and_then(|s| s.to_str()) == Some("json") {
+                    let s = p.to_str().unwrap();
+                    if s.contains("summary")
+                        || s.contains("results")
+                        || p.metadata().unwrap().len() > 200_000
+                    {
+                        continue;
+                    }
+                    let tgt = if s.contains("/dpx/") {
+                        EmitTarget::CudaDpx
+                    } else if s.contains("/ckks/") {
+                        EmitTarget::CkksHeir
+                    } else if s.contains("/wave64/")
+                        || (s.contains("/stream/")
+                            && (s.contains("4x16")
+                                || s.contains("4x32")
+                                || s.contains("8x16")
+                                || s.contains("Q32")
+                                || s.contains("4x8pB32")))
+                    {
+                        EmitTarget::HipWave64
+                    } else if s.contains("/warp/") || s.contains("/stream/") {
+                        EmitTarget::CudaXor
+                    } else if s.contains("/oblivious/") {
+                        EmitTarget::TfheRs
+                    } else {
+                        EmitTarget::ScalarCpp
+                    };
+                    match emit_codelet(tgt, s, EmitOptions::default()) {
+                        Ok(code) => {
+                            assert!(code.len() > 40, "empty codelet for {s}");
+                            *ok += 1;
+                        }
+                        Err(e) if e.contains("unrecognized sortforge JSON schema") => {}
+                        Err(e) => panic!("emit failed on {s}: {e}"),
+                    }
+                }
+            }
+        }
+        let mut count = 0usize;
+        walk(Path::new("records"), &mut count);
+        assert!(count >= 600, "expected >=600 emitted records, got {count}");
+    }
 }

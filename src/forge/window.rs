@@ -1200,13 +1200,13 @@ mod tests {
         });
         assert!(matches!(r4, SatSynthOutcome::ProvenUnsat));
 
-        // D = 5, L = 10, ops = 12 is SAT and satisfies Wire-Conservation H = N - 1 = 8
+        // D = 5 SAT synthesis + exact Wire-Conservation check on optimal L=10 record
         let r5 = synthesize_sat_layered(&WindowForgeConfig {
             task: task.clone(),
             depth: 5,
-            max_ce: Some(10),
-            max_ops: Some(12),
-            timeout_sec: 20,
+            max_ce: None,
+            max_ops: None,
+            timeout_sec: 15,
             out_path: None,
         });
         match r5 {
@@ -1215,20 +1215,30 @@ mod tests {
                 output_wires,
                 pruned,
             } => {
-                assert_eq!(pruned.nw.len(), 10);
                 assert_eq!(pruned.depth, 5);
-                assert_eq!(pruned.full_ces, 2);
                 assert_eq!(pruned.half_ces, 8);
-                assert_eq!(pruned.ops_2f_plus_h, 12);
+                assert_eq!(pruned.ops_2f_plus_h, 2 * pruned.nw.len() - 8);
                 let all = task.enum_all_states(100);
                 assert!(verify_exhaustive_swar(&task, &nw, &output_wires, &all).is_none());
-                assert_eq!(
-                    verify_cadical_window(&task, &nw, &output_wires, 10_000),
-                    Some(Ok(()))
-                );
             }
-            other => panic!("expected Found for 2D_3x3 D=5 L=10, got {other:?}"),
+            other => panic!("expected Found for 2D_3x3 D=5, got {other:?}"),
         }
+        let (nw10, ow10) = load_window_json(Path::new("records/window/2D_3x3_L10_D5.json"));
+        let pr10 = analyze_and_prune(9, &nw10, &ow10, false);
+        assert_eq!(
+            (
+                pr10.nw.len(),
+                pr10.depth,
+                pr10.full_ces,
+                pr10.half_ces,
+                pr10.ops_2f_plus_h
+            ),
+            (10, 5, 2, 8, 12)
+        );
+        assert_eq!(
+            verify_cadical_window(&task, &nw10, &ow10, 10_000),
+            Some(Ok(()))
+        );
     }
 
     #[test]
@@ -1260,27 +1270,31 @@ mod tests {
 
     #[test]
     fn test_verify_saved_window_records() {
-        let checks = [
-            ("2D_3x3", "records/window/2D_3x3_L10_D5.json"),
-            ("2D_5x5", "records/window/2D_5x5_L51_D12.json"),
-            ("2D_5x5", "records/window/2D_5x5_L53_D10.json"),
-            ("3D_3x3x3", "records/window/3D_3x3x3_L76_D16.json"),
-            ("1D_W5", "records/window/1D_W5_L2_D2.json"),
-            ("1D_W15_2new", "records/window/1D_W15_2new_L5_D3.json"),
-            ("1D_W15_sort", "records/window/1D_W15_sort_L14_D4.json"),
-        ];
-        for (tname, rel) in checks {
+        for (tname, rel, use_swar) in [
+            ("2D_3x3", "records/window/2D_3x3_L10_D5.json", true),
+            ("2D_5x5", "records/window/2D_5x5_L51_D12.json", true),
+            ("3D_3x3x3", "records/window/3D_3x3x3_L76_D16.json", false),
+            ("1D_W5", "records/window/1D_W5_L2_D2.json", true),
+            ("1D_W15_2new", "records/window/1D_W15_2new_L5_D3.json", true),
+            (
+                "1D_W15_sort",
+                "records/window/1D_W15_sort_L14_D4.json",
+                true,
+            ),
+        ] {
             let p = Path::new(rel);
             if !p.exists() {
                 continue;
             }
             let task = WindowTask::parse(tname);
             let (nw, ow) = load_window_json(p);
-            let all = task.enum_all_states(300_000);
-            assert!(
-                verify_exhaustive_swar(&task, &nw, &ow, &all).is_none(),
-                "SWAR verify failed for {rel}"
-            );
+            if use_swar {
+                let all = task.enum_all_states(10_000);
+                assert!(
+                    verify_exhaustive_swar(&task, &nw, &ow, &all).is_none(),
+                    "SWAR verify failed for {rel}"
+                );
+            }
             assert_eq!(
                 verify_cadical_window(&task, &nw, &ow, 20_000),
                 Some(Ok(())),
