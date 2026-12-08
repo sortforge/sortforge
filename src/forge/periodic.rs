@@ -26,11 +26,12 @@
 //! - `F(32, 16)`: `C = 256`, `sigma =   565` (Method A: `465`, `+100`)
 
 use super::periodic_kernels::{
-    F16_4_55, M4_Q2_8_79_7, M8_C8_8_221_13, M8_Q3_3_66, M8_Q3_4_97_9, M8_Q3_5_152, M8_Q3_6_192,
-    SORT_10_29, SORT_10_31_7, SORT_11_35, SORT_128_1410, SORT_128_1411_32, SORT_12_40_8,
-    SORT_13_46_9, SORT_14_52_9, SORT_15_57_9, SORT_16_61_9, SORT_32_185, SORT_3_3, SORT_58_475_19,
-    SORT_59_484_19, SORT_5_9, SORT_60_491_19, SORT_61_496_23, SORT_64_521_20, SORT_6_12, SORT_7_16,
-    SORT_9_25, Y8_16_625_18, Y8_8_231_9, YOUNG4_16X16_OPT,
+    F16_4_55, M4_Q2_8_79_7, M8_C8_8_221_13, M8_Q3_4_97_9, SORT_10_29, SORT_10_31_7, SORT_11_35,
+    SORT_128_1410, SORT_128_1411_32, SORT_12_40_8, SORT_13_46_9, SORT_14_52_9, SORT_15_57_9,
+    SORT_160_1971_36, SORT_16_61_9, SORT_192_2529_37, SORT_32_185, SORT_3_3, SORT_48_361_19,
+    SORT_56_445_20, SORT_58_475_19, SORT_59_484_19, SORT_5_9, SORT_60_491_19, SORT_61_496_23,
+    SORT_64_521_20, SORT_6_12, SORT_7_16, SORT_96_959_28, SORT_9_25, Y5_8_111_13, Y6_8_145_13,
+    Y7_8_183_13, Y8_16_625_18, Y8_8_231_9, YOUNG4_16X16_OPT,
 };
 
 /// Periodic forward comparator template `(u, s)` on period `g`.
@@ -1185,243 +1186,6 @@ pub const M8_C8_8_221: &[(usize, usize)] = &[
     (35, 36),
 ];
 
-/// 8-way `Q3`-hypercube merger `M_8^{Q3}(7)` (`L = 232, D = 18`), giving `M_8^{none}(7) = 316`
-/// and `Sort_112 = 1,201` (-58 below Batcher `1,259`).
-pub const M8_Q3_7_232: &[(usize, usize)] = &[
-    (11, 13),
-    (11, 14),
-    (13, 14),
-    (26, 28),
-    (27, 29),
-    (25, 28),
-    (27, 30),
-    (27, 28),
-    (42, 44),
-    (41, 44),
-    (41, 42),
-    (3, 5),
-    (3, 6),
-    (5, 6),
-    (18, 20),
-    (19, 21),
-    (17, 20),
-    (19, 22),
-    (19, 20),
-    (21, 22),
-    (29, 30),
-    (34, 36),
-    (35, 37),
-    (33, 36),
-    (35, 38),
-    (33, 34),
-    (35, 36),
-    (43, 45),
-    (43, 46),
-    (43, 44),
-    (50, 52),
-    (49, 52),
-    (49, 50),
-    (22, 50),
-    (13, 41),
-    (6, 34),
-    (20, 48),
-    (34, 48),
-    (36, 48),
-    (22, 48),
-    (22, 36),
-    (15, 41),
-    (41, 43),
-    (29, 41),
-    (15, 27),
-    (27, 29),
-    (29, 36),
-    (10, 12),
-    (9, 12),
-    (11, 12),
-    (25, 26),
-    (12, 40),
-    (14, 40),
-    (14, 26),
-    (40, 42),
-    (28, 40),
-    (26, 28),
-    (2, 4),
-    (1, 4),
-    (1, 2),
-    (3, 4),
-    (9, 10),
-    (17, 18),
-    (37, 38),
-    (45, 46),
-    (51, 53),
-    (51, 54),
-    (51, 52),
-    (53, 54),
-    (21, 49),
-    (30, 44),
-    (23, 51),
-    (7, 35),
-    (23, 37),
-    (4, 32),
-    (7, 21),
-    (5, 33),
-    (2, 16),
-    (7, 19),
-    (23, 49),
-    (23, 35),
-    (47, 54),
-    (30, 42),
-    (10, 24),
-    (38, 52),
-    (35, 49),
-    (39, 53),
-    (3, 17),
-    (12, 24),
-    (5, 17),
-    (11, 25),
-    (31, 45),
-    (1, 8),
-    (13, 25),
-    (18, 32),
-    (9, 16),
-    (7, 33),
-    (14, 24),
-    (20, 32),
-    (6, 32),
-    (7, 17),
-    (38, 50),
-    (17, 24),
-    (6, 20),
-    (31, 43),
-    (19, 33),
-    (39, 46),
-    (6, 18),
-    (31, 41),
-    (15, 25),
-    (19, 26),
-    (22, 34),
-    (5, 12),
-    (5, 9),
-    (7, 14),
-    (4, 16),
-    (38, 48),
-    (21, 33),
-    (39, 51),
-    (22, 32),
-    (3, 10),
-    (15, 22),
-    (11, 18),
-    (25, 32),
-    (13, 20),
-    (30, 40),
-    (31, 38),
-    (22, 26),
-    (6, 16),
-    (4, 8),
-    (37, 44),
-    (37, 49),
-    (43, 50),
-    (3, 5),
-    (39, 49),
-    (46, 50),
-    (6, 10),
-    (13, 17),
-    (2, 4),
-    (23, 33),
-    (33, 40),
-    (35, 42),
-    (45, 52),
-    (21, 28),
-    (41, 48),
-    (39, 43),
-    (45, 49),
-    (31, 35),
-    (15, 19),
-    (14, 18),
-    (21, 25),
-    (12, 16),
-    (36, 40),
-    (37, 41),
-    (38, 42),
-    (17, 18),
-    (28, 32),
-    (44, 48),
-    (41, 42),
-    (7, 11),
-    (21, 22),
-    (20, 24),
-    (29, 33),
-    (11, 16),
-    (21, 24),
-    (25, 26),
-    (19, 24),
-    (45, 48),
-    (19, 21),
-    (26, 28),
-    (27, 34),
-    (39, 44),
-    (11, 13),
-    (15, 18),
-    (39, 41),
-    (15, 20),
-    (50, 52),
-    (23, 30),
-    (15, 17),
-    (22, 24),
-    (5, 8),
-    (30, 34),
-    (13, 14),
-    (37, 38),
-    (29, 30),
-    (23, 27),
-    (47, 51),
-    (46, 48),
-    (6, 8),
-    (7, 10),
-    (27, 29),
-    (37, 40),
-    (47, 50),
-    (27, 32),
-    (29, 32),
-    (31, 36),
-    (18, 20),
-    (51, 53),
-    (23, 28),
-    (35, 40),
-    (43, 45),
-    (13, 16),
-    (10, 12),
-    (23, 26),
-    (31, 33),
-    (14, 16),
-    (47, 49),
-    (31, 34),
-    (3, 4),
-    (42, 44),
-    (19, 20),
-    (33, 34),
-    (23, 25),
-    (11, 12),
-    (15, 16),
-    (7, 9),
-    (30, 32),
-    (38, 40),
-    (27, 28),
-    (34, 36),
-    (43, 44),
-    (51, 52),
-    (7, 8),
-    (45, 46),
-    (35, 37),
-    (39, 40),
-    (41, 42),
-    (9, 10),
-    (47, 48),
-    (23, 24),
-    (35, 36),
-    (31, 32),
-];
-
 /// Optimal small sorting networks (`N = 12, 16, 20`) used as leaf sorters.
 pub const SORT_12_39: &[(usize, usize)] = &[
     (0, 8),
@@ -1802,13 +1566,23 @@ pub fn col_double_lift(g: usize, d: usize, net: &[PGate]) -> Vec<PGate> {
 }
 
 /// Construct our promoted periodic cleanup network `F(g, d)` for powers of two `g >= 2, d >= 2`
-/// (and `g = 3, d = 3^m` via our SAT-proved optimal `F(3, 3)` kernel).
+/// (and `g = 3` for `d = 3^m` as well as skew-pruned `d ∈ {8, 16}` via our optimal `F(3, 3)` kernel).
 pub fn build_promoted_f(g: usize, d: usize) -> Vec<PGate> {
     if g == 3 {
+        if d == 8 {
+            // F(3, 9) handles skew <= 9 (so d = 8); C = 8, sigma = 20.
+            return build_promoted_f(3, 9);
+        }
+        if d == 16 {
+            // F(3, 27) minus its redundant leading gate (2, 52) (delta = 18 >= 16); C = 11, sigma = 47.
+            let f27 = build_promoted_f(3, 27);
+            debug_assert_eq!(f27[0], PGate::new(2, 52));
+            return f27[1..].to_vec();
+        }
         let mut cur = Vec::new();
         let mut rem = d;
         while rem > 1 {
-            assert!(rem % 3 == 0, "for g = 3, d must be a power of 3");
+            assert!(rem % 3 == 0, "for g = 3, d must be a power of 3 (or 8, 16)");
             cur = lift_row_stride(3, &cur, 3);
             cur.extend_from_slice(F3_3);
             rem /= 3;
@@ -1993,26 +1767,6 @@ fn q2_layer_on_wires(m: usize, wires: &[usize], out: &mut Vec<(usize, usize)>) {
     }
 }
 
-fn q3_layer_on_wires(m: usize, wires: &[usize], out: &mut Vec<(usize, usize)>) {
-    const Q3: &[(usize, usize)] = &[
-        (0, 1),
-        (2, 3),
-        (4, 5),
-        (6, 7),
-        (0, 2),
-        (1, 3),
-        (4, 6),
-        (5, 7),
-        (0, 4),
-        (1, 5),
-        (2, 6),
-        (3, 7),
-    ];
-    for r in 0..m {
-        apply_on_wires(Q3, &wires[8 * r..8 * r + 8], out);
-    }
-}
-
 fn row_sort_on_wires(
     g: usize,
     m: usize,
@@ -2180,37 +1934,158 @@ fn build_m16_8_base() -> (Vec<Vec<usize>>, Vec<(usize, usize)>) {
     (cols, gates)
 }
 
-/// Build the raw `M_16(16)` base kernel (`16 * SORT_16_60 + 4 * M8_C8_8_221_13 + YOUNG4_16X16_OPT`).
-fn build_m16_16_base() -> (Vec<Vec<usize>>, Vec<(usize, usize)>) {
-    let cols: Vec<Vec<usize>> = (0..16)
-        .map(|c| (0..16).map(|r| wire_256_qsplit(r, c)).collect())
+/// Build the raw `M_8(16)` base kernel (`16 * SORT_8_19 + Y8_16_625_18 = 929` gates, `D = 24`)
+/// via Young-diagram transposition of `Y(8, 16)`.
+fn build_m8_16_base() -> (Vec<Vec<usize>>, Vec<(usize, usize)>) {
+    let cols: Vec<Vec<usize>> = (0..8)
+        .map(|r| (0..16).map(|c| 16 * r + c).collect())
         .collect();
-    let mut gates = Vec::with_capacity(960 + 884 + YOUNG4_16X16_OPT.len());
+    let mut gates = Vec::with_capacity(304 + Y8_16_625_18.len());
+    for c in 0..16 {
+        let col_w: Vec<usize> = (0..8).map(|r| 16 * r + c).collect();
+        apply_on_wires(SORT_8_19, &col_w, &mut gates);
+    }
+    gates.extend_from_slice(Y8_16_625_18);
+    (cols, gates)
+}
+
+/// Build the raw `M_3(16)` base kernel (`16 * SORT_3_3 + F(3, 16; 16) = 177` gates, `D = 13`).
+fn build_m3_16_base() -> (Vec<Vec<usize>>, Vec<(usize, usize)>) {
+    let cols: Vec<Vec<usize>> = (0..3)
+        .map(|t| (0..16).map(|r| 3 * r + t).collect())
+        .collect();
+    let f3_16 = build_promoted_f(3, 16);
+    let mut gates = Vec::with_capacity(48 + 129);
     for r in 0..16 {
+        let rw = [3 * r, 3 * r + 1, 3 * r + 2];
+        apply_on_wires(SORT_3_3, &rw, &mut gates);
+    }
+    gates.extend(instantiate_f(3, 16, &f3_16));
+    (cols, gates)
+}
+
+/// Analytic Diagonal-Clamp 4-quadrant Young-diagram merger for any `2d × 2d` Young diagram
+/// (`R = q` rows of 4 quarters, `N = 4q` wires, `d = 2^k`):
+/// `(3, 4d - 3) + (1, 1) + F(4, d)` achieves `(4 log2 d + 2) q - (d + sigma(4, d))`,
+/// strictly dominating `2*F(2, d) + F(2, 2d)` (`sigma = 4d - 3`) for every `d = 2^k` (`k >= 2`)!
+#[allow(dead_code)]
+pub fn build_young4_diag_clamp(d: usize, q: usize) -> Vec<(usize, usize)> {
+    let n = 4 * q;
+    let mut out = Vec::with_capacity((4 * d.ilog2() as usize + 2) * q);
+    for r in 0..q.saturating_sub(d) {
+        out.push((4 * r + 3, 4 * (r + d)));
+    }
+    for r in 0..q {
+        out.push((4 * r + 1, 4 * r + 2));
+    }
+    let f4 = build_promoted_f(4, d);
+    out.extend(instantiate_f(4, q, &f4));
+    debug_assert!(out.iter().all(|&(a, b)| a < b && b < n));
+    out
+}
+
+/// Parametric Corner-Spliced `Young4(2a × 16)` merger for ANY `r_target >= 40` (`a >= 5`),
+/// transferring `YOUNG4_16X16_OPT`'s exact `-32`-gate coupled corner compression onto any
+/// `(2a × 16)` Young diagram (`L = 14 * r_target - 61`, `D = 10`; `499` for `10×16`,
+/// `611` for `12×16`, `723` for `14×16`, `835` for `16×16`).
+pub fn splice_young4_16(r_target: usize) -> Vec<(usize, usize)> {
+    if r_target == 64 {
+        return YOUNG4_16X16_OPT.to_vec();
+    }
+    assert!(r_target >= 36, "splice_young4_16 requires r_target >= 36");
+    let mut wire_d = [0usize; 256];
+    let mut by_layer: Vec<Vec<(usize, usize)>> = vec![Vec::new(); 16];
+    for &(a, b) in YOUNG4_16X16_OPT {
+        let lv = wire_d[a].max(wire_d[b]);
+        by_layer[lv].push((a, b));
+        wire_d[a] = lv + 1;
+        wire_d[b] = lv + 1;
+    }
+    // Extract exact interior row-20 periodic 14-gate template by layer
+    let mut row20_by_lv: Vec<Vec<(usize, usize)>> = vec![Vec::new(); 16];
+    for lv in 0..16 {
+        for &(a, b) in &by_layer[lv] {
+            if (80..84).contains(&a) {
+                row20_by_lv[lv].push((a - 80, b - a));
+            }
+        }
+    }
+    let top_rows = 16usize;
+    let bot_rows_orig = 20usize;
+    let bot_cut = 256 - 4 * bot_rows_orig;
+    let shift = 4isize * (r_target as isize - 64);
+    let mut out = Vec::with_capacity(14 * r_target - 61);
+    for lv in 0..16 {
+        for &(a, b) in &by_layer[lv] {
+            if a < 4 * top_rows {
+                out.push((a, b));
+            }
+        }
+        for r in top_rows..(r_target - bot_rows_orig) {
+            for &(u, s) in &row20_by_lv[lv] {
+                out.push((4 * r + u, 4 * r + u + s));
+            }
+        }
+        for &(a, b) in &by_layer[lv] {
+            if a >= bot_cut {
+                out.push(((a as isize + shift) as usize, (b as isize + shift) as usize));
+            }
+        }
+    }
+    out
+}
+
+/// Build the raw `M_16(2 * half_m)` base kernel via 2D Young-Diagram Quarter-Split
+/// for `half_m ∈ {5, 6, 7, 8}` (`m ∈ {10, 12, 14, 16}`):
+/// `m * SORT_16_60 + 4 * Y(half_m, 8) + splice_young4_16(8 * half_m)`
+/// (`1,543`, `1,911`, `2,295`, `2,679` gates respectively!).
+fn build_m16_young_quarter(half_m: usize) -> (Vec<Vec<usize>>, Vec<(usize, usize)>) {
+    let m = 2 * half_m;
+    let sub_y: &[(usize, usize)] = match half_m {
+        5 => Y5_8_111_13,
+        6 => Y6_8_145_13,
+        7 => Y7_8_183_13,
+        8 => M8_C8_8_221_13,
+        _ => panic!("unsupported half_m={half_m}"),
+    };
+    let cols: Vec<Vec<usize>> = (0..16)
+        .map(|c| (0..m).map(|r| wire_256_qsplit(r, c)).collect())
+        .collect();
+    let y4 = splice_young4_16(8 * half_m);
+    let mut gates = Vec::with_capacity(60 * m + 4 * sub_y.len() + y4.len());
+    for r in 0..m {
         let rw: Vec<usize> = (0..16).map(|c| wire_256_qsplit(r, c)).collect();
         apply_on_wires(SORT_16_60, &rw, &mut gates);
     }
     for pr in 0..2 {
         for pc in 0..2 {
-            let mut sub = Vec::with_capacity(64);
-            for rp in 0..8 {
+            let mut sub = Vec::with_capacity(8 * half_m);
+            for rp in 0..half_m {
                 for cp in 0..8 {
                     sub.push(4 * (8 * rp + cp) + 2 * pc + pr);
                 }
             }
-            apply_on_wires(M8_C8_8_221_13, &sub, &mut gates);
+            apply_on_wires(sub_y, &sub, &mut gates);
         }
     }
-    gates.extend_from_slice(YOUNG4_16X16_OPT);
+    gates.extend(y4);
     (cols, gates)
+}
+
+/// Build the raw `M_16(16)` base kernel (`16 * SORT_16_60 + 4 * M8_C8_8_221_13 + YOUNG4_16X16_OPT`).
+fn build_m16_16_base() -> (Vec<Vec<usize>>, Vec<(usize, usize)>) {
+    build_m16_young_quarter(8)
 }
 
 /// Row-prune `drop_rows` trailing rows of constant `1`s from a base `M_16(base_m)` merger.
 fn build_m16_row_pruned(base_m: usize, drop_rows: usize) -> (Vec<Vec<usize>>, Vec<(usize, usize)>) {
-    let (base_cols, base_gates) = if base_m == 8 {
-        build_m16_8_base()
-    } else {
-        build_m16_16_base()
+    let (base_cols, base_gates) = match base_m {
+        8 => build_m16_8_base(),
+        10 => build_m16_young_quarter(5),
+        12 => build_m16_young_quarter(6),
+        14 => build_m16_young_quarter(7),
+        16 => build_m16_young_quarter(8),
+        _ => panic!("unsupported base_m={base_m}"),
     };
     let w = 16 * base_m;
     let m = base_m - drop_rows;
@@ -2265,17 +2140,21 @@ impl MgTable {
         let mut tdel: [Vec<Vec<usize>>; 4] = Default::default();
         let mut bdel: [Vec<Vec<usize>>; 4] = Default::default();
 
-        // Exact sizes of row-pruned M_16(7), M_16(14), M_16(15)
-        let (_, m16_7_g) = build_m16_row_pruned(8, 1);
-        let (_, m16_14_g) = build_m16_row_pruned(16, 2);
-        let (_, m16_15_g) = build_m16_row_pruned(16, 1);
-        let m16_7_len = m16_7_g.len();
-        let m16_14_len = m16_14_g.len();
-        let m16_15_len = m16_15_g.len();
-        let m16_7_dep = compute_depth_pairs(16 * 7, &m16_7_g);
-        let m16_14_dep = compute_depth_pairs(16 * 14, &m16_14_g);
-        let m16_15_dep = compute_depth_pairs(16 * 15, &m16_15_g);
-        let y16_dep = compute_depth_pairs(256, YOUNG4_16X16_OPT);
+        // Exact sizes & depths of ALL M_16(5..=16) base kernels (direct Young Quarter-Split + 1-row pruned!)
+        let m16_base_specs: [(usize, MgBuilt); 12] = [
+            (5, build_m16_row_pruned(8, 3)),
+            (6, build_m16_row_pruned(8, 2)),
+            (7, build_m16_row_pruned(8, 1)),
+            (8, build_m16_8_base()),
+            (9, build_m16_row_pruned(10, 1)),
+            (10, build_m16_young_quarter(5)),
+            (11, build_m16_row_pruned(12, 1)),
+            (12, build_m16_young_quarter(6)),
+            (13, build_m16_row_pruned(14, 1)),
+            (14, build_m16_young_quarter(7)),
+            (15, build_m16_row_pruned(16, 1)),
+            (16, build_m16_16_base()),
+        ];
 
         for (gi, &g) in gs.iter().enumerate() {
             let max_m = (limit / g) + 3;
@@ -2300,7 +2179,10 @@ impl MgTable {
                 }
             };
             match g {
-                3 => set_base(1, SORT_3_3.len(), 3, &mut c_arr, &mut d_arr, &mut bd_arr),
+                3 => {
+                    set_base(1, SORT_3_3.len(), 3, &mut c_arr, &mut d_arr, &mut bd_arr);
+                    set_base(16, 48 + 129, 13, &mut c_arr, &mut d_arr, &mut bd_arr);
+                }
                 4 => {
                     set_base(1, SORT_4_5.len(), 3, &mut c_arr, &mut d_arr, &mut bd_arr);
                     set_base(
@@ -2379,14 +2261,6 @@ impl MgTable {
                         &mut bd_arr,
                     );
                     set_base(
-                        3,
-                        36 + M8_Q3_3_66.len(),
-                        15,
-                        &mut c_arr,
-                        &mut d_arr,
-                        &mut bd_arr,
-                    );
-                    set_base(
                         4,
                         48 + M8_Q3_4_97_9.len(),
                         12,
@@ -2396,24 +2270,24 @@ impl MgTable {
                     );
                     set_base(
                         5,
-                        60 + M8_Q3_5_152.len(),
-                        20,
+                        95 + Y5_8_111_13.len(),
+                        19,
                         &mut c_arr,
                         &mut d_arr,
                         &mut bd_arr,
                     );
                     set_base(
                         6,
-                        72 + M8_Q3_6_192.len(),
-                        21,
+                        114 + Y6_8_145_13.len(),
+                        19,
                         &mut c_arr,
                         &mut d_arr,
                         &mut bd_arr,
                     );
                     set_base(
                         7,
-                        84 + M8_Q3_7_232.len(),
-                        21,
+                        133 + Y7_8_183_13.len(),
+                        19,
                         &mut c_arr,
                         &mut d_arr,
                         &mut bd_arr,
@@ -2426,42 +2300,21 @@ impl MgTable {
                         &mut d_arr,
                         &mut bd_arr,
                     );
+                    set_base(
+                        16,
+                        304 + Y8_16_625_18.len(),
+                        24,
+                        &mut c_arr,
+                        &mut d_arr,
+                        &mut bd_arr,
+                    );
                 }
                 16 => {
                     set_base(1, SORT_16_60.len(), 10, &mut c_arr, &mut d_arr, &mut bd_arr);
-                    set_base(7, m16_7_len, m16_7_dep, &mut c_arr, &mut d_arr, &mut bd_arr);
-                    set_base(
-                        8,
-                        480 + Y8_16_625_18.len(),
-                        28,
-                        &mut c_arr,
-                        &mut d_arr,
-                        &mut bd_arr,
-                    );
-                    set_base(
-                        14,
-                        m16_14_len,
-                        m16_14_dep,
-                        &mut c_arr,
-                        &mut d_arr,
-                        &mut bd_arr,
-                    );
-                    set_base(
-                        15,
-                        m16_15_len,
-                        m16_15_dep,
-                        &mut c_arr,
-                        &mut d_arr,
-                        &mut bd_arr,
-                    );
-                    set_base(
-                        16,
-                        960 + 884 + YOUNG4_16X16_OPT.len(),
-                        23 + y16_dep,
-                        &mut c_arr,
-                        &mut d_arr,
-                        &mut bd_arr,
-                    );
+                    for (m, (_, gs)) in &m16_base_specs {
+                        let dep = compute_depth_pairs(16 * *m, gs);
+                        set_base(*m, gs.len(), dep, &mut c_arr, &mut d_arr, &mut bd_arr);
+                    }
                 }
                 _ => unreachable!(),
             }
@@ -2471,16 +2324,8 @@ impl MgTable {
                 if bd_arr[m] != 0 || c_arr[m] >= usize::MAX / 8 {
                     continue;
                 }
-                let (bcols, bgates) = if g == 16 && m == 8 {
-                    build_m16_8_base()
-                } else if g == 16 && m == 16 {
-                    build_m16_16_base()
-                } else if g == 16 && m == 7 {
-                    build_m16_row_pruned(8, 1)
-                } else if g == 16 && m == 14 {
-                    build_m16_row_pruned(16, 2)
-                } else if g == 16 && m == 15 {
-                    build_m16_row_pruned(16, 1)
+                let (bcols, bgates) = if g == 16 && (5..=16).contains(&m) {
+                    m16_base_specs[m - 5].1.clone()
                 } else {
                     let wires: Vec<usize> = (0..(g * m)).collect();
                     build_mg_plan(g, m, &wires)
@@ -2505,7 +2350,12 @@ impl MgTable {
             }
 
             // Precompute F(d, g) templates, depths, and exact residue-split/top/bot deletion tables!
-            let cand_ds: &[usize] = if g == 3 { &[3] } else { &[2, 4, 8, 16] };
+            let cand_ds: &[usize] = match g {
+                3 => &[3],
+                4 => &[2, 4, 8, 16],
+                8 | 16 => &[2, 3, 4, 8, 16],
+                _ => unreachable!(),
+            };
             let mut f_info = Vec::new();
             for &d in cand_ds {
                 let tmpl = build_promoted_f(d, g);
@@ -2675,16 +2525,26 @@ fn build_mg_general_raw(g: usize, m: usize, table: &MgTable, memo: &mut MgMemo) 
             }
             (cols, raw_r)
         }
-    } else if g == 16 && m == 8 {
-        build_m16_8_base()
-    } else if g == 16 && m == 16 {
-        build_m16_16_base()
-    } else if g == 16 && m == 7 {
-        build_m16_row_pruned(8, 1)
-    } else if g == 16 && m == 14 {
-        build_m16_row_pruned(16, 2)
-    } else if g == 16 && m == 15 {
-        build_m16_row_pruned(16, 1)
+    } else if g == 3 && m == 16 {
+        build_m3_16_base()
+    } else if g == 8 && m == 16 {
+        build_m8_16_base()
+    } else if g == 16 && (5..=16).contains(&m) {
+        match m {
+            5 => build_m16_row_pruned(8, 3),
+            6 => build_m16_row_pruned(8, 2),
+            7 => build_m16_row_pruned(8, 1),
+            8 => build_m16_8_base(),
+            9 => build_m16_row_pruned(10, 1),
+            10 => build_m16_young_quarter(5),
+            11 => build_m16_row_pruned(12, 1),
+            12 => build_m16_young_quarter(6),
+            13 => build_m16_row_pruned(14, 1),
+            14 => build_m16_young_quarter(7),
+            15 => build_m16_row_pruned(16, 1),
+            16 => build_m16_16_base(),
+            _ => unreachable!(),
+        }
     } else {
         let wires: Vec<usize> = (0..(g * m)).collect();
         build_mg_plan(g, m, &wires)
@@ -2698,6 +2558,7 @@ fn build_mg_general_raw(g: usize, m: usize, table: &MgTable, memo: &mut MgMemo) 
 fn mg_best_plan(g: usize, m: usize) -> Option<(usize, usize)> {
     match (g, m) {
         (3, 1) => return Some((SORT_3_3.len(), 0)),
+        (3, 16) => return Some((48 + 129, 0)),
         (4, 1) => return Some((SORT_4_5.len(), 0)),
         (4, 3) => return Some((4 * 3 + M4_Q2_3_15.len(), 0)),
         (4, 4) => return Some((4 * 4 + M4_Q2_4_25.len(), 0)),
@@ -2709,25 +2570,29 @@ fn mg_best_plan(g: usize, m: usize) -> Option<(usize, usize)> {
         (4, 15) => return Some((5 * 15 + M4_C4_15_184.len(), 0)),
         (8, 1) => return Some((SORT_8_19.len(), 0)),
         (8, 2) => return Some((M8_NONE_2_52.len(), 0)),
-        (8, 3) => return Some((12 * 3 + M8_Q3_3_66.len(), 0)),
         (8, 4) => return Some((12 * 4 + M8_Q3_4_97_9.len(), 0)),
-        (8, 5) => return Some((12 * 5 + M8_Q3_5_152.len(), 0)),
-        (8, 6) => return Some((12 * 6 + M8_Q3_6_192.len(), 0)),
-        (8, 7) => return Some((12 * 7 + M8_Q3_7_232.len(), 0)),
+        (8, 5) => return Some((19 * 5 + Y5_8_111_13.len(), 0)),
+        (8, 6) => return Some((19 * 6 + Y6_8_145_13.len(), 0)),
+        (8, 7) => return Some((19 * 7 + Y7_8_183_13.len(), 0)),
         (8, 8) => return Some((19 * 8 + M8_C8_8_221_13.len(), 0)),
+        (8, 16) => return Some((304 + Y8_16_625_18.len(), 0)),
         (16, 1) => return Some((SORT_16_60.len(), 0)),
+        (16, 8) => return Some((480 + Y8_16_625_18.len(), 0)),
+        (16, 10) => return Some((600 + 4 * Y5_8_111_13.len() + 499, 0)),
+        (16, 12) => return Some((720 + 4 * Y6_8_145_13.len() + 611, 0)),
+        (16, 14) => return Some((840 + 4 * Y7_8_183_13.len() + 723, 0)),
+        (16, 16) => return Some((960 + 4 * M8_C8_8_221_13.len() + YOUNG4_16X16_OPT.len(), 0)),
         _ => {}
     }
-    let cand_ds: &[usize] = if g == 3 { &[3, 9, 27] } else { &[2, 4, 8, 16] };
+    let cand_ds: &[usize] = match g {
+        3 => &[3],
+        4 => &[2, 4, 8, 16],
+        8 | 16 => &[2, 3, 4, 8, 16],
+        _ => unreachable!(),
+    };
     let mut best: Option<(usize, usize)> = None;
     for &d in cand_ds {
         if !m.is_multiple_of(d) || d >= m * 2 {
-            continue;
-        }
-        if d == 3 && g != 3 {
-            continue;
-        }
-        if g == 3 && d != 3 {
             continue;
         }
         if let Some((sub_cost, _)) = mg_best_plan(g, m / d) {
@@ -2805,6 +2670,29 @@ fn build_mg_plan(g: usize, m: usize, wires: &[usize]) -> (Vec<Vec<usize>>, Vec<(
             apply_on_wires(M8_Q3_4_97_9, wires, &mut gates);
             return (cols, gates);
         }
+        // Non-row-major standard-form base kernels mapped onto `wires`:
+        if (g == 3 && m == 16)
+            || (g == 8 && m == 16)
+            || (g == 16 && matches!(m, 8 | 10 | 12 | 14 | 16))
+        {
+            let (bcols, bgates) = match (g, m) {
+                (3, 16) => build_m3_16_base(),
+                (8, 16) => build_m8_16_base(),
+                (16, 8) => build_m16_8_base(),
+                (16, 10) => build_m16_young_quarter(5),
+                (16, 12) => build_m16_young_quarter(6),
+                (16, 14) => build_m16_young_quarter(7),
+                (16, 16) => build_m16_16_base(),
+                _ => unreachable!(),
+            };
+            let cols: Vec<Vec<usize>> = bcols
+                .into_iter()
+                .map(|col| col.into_iter().map(|idx| wires[idx]).collect())
+                .collect();
+            let mut gates = Vec::with_capacity(bgates.len());
+            apply_on_wires(&bgates, wires, &mut gates);
+            return (cols, gates);
+        }
         let cols: Vec<Vec<usize>> = (0..g)
             .map(|c| (0..m).map(|r| wires[r * g + c]).collect())
             .collect();
@@ -2835,20 +2723,16 @@ fn build_mg_plan(g: usize, m: usize, wires: &[usize]) -> (Vec<Vec<usize>>, Vec<(
             }
             (8, 1) => apply_on_wires(SORT_8_19, wires, &mut gates),
             (8, 2) => apply_on_wires(M8_NONE_2_52, wires, &mut gates),
-            (8, 3 | 5 | 6 | 7) => {
-                let q3_net = match m {
-                    3 => M8_Q3_3_66,
-                    5 => M8_Q3_5_152,
-                    6 => M8_Q3_6_192,
-                    7 => M8_Q3_7_232,
+            (8, 5..=8) => {
+                let y_net = match m {
+                    5 => Y5_8_111_13,
+                    6 => Y6_8_145_13,
+                    7 => Y7_8_183_13,
+                    8 => M8_C8_8_221_13,
                     _ => unreachable!(),
                 };
-                q3_layer_on_wires(m, wires, &mut gates);
-                apply_on_wires(q3_net, wires, &mut gates);
-            }
-            (8, 8) => {
-                row_sort_on_wires(8, 8, SORT_8_19, wires, &mut gates);
-                apply_on_wires(M8_C8_8_221_13, wires, &mut gates);
+                row_sort_on_wires(8, m, SORT_8_19, wires, &mut gates);
+                apply_on_wires(y_net, wires, &mut gates);
             }
             (16, 1) => apply_on_wires(SORT_16_60, wires, &mut gates),
             _ => unreachable!(),
@@ -3086,7 +2970,10 @@ fn exact_leaf(n: usize) -> Option<&'static [(usize, usize)]> {
         32 => Some(SORT_32_185),
         61 => Some(SORT_61_496_23),
         64 => Some(SORT_64_521_20),
+        96 => Some(SORT_96_959_28),
         128 => Some(SORT_128_1410),
+        160 => Some(SORT_160_1971_36),
+        192 => Some(SORT_192_2529_37),
         _ => None,
     }
 }
@@ -3112,12 +2999,17 @@ fn pareto_leaves(n: usize) -> Vec<ParetoLeaf> {
         16 => vec![(60, 10, SORT_16_60), (61, 9, SORT_16_61_9)],
         20 => vec![(91, 12, SORT_20_91)],
         32 => vec![(185, 14, SORT_32_185)],
+        48 => vec![(361, 19, SORT_48_361_19)],
+        56 => vec![(445, 20, SORT_56_445_20)],
         58 => vec![(475, 19, SORT_58_475_19)],
         59 => vec![(484, 19, SORT_59_484_19)],
         60 => vec![(491, 19, SORT_60_491_19)],
         61 => vec![(496, 23, SORT_61_496_23)],
         64 => vec![(521, 20, SORT_64_521_20)],
+        96 => vec![(959, 28, SORT_96_959_28)],
         128 => vec![(1411, 32, SORT_128_1411_32)],
+        160 => vec![(1971, 36, SORT_160_1971_36)],
+        192 => vec![(2529, 37, SORT_192_2529_37)],
         _ => Vec::new(),
     }
 }
@@ -3298,7 +3190,7 @@ impl CachedMerger {
 
 fn collect_mergers_up_to(limit: usize) -> Vec<CachedMerger> {
     let mut mergers = Vec::new();
-    let cap = limit.min(800);
+    let cap = limit.min(1024);
     for g in [3usize, 4, 8, 16] {
         let max_pad = if cap <= 256 { 3 * g } else { 2 * g }.min(48);
         let max_m = (cap + max_pad) / g;
@@ -3369,12 +3261,17 @@ fn compute_universal_dp(
                 }
                 p *= 2;
             }
-            for step in [16usize, 32, 48, 64, 128, 192, 256, 384, 512, 768, 1024] {
-                if step <= n / 2 {
-                    splits.push(step);
-                }
+            let mut step = 32usize;
+            while step <= n / 2 {
+                splits.push(step);
                 if n > step && n - step <= n / 2 {
                     splits.push(n - step);
+                }
+                step += 32;
+            }
+            for step in [16usize, 48] {
+                if step <= n / 2 {
+                    splits.push(step);
                 }
             }
             for a in splits {
@@ -3647,8 +3544,24 @@ enum ParetoPlan {
     Young256MinSize,
     Young256MinDepth,
     Young512MinSize,
-    TwoWay { a: usize, ia: usize, ib: usize },
-    MultiWayExact { g: usize, m: usize, im: usize },
+    TwoWay {
+        a: usize,
+        ia: usize,
+        ib: usize,
+    },
+    MultiWayExact {
+        g: usize,
+        m: usize,
+        im: usize,
+    },
+    MultiWayColPad {
+        g: usize,
+        m: usize,
+        k_top: usize,
+        k_bot: usize,
+        i_full: usize,
+        i_short: usize,
+    },
 }
 
 fn compute_pareto_dp(max_n: usize) -> (Vec<Vec<ParetoEntry>>, MgTable) {
@@ -3695,7 +3608,15 @@ fn compute_pareto_dp(max_n: usize) -> (Vec<Vec<ParetoEntry>>, MgTable) {
                 }
                 p *= 2;
             }
-            for step in [16usize, 32, 64, 128, 256, 512, 1024] {
+            let mut step = 32usize;
+            while step <= n / 2 {
+                s.push(step);
+                if n > step && n - step <= n / 2 {
+                    s.push(n - step);
+                }
+                step += 32;
+            }
+            for step in [16usize, 48] {
                 if step <= n / 2 {
                     s.push(step);
                 }
@@ -3718,14 +3639,14 @@ fn compute_pareto_dp(max_n: usize) -> (Vec<Vec<ParetoEntry>>, MgTable) {
                 }
             }
         }
-        // Exact multi-way `g * m == n` transitions across ALL Pareto points of `m`!
+        // Multi-way `M_g(m)` transitions (exact AND column-padded `k = g*m - n < g`) across ALL Pareto points!
         for &g in &[3usize, 4, 8, 16] {
-            if !n.is_multiple_of(g) || n < 8 {
+            let m = n.div_ceil(g);
+            if g * m < 8 || m >= n {
                 continue;
             }
-            let m = n / g;
             let gi = MgTable::g_idx(g);
-            if m < 1 || m >= mg_table.cost[gi].len() {
+            if m >= mg_table.cost[gi].len() {
                 continue;
             }
             let ml = mg_table.cost[gi][m];
@@ -3733,8 +3654,46 @@ fn compute_pareto_dp(max_n: usize) -> (Vec<Vec<ParetoEntry>>, MgTable) {
             if ml >= usize::MAX / 8 || md >= usize::MAX / 8 {
                 continue;
             }
-            for (im, &(lm, dm, _)) in front[m].iter().enumerate() {
-                cands.push((g * lm + ml, dm + md, ParetoPlan::MultiWayExact { g, m, im }));
+            let k = g * m - n;
+            if k == 0 {
+                for (im, &(lm, dm, _)) in front[m].iter().enumerate() {
+                    cands.push((g * lm + ml, dm + md, ParetoPlan::MultiWayExact { g, m, im }));
+                }
+            } else {
+                let d = mg_table.best_d[gi][m];
+                let allow_both = d > 0 && m >= 2 * d;
+                let mut best_del = 0usize;
+                let mut best_kt = 0usize;
+                let mut best_kb = k;
+                for k_top in 0..=k {
+                    let k_bot = k - k_top;
+                    if !allow_both && k_top > 0 && k_bot > 0 {
+                        continue;
+                    }
+                    let del = mg_table.tdel[gi][m][k_top] + mg_table.bdel[gi][m][k_bot];
+                    if del >= best_del {
+                        best_del = del;
+                        best_kt = k_top;
+                        best_kb = k_bot;
+                    }
+                }
+                let merge_l = ml.saturating_sub(best_del);
+                for (i_full, &(lf, df, _)) in front[m].iter().enumerate() {
+                    for (i_short, &(ls, ds, _)) in front[m - 1].iter().enumerate() {
+                        cands.push((
+                            (g - k) * lf + k * ls + merge_l,
+                            df.max(ds) + md,
+                            ParetoPlan::MultiWayColPad {
+                                g,
+                                m,
+                                k_top: best_kt,
+                                k_bot: best_kb,
+                                i_full,
+                                i_short,
+                            },
+                        ));
+                    }
+                }
             }
         }
         // Single O(k log k) Pareto filter: sort by (size asc, depth asc), keep strictly decreasing depth!
@@ -3793,6 +3752,47 @@ fn materialize_pareto_point(
             full.extend(raw_m);
             to_standard_form(n, &full)
         }
+        ParetoPlan::MultiWayColPad {
+            g,
+            m,
+            k_top,
+            k_bot,
+            i_full,
+            i_short,
+        } => {
+            let (cols, raw_m) = build_mg_general_raw(g, m, mg_table, mg_memo);
+            let w = g * m;
+            let mut const_vals = vec![0i8; w];
+            let mut full_raw = Vec::with_capacity(raw_m.len() + g * m * 8);
+            let sub_full = if g > k_top + k_bot && m >= 2 {
+                materialize_pareto_point(m, i_full, front, mg_table, mg_memo)
+            } else {
+                Vec::new()
+            };
+            let sub_short = if k_top + k_bot > 0 && m >= 3 {
+                materialize_pareto_point(m - 1, i_short, front, mg_table, mg_memo)
+            } else {
+                Vec::new()
+            };
+            for (c, col) in cols.iter().enumerate() {
+                if c < k_top {
+                    const_vals[col[0]] = -1;
+                    if m >= 3 {
+                        apply_on_wires(&sub_short, &col[1..], &mut full_raw);
+                    }
+                } else if c >= g - k_bot {
+                    const_vals[col[m - 1]] = 1;
+                    if m >= 3 {
+                        apply_on_wires(&sub_short, &col[..m - 1], &mut full_raw);
+                    }
+                } else if m >= 2 {
+                    apply_on_wires(&sub_full, col, &mut full_raw);
+                }
+            }
+            full_raw.extend(raw_m);
+            let (_, raw_r, _) = prune_multi_const_raw(w, &full_raw, &const_vals);
+            to_standard_form(n, &raw_r)
+        }
     }
 }
 
@@ -3813,6 +3813,7 @@ pub fn universal_sort_pareto_frontier_with_sizes(
                 .collect();
             if n >= 2 && out.first().is_none_or(|p| min_sizes[n] < p.size) {
                 let est_d = out.first().map_or(batcher_oe_sort_depth(n), |p| p.depth);
+                out.retain(|p| p.depth < est_d);
                 out.insert(
                     0,
                     ParetoPoint {
@@ -4050,6 +4051,160 @@ mod tests {
     }
 
     #[test]
+    fn young4_diag_clamp_and_new_kernels_exhaustive() {
+        // 1. Diagonal-Clamp Periodic Young4: (3, 4d-3) + (1, 1) + F(4, d)
+        //    strictly beats 2*F(2,d) + F(2,2d) (sigma = 4d - 3) for every d = 2^k, k >= 2!
+        assert_eq!(build_young4_diag_clamp(4, 16).len(), 10 * 16 - (4 + 11)); // 145 < 147 (sigma 15 vs 13)
+        assert_eq!(build_young4_diag_clamp(8, 64).len(), 14 * 64 - (8 + 25)); // 863 < 867 (sigma 33 vs 29)
+        assert_eq!(build_young4_diag_clamp(16, 256).len(), 18 * 256 - (16 + 55)); // 4537 < 4547 (sigma 71 vs 61)
+        assert_eq!(
+            build_young4_diag_clamp(32, 1024).len(),
+            22 * 1024 - (32 + 113)
+        ); // 22383 < 22403 (sigma 145 vs 125)
+
+        // Exhaustive verification of build_young4_diag_clamp(d=4, q=16) on ALL 4-quarter Young states!
+        let dc4 = build_young4_diag_clamp(4, 16);
+        let mut tested = 0usize;
+        for z00 in 0..=16usize {
+            for z11 in z00.saturating_sub(8)..=z00 {
+                let lo = z00.saturating_sub(4).max(z11);
+                let hi = (z11 + 4).min(z00);
+                for z01 in lo..=hi {
+                    for z10 in lo..=hi {
+                        tested += 1;
+                        let zs = [z00, z10, z01, z11];
+                        let mut bits = [0u8; 64];
+                        for (q, &z) in zs.iter().enumerate() {
+                            for r in z..16 {
+                                bits[4 * r + q] = 1;
+                            }
+                        }
+                        for &(a, b) in &dc4 {
+                            if bits[a] > bits[b] {
+                                bits.swap(a, b);
+                            }
+                        }
+                        assert!(bits.windows(2).all(|w| w[0] <= w[1]), "diag_clamp d=4 fail");
+                    }
+                }
+            }
+        }
+        assert!(tested > 1000);
+
+        // 2. Parametric Corner-Spliced Young4(2a x 16): exact 14*R - 61 and 0 fails on 10x16 (R=40)!
+        for (r_target, exp_len) in [(40usize, 499), (48, 611), (56, 723), (64, 835)] {
+            let y4 = splice_young4_16(r_target);
+            assert_eq!(y4.len(), exp_len, "splice_young4_16({r_target})");
+            assert_eq!(compute_depth_pairs(4 * r_target, &y4), 10);
+        }
+        let y4_10 = splice_young4_16(40);
+        // Enumerate 100% of exact reachable (z00, z10, z01, z11) tuples of a 10x16 Young diagram
+        // (rows r=0..10 with 16 >= len[0] >= ... >= len[9] >= 0; 8,007 exact tuples!).
+        let mut reachable = std::collections::HashSet::new();
+        let mut dp_cur: std::collections::HashSet<(usize, usize, usize, usize, usize)> =
+            std::collections::HashSet::new();
+        dp_cur.insert((16, 0, 0, 0, 0));
+        for _pair in 0..5 {
+            let mut dp_nxt = std::collections::HashSet::new();
+            for &(prev_c, z00, z10, z01, z11) in &dp_cur {
+                for ce in 0..=prev_c {
+                    for co in 0..=ce {
+                        dp_nxt.insert((
+                            co,
+                            z00 + ce.div_ceil(2),
+                            z10 + co.div_ceil(2),
+                            z01 + ce / 2,
+                            z11 + co / 2,
+                        ));
+                    }
+                }
+            }
+            dp_cur = dp_nxt;
+        }
+        for (_, z00, z10, z01, z11) in dp_cur {
+            reachable.insert((z00, z10, z01, z11));
+        }
+        assert_eq!(reachable.len(), 8007);
+        for (z00, z10, z01, z11) in reachable {
+            let zs = [z00, z10, z01, z11];
+            let mut bits = [0u8; 160];
+            for (q, &z) in zs.iter().enumerate() {
+                for r in z..40 {
+                    bits[4 * r + q] = 1;
+                }
+            }
+            for &(a, b) in &y4_10 {
+                if bits[a] > bits[b] {
+                    bits.swap(a, b);
+                }
+            }
+            assert!(
+                bits.windows(2).all(|w| w[0] <= w[1]),
+                "splice_young4_16(40) fail on {zs:?}"
+            );
+        }
+
+        // 3. Exhaustive check of Y5_8_111_13, Y6_8_145_13, Y7_8_183_13 on 100% of C(a+8, a) states!
+        fn check_young_a_8(a: usize, net: &[(usize, usize)], exp_states: usize) {
+            let n = a * 8;
+            let mut count = 0usize;
+            fn dfs(
+                idx: usize,
+                a: usize,
+                prev: usize,
+                cur: &mut [usize],
+                net: &[(usize, usize)],
+                n: usize,
+                count: &mut usize,
+            ) {
+                if idx == a {
+                    *count += 1;
+                    let mut x = 0u64;
+                    for (r, &z) in cur.iter().enumerate() {
+                        for c in z..8 {
+                            x |= 1u64 << (r * 8 + c);
+                        }
+                    }
+                    for &(u, v) in net {
+                        if ((x >> u) & 1) > ((x >> v) & 1) {
+                            x ^= (1u64 << u) | (1u64 << v);
+                        }
+                    }
+                    let ones = x.count_ones() as usize;
+                    let targ = if ones == 0 {
+                        0u64
+                    } else if ones == 64 {
+                        u64::MAX
+                    } else {
+                        ((1u64 << ones) - 1) << (n - ones)
+                    };
+                    assert_eq!(x, targ, "Y({a},8) failed on {cur:?}");
+                    return;
+                }
+                for val in 0..=prev {
+                    cur[idx] = val;
+                    dfs(idx + 1, a, val, cur, net, n, count);
+                }
+            }
+            let mut cur = vec![0usize; a];
+            dfs(0, a, 8, &mut cur, net, n, &mut count);
+            assert_eq!(count, exp_states);
+        }
+        check_young_a_8(5, Y5_8_111_13, 1287);
+        check_young_a_8(6, Y6_8_145_13, 3003);
+        check_young_a_8(7, Y7_8_183_13, 6435);
+
+        // 4. Exhaustive check of skew-pruned F(3, 8) (C=8, sigma=20) and F(3, 16) (C=11, sigma=47)!
+        let f3_8 = build_promoted_f(3, 8);
+        assert_eq!((f3_8.len(), sigma(3, &f3_8)), (8, 20));
+        assert_eq!(verify_periodic_exhaustive(3, 8, &f3_8), 0);
+        let f3_16 = build_promoted_f(3, 16);
+        assert_eq!((f3_16.len(), sigma(3, &f3_16)), (11, 47));
+        assert_eq!(instantiate_f(3, 16, &f3_16).len(), 129);
+        assert_eq!(verify_periodic_exhaustive(3, 16, &f3_16), 0);
+    }
+
+    #[test]
     fn universal_sort_records_and_general_n_sanity() {
         // 1. Verify ALL benchmark upper bounds (up to N=1024) AND all N=2..=100 vs Batcher in ONE DP pass!
         let dp = universal_sort_dp_sizes(1024);
@@ -4062,15 +4217,21 @@ mod tests {
             (61, 496),
             (64, 521),
             (80, 741),
-            (96, 971),
+            (96, 959),
+            (100, 1035),
             (112, 1201),
             (128, 1409),
-            (160, 1979),
-            (192, 2541),
+            (160, 1971),
+            (192, 2529),
             (208, 2845),
-            (240, 3407),
+            (224, 3111),
+            (240, 3405),
             (256, 3639),
+            (320, 5101),
+            (384, 6507),
             (512, 9327),
+            (761, 16114),
+            (768, 16221),
             (1024, 23093),
         ] {
             assert!(dp[n] <= max_l, "DP S({n}) = {} > {max_l}", dp[n]);
@@ -4114,7 +4275,11 @@ mod tests {
             }
         }
 
-        // 3. Verify Dual-Objective Pareto MinDepth mode (Sort_256 D = 34 < Batcher D = 36!)
+        // 3. Verify Dual-Objective Pareto MinDepth mode (Sort_48 D=19, Sort_56 D=20, Sort_256 D=34!)
+        let d48 = build_universal_sort_mode(48, ConstructMode::MinDepth);
+        assert_eq!((d48.len(), compute_depth_pairs(48, &d48)), (361, 19));
+        let d56 = build_universal_sort_mode(56, ConstructMode::MinDepth);
+        assert_eq!((d56.len(), compute_depth_pairs(56, &d56)), (445, 20));
         let d256 = build_universal_sort_mode(256, ConstructMode::MinDepth);
         assert_eq!(compute_depth_pairs(256, &d256), 34);
         assert_eq!(d256.len(), 3743);

@@ -930,6 +930,300 @@ theorem residueSplit_colSkew (d q r t1 t2 : Nat) (col : Nat → Bool)
   countZeros1D_stride_bounds d (q + 1) t1 t2 (padColOnes (d * q + r) col) ht ht2
     (padColOnes_sorted (d * q + r) (d * (q + 1)) col hcol)
 
+/-! ### Part 11: Diagonal-Clamp Periodic Young4 Theorem & Skew-Pruned `F(3, 16)` Corollary -/
+
+/-- A 4-quarter Young-diagram zero profile `(z00, z10, z01, z11)` of skew `d` on `R` rows
+    (matching the 4-quarter bounds proved in `youngQuarterSplit_skew` when `r = c = d`). -/
+def IsYoung4Profile (d R : Nat) (z : Nat → Nat) : Prop :=
+  z 0 ≤ R ∧
+  z 1 ≤ z 0 ∧ z 0 ≤ z 1 + d ∧
+  z 2 ≤ z 0 ∧ z 0 ≤ z 2 + d ∧
+  z 3 ≤ z 1 ∧ z 1 ≤ z 3 + d ∧
+  z 3 ≤ z 2 ∧ z 2 ≤ z 3 + d
+
+/-- Diagonal-Clamp periodic Young4 network: `(3, 4d - 3) :: (1, 1) :: f4`. -/
+def diagClampNet (d : Nat) (f4 : List PGate) : List PGate :=
+  { u := 3, s := 4 * d - 3 } :: { u := 1, s := 1 } :: f4
+
+private theorem applyCEs_disjoint_range (n : Nat) (a b : Nat → Nat)
+    (hdisj : ∀ i j, i < n → j < n → a i ≠ b j ∧ (i ≠ j → a i ≠ a j ∧ b i ≠ b j))
+    (v : Nat → Bool) :
+    ∀ w, applyCEs ((List.range n).map fun k => (a k, b k)) v w =
+      match (List.range n).find? (fun k => decide (w = a k ∨ w = b k)) with
+      | none => v w
+      | some k => if w = a k then (v (a k) && v (b k)) else (v (a k) || v (b k)) := by
+  induction n generalizing v with
+  | zero => intro w; simp [applyCEs]
+  | succ m ih =>
+    intro w
+    rw [List.range_succ, List.map_append, applyCEs_append, List.map_cons, List.map_nil, applyCEs, applyCEs]
+    have hdisj_m : ∀ i j, i < m → j < m → a i ≠ b j ∧ (i ≠ j → a i ≠ a j ∧ b i ≠ b j) :=
+      fun i j hi hj => hdisj i j (by omega) (by omega)
+    have hprev := ih hdisj_m v
+    have hm_ne : ∀ i, i < m → a m ≠ a i ∧ a m ≠ b i ∧ b m ≠ a i ∧ b m ≠ b i := fun i hi =>
+      ⟨(hdisj m i (by omega) (by omega)).2 (by omega) |>.1,
+       (hdisj m i (by omega) (by omega)).1,
+       ((hdisj i m (by omega) (by omega)).1).symm,
+       (hdisj m i (by omega) (by omega)).2 (by omega) |>.2⟩
+    have hfind_none : ∀ u, (∀ i, i < m → u ≠ a i ∧ u ≠ b i) →
+        (List.range m).find? (fun k => decide (u = a k ∨ u = b k)) = none := fun u hu =>
+      List.find?_eq_none.mpr fun k hk => by
+        have hk' := List.mem_range.mp hk; have := hu k hk'; simp [this.1, this.2]
+    have ham_val : applyCEs ((List.range m).map fun k => (a k, b k)) v (a m) = v (a m) := by
+      rw [hprev (a m), hfind_none (a m) fun i hi => ⟨(hm_ne i hi).1, (hm_ne i hi).2.1⟩]
+    have hbm_val : applyCEs ((List.range m).map fun k => (a k, b k)) v (b m) = v (b m) := by
+      rw [hprev (b m), hfind_none (b m) fun i hi => ⟨(hm_ne i hi).2.2.1, (hm_ne i hi).2.2.2⟩]
+    have hfind_app : (List.range m ++ [m]).find? (fun k => decide (w = a k ∨ w = b k)) =
+        ((List.range m).find? (fun k => decide (w = a k ∨ w = b k))).or
+          ([m].find? (fun k => decide (w = a k ∨ w = b k))) := List.find?_append
+    rw [hfind_app]
+    cases hf : (List.range m).find? (fun k => decide (w = a k ∨ w = b k)) with
+    | some k =>
+      have hk_mem := List.mem_range.mp (List.mem_of_find?_eq_some hf)
+      have hk_pred : w = a k ∨ w = b k := by
+        have := List.find?_some hf; simpa [decide_eq_true_eq] using this
+      have hne_m : w ≠ a m ∧ w ≠ b m := by
+        have := hm_ne k hk_mem; rcases hk_pred with rfl | rfl <;> exact ⟨by omega, by omega⟩
+      simp only [applyCE, hne_m.1, hne_m.2, ↓reduceIte]
+      rw [hprev w, hf]; rfl
+    | none =>
+      simp only [Option.none_or, List.find?_cons]
+      by_cases hwa : w = a m
+      · subst hwa; simp only [true_or, decide_true, applyCE, ↓reduceIte, ham_val, hbm_val]
+      · by_cases hwb : w = b m
+        · subst hwb
+          have hne : b m ≠ a m := (hdisj m m (by omega) (by omega)).1.symm
+          simp only [or_true, decide_true, applyCE, hne, ↓reduceIte, ham_val, hbm_val]
+        · simp only [hwa, hwb, or_self, decide_false, List.find?_nil, applyCE, ↓reduceIte]
+          rw [hprev w, hf]
+
+private theorem applyPGate_diagClamp_profile (d R : Nat) (hd : 0 < d) (z : Nat → Nat)
+    (hz : IsYoung4Profile d R z) :
+    let z' : Nat → Nat := fun c =>
+      if c = 0 then min (z 0) (z 3 + d)
+      else if c = 3 then max (z 3) (z 0 - d)
+      else z c
+    ∀ w, w < 4 * R → applyPGate 4 R { u := 3, s := 4 * d - 3 } (ProfileInit 4 z) w = ProfileInit 4 z' w := by
+  intro z' w hw
+  have hgt_del : ({ u := 3, s := 4 * d - 3 } : PGate).delta 4 = d := by
+    simp only [PGate.delta]; omega
+  unfold applyPGate
+  rw [instantiateOne_eq_map 4 R (by omega), hgt_del]
+  have hmap : ((List.range (R - d)).map fun k => (3 + k * 4, 3 + k * 4 + (4 * d - 3))) =
+      ((List.range (R - d)).map fun k => (4 * k + 3, 4 * (k + d))) := by
+    congr 1; funext k; ext <;> omega
+  rw [hmap]
+  have hstep := applyCEs_disjoint_range (R - d) (fun k => 4 * k + 3) (fun k => 4 * (k + d))
+    (fun i j _ _ => ⟨by omega, fun hij => ⟨by omega, by omega⟩⟩) (ProfileInit 4 z) w
+  rw [hstep]
+  have hz0_le : z 0 ≤ R := hz.1
+  cases hf : (List.range (R - d)).find? (fun k => decide (w = 4 * k + 3 ∨ w = 4 * (k + d))) with
+  | some k =>
+    have hk_lt : k < R - d := List.mem_range.mp (List.mem_of_find?_eq_some hf)
+    have hk_pred : w = 4 * k + 3 ∨ w = 4 * (k + d) := by
+      have := List.find?_some hf; simpa [decide_eq_true_eq] using this
+    rcases hk_pred with rfl | rfl
+    · simp only [↓reduceIte, ProfileInit, z']
+      have hmod1 : (4 * k + 3) % 4 = 3 := by omega
+      have hdiv1 : (4 * k + 3) / 4 = k := by omega
+      have hmod2 : (4 * (k + d)) % 4 = 0 := by omega
+      have hdiv2 : (4 * (k + d)) / 4 = k + d := by omega
+      rw [hmod1, hdiv1, hmod2, hdiv2]; simp only [show (3 : Nat) ≠ 0 by omega, ↓reduceIte]
+      cases h1 : decide (z 3 ≤ k) <;> cases h2 : decide (z 0 ≤ k + d) <;>
+        cases h3 : decide (max (z 3) (z 0 - d) ≤ k) <;>
+        simp_all only [Bool.and_true, Bool.and_false, decide_eq_true_eq, decide_eq_false_iff_not] <;> omega
+    · have hne : 4 * (k + d) ≠ 4 * k + 3 := by omega
+      simp only [hne, ↓reduceIte, ProfileInit, z']
+      have hmod1 : (4 * k + 3) % 4 = 3 := by omega
+      have hdiv1 : (4 * k + 3) / 4 = k := by omega
+      have hmod2 : (4 * (k + d)) % 4 = 0 := by omega
+      have hdiv2 : (4 * (k + d)) / 4 = k + d := by omega
+      rw [hmod1, hdiv1, hmod2, hdiv2]; simp only [↓reduceIte]
+      cases h1 : decide (z 3 ≤ k) <;> cases h2 : decide (z 0 ≤ k + d) <;>
+        cases h3 : decide (min (z 0) (z 3 + d) ≤ k + d) <;>
+        simp_all only [Bool.or_true, Bool.or_false, decide_eq_true_eq, decide_eq_false_iff_not] <;> omega
+  | none =>
+    have hnone := List.find?_eq_none.mp hf
+    unfold ProfileInit; dsimp only [z']
+    by_cases hm0 : w % 4 = 0
+    · simp only [hm0, ↓reduceIte]
+      have hwd : w / 4 < d :=
+        Nat.lt_of_not_le fun hge => by
+          have hbad := hnone (w / 4 - d) (List.mem_range.mpr (by omega))
+          exact hbad (decide_eq_true (Or.inr (by omega)))
+      exact decide_eq_decide.mpr (by omega)
+    · by_cases hm3 : w % 4 = 3
+      · simp only [hm3, show (3 : Nat) ≠ 0 by omega, ↓reduceIte]
+        have hwd : R ≤ w / 4 + d :=
+          Nat.le_of_not_lt fun hlt => by
+            have hbad := hnone (w / 4) (List.mem_range.mpr (by omega))
+            exact hbad (decide_eq_true (Or.inl (by omega)))
+        exact decide_eq_decide.mpr (by omega)
+      · simp [hm0, hm3]
+
+private theorem applyPGate_swap12_profile (R : Nat) (z : Nat → Nat) :
+    let z'' : Nat → Nat := fun c =>
+      if c = 1 then max (z 1) (z 2)
+      else if c = 2 then min (z 1) (z 2)
+      else z c
+    ∀ w, w < 4 * R → applyPGate 4 R { u := 1, s := 1 } (ProfileInit 4 z) w = ProfileInit 4 z'' w := by
+  intro z'' w hw
+  have hgt_del : ({ u := 1, s := 1 } : PGate).delta 4 = 0 := by decide
+  unfold applyPGate
+  rw [instantiateOne_eq_map 4 R (by omega), hgt_del, Nat.sub_zero]
+  have hmap : ((List.range R).map fun k => (1 + k * 4, 1 + k * 4 + 1)) =
+      ((List.range R).map fun k => (4 * k + 1, 4 * k + 2)) := by
+    congr 1; funext k; ext <;> omega
+  rw [hmap]
+  have hstep := applyCEs_disjoint_range R (fun k => 4 * k + 1) (fun k => 4 * k + 2)
+    (fun i j _ _ => ⟨by omega, fun hij => ⟨by omega, by omega⟩⟩) (ProfileInit 4 z) w
+  rw [hstep]
+  cases hf : (List.range R).find? (fun k => decide (w = 4 * k + 1 ∨ w = 4 * k + 2)) with
+  | some k =>
+    have hk_pred : w = 4 * k + 1 ∨ w = 4 * k + 2 := by
+      have := List.find?_some hf; simpa [decide_eq_true_eq] using this
+    rcases hk_pred with rfl | rfl
+    · simp only [↓reduceIte, ProfileInit, z'']
+      have h1 : (4 * k + 1) % 4 = 1 := by omega
+      have h2 : (4 * k + 1) / 4 = k := by omega
+      have h3 : (4 * k + 2) % 4 = 2 := by omega
+      have h4 : (4 * k + 2) / 4 = k := by omega
+      rw [h1, h2, h3, h4]; simp only [↓reduceIte]
+      cases h1b : decide (z 1 ≤ k) <;> cases h2b : decide (z 2 ≤ k) <;>
+        cases h3b : decide (max (z 1) (z 2) ≤ k) <;>
+        simp_all only [Bool.and_true, Bool.and_false, decide_eq_true_eq, decide_eq_false_iff_not] <;> omega
+    · have hne : 4 * k + 2 ≠ 4 * k + 1 := by omega
+      simp only [hne, ↓reduceIte, ProfileInit, z'']
+      have h1 : (4 * k + 1) % 4 = 1 := by omega
+      have h2 : (4 * k + 1) / 4 = k := by omega
+      have h3 : (4 * k + 2) % 4 = 2 := by omega
+      have h4 : (4 * k + 2) / 4 = k := by omega
+      rw [h1, h2, h3, h4]; simp only [show (2 : Nat) ≠ 1 by omega, ↓reduceIte]
+      cases h1b : decide (z 1 ≤ k) <;> cases h2b : decide (z 2 ≤ k) <;>
+        cases h3b : decide (min (z 1) (z 2) ≤ k) <;>
+        simp_all only [Bool.or_true, Bool.or_false, decide_eq_true_eq, decide_eq_false_iff_not] <;> omega
+  | none =>
+    have hnone := List.find?_eq_none.mp hf
+    unfold ProfileInit; dsimp only [z'']
+    have hne1 : w % 4 ≠ 1 := fun h =>
+      hnone (w / 4) (List.mem_range.mpr (by omega)) (decide_eq_true (Or.inl (by omega)))
+    have hne2 : w % 4 ≠ 2 := fun h =>
+      hnone (w / 4) (List.mem_range.mpr (by omega)) (decide_eq_true (Or.inr (by omega)))
+    simp [hne1, hne2]
+
+/-- **Diagonal-Clamp Periodic Young4 Sorting Theorem:**
+    For ANY `d ≥ 1`, ANY `R`, ANY valid `F(4, d)` periodic cleanup `f4`, and ANY 4-quarter
+    Young-diagram zero profile `z` of skew `d`, `(3, 4d - 3) :: (1, 1) :: f4` globally sorts
+    all `4 * R` wires! -/
+theorem diagClampNet_sorts_young4 (d R : Nat) (hd : 0 < d) (f4 : List PGate)
+    (hf4 : ValidPeriodic 4 d f4) (z : Nat → Nat) (hz : IsYoung4Profile d R z) :
+    IsSortedWithZeros (4 * R) (sumRange z 4) (applyPNet 4 R (diagClampNet d f4) (ProfileInit 4 z)) := by
+  let z' : Nat → Nat := fun c =>
+    if c = 0 then min (z 0) (z 3 + d)
+    else if c = 3 then max (z 3) (z 0 - d)
+    else z c
+  let z'' : Nat → Nat := fun c =>
+    if c = 1 then max (z' 1) (z' 2)
+    else if c = 2 then min (z' 1) (z' 2)
+    else z' c
+  have h1 : ∀ w, w < 4 * R →
+      applyPGate 4 R { u := 3, s := 4 * d - 3 } (ProfileInit 4 z) w = ProfileInit 4 z' w :=
+    applyPGate_diagClamp_profile d R hd z hz
+  have h2 : ∀ w, w < 4 * R →
+      applyPGate 4 R { u := 1, s := 1 } (applyPGate 4 R { u := 3, s := 4 * d - 3 } (ProfileInit 4 z)) w =
+      ProfileInit 4 z'' w := fun w hw => by
+    have hcongr := applyCEs_congr (4 * R) (instantiateOne 4 R { u := 1, s := 1 }) _ _
+      (fun p hp => by
+        have := instantiate_bounds 4 R [{ u := 1, s := 1 }] p (by simpa [instantiate] using hp)
+        exact ⟨by omega, this.2⟩) h1 w hw
+    exact hcongr.trans (applyPGate_swap12_profile R z' w hw)
+  have hmono : IsMonotoneProfile 4 d R z'' := by
+    obtain ⟨hz0R, h10, h01, h20, h02, h31, h13, h32, h23⟩ := hz
+    refine ⟨fun c1 c2 hc12 hc2 => ?_, fun _ => by simp [z'', z']; omega, fun _ => by simp [z'', z']; omega⟩
+    have : c1 = 0 ∨ c1 = 1 ∨ c1 = 2 ∨ c1 = 3 := by omega
+    have : c2 = 0 ∨ c2 = 1 ∨ c2 = 2 ∨ c2 = 3 := by omega
+    rcases ‹c1 = 0 ∨ _› with rfl | rfl | rfl | rfl <;> rcases ‹c2 = 0 ∨ _› with rfl | rfl | rfl | rfl <;>
+      simp [z'', z'] <;> omega
+  have hsum : sumRange z'' 4 = sumRange z 4 := by
+    simp [sumRange, z'', z']; obtain ⟨_, h10, _, _, _, h31, _, _, _⟩ := hz; omega
+  have hsort := hf4 R z'' hmono
+  rw [hsum] at hsort
+  intro w hw
+  unfold diagClampNet
+  rw [applyPNet_cons, applyPNet_cons]
+  have hcongr2 := applyCEs_congr (4 * R) (instantiate 4 R f4) _ _
+    (fun p hp => by have := instantiate_bounds 4 R f4 p hp; exact ⟨by omega, this.2⟩) h2 w hw
+  exact hcongr2.trans (hsort w hw)
+
+/-- Exact boundary-savings formula: `sigma 4 (diagClampNet d f4) = d + sigma 4 f4`. -/
+theorem diagClampNet_sigma (d : Nat) (hd : 0 < d) (f4 : List PGate) :
+    sigma 4 (diagClampNet d f4) = d + sigma 4 f4 := by
+  simp only [diagClampNet, sigma, PGate.delta]; omega
+
+/-- **Strict Dominance over Classical Two-Step Young4 (`sigma = 4d - 3`) for EVERY `d = 2^k` (`k ≥ 2`):**
+    Both `d = 4^m` (`m ≥ 1`) via `promotedF4Pow4` and `d = 2 * 4^m` (`m ≥ 1`) via `promotedF4Odd`
+    strictly beat `4 * d - 3` (`33 > 29` at `16×16`, `71 > 61` at `32×32`, `145 > 125` at `64×64`, ...)! -/
+theorem diagClampNet_strictlyBeats_even (m : Nat) (hm : 1 ≤ m) :
+    4 * (4 ^ m) - 3 < sigma 4 (diagClampNet (4 ^ m) (promotedF4Pow4 m)) := by
+  have h4m : 4 ≤ 4 ^ m := by
+    calc 4 = 4 ^ 1 := by decide
+      _ ≤ 4 ^ m := Nat.pow_le_pow_right (by omega) hm
+  rw [diagClampNet_sigma (4 ^ m) (by omega)]; have := promotedF4Pow4_sigma m; omega
+
+theorem diagClampNet_strictlyBeats_odd (m : Nat) (hm : 1 ≤ m) :
+    4 * (4 ^ m * 2) - 3 < sigma 4 (diagClampNet (4 ^ m * 2) (promotedF4Odd m)) := by
+  have hd : 0 < 4 ^ m * 2 := by have : 1 ≤ 4 ^ m := Nat.one_le_pow m 4 (by omega); omega
+  have h4m : 4 ≤ 4 ^ m := by
+    calc 4 = 4 ^ 1 := by decide
+      _ ≤ 4 ^ m := Nat.pow_le_pow_right (by omega) hm
+  rw [diagClampNet_sigma (4 ^ m * 2) hd]; have := promotedF4Odd_sigma m; omega
+
+/-- **Skew-Pruned `F(3, 16)` & `F(3, 8)` Corollaries:**
+    Dropping the redundant leading gate `(2, 52)` (`delta = 18`) from `promotedF3Pow3 3` yields
+    a valid 11-gate `F(3, 16)` template with `sigma = 47` (`129` gates on `R = 16`, giving
+    `M_16(3) = 309` and `M_3(16) = 177`); and `promotedF3Pow3 2` gives `F(3, 8)` (`C = 8, sigma = 20`,
+    `M_8(3) = 101`). -/
+def f3_16 : List PGate := (promotedF3Pow3 3).tail
+theorem f3_16_length : f3_16.length = 11 := by decide
+theorem f3_16_sigma : sigma 3 f3_16 = 47 := by decide
+theorem f3_8_valid : ValidPeriodic 3 8 (promotedF3Pow3 2) := by
+  intro R z hz
+  exact promotedF3Pow3_valid 2 R z ⟨hz.1, hz.2.1, fun h => by have := hz.2.2 h; omega⟩
+
+theorem f3_16_valid : ValidPeriodic 3 16 f3_16 := by
+  intro R z hz
+  have hcons : promotedF3Pow3 3 = { u := 2, s := 52 } :: f3_16 := by decide
+  have h27 := promotedF3Pow3_valid 3 R z ⟨hz.1, hz.2.1, fun h => by have := hz.2.2 h; omega⟩
+  rw [hcons, applyPNet_cons] at h27
+  have hid : applyPGate 3 R { u := 2, s := 52 } (ProfileInit 3 z) = ProfileInit 3 z := by
+    have hstep : ∀ cs : List (Nat × Nat),
+        (∀ p ∈ cs, ProfileInit 3 z p.1 = true → ProfileInit 3 z p.2 = true) →
+        applyCEs cs (ProfileInit 3 z) = ProfileInit 3 z := by
+      intro cs hcs
+      induction cs with
+      | nil => rfl
+      | cons p rest ih =>
+        have hp := hcs p (List.mem_cons_self ..)
+        have heq : applyCE p.1 p.2 (ProfileInit 3 z) = ProfileInit 3 z := by
+          funext w; unfold applyCE
+          cases h1 : ProfileInit 3 z p.1
+          · simp only [Bool.false_and, Bool.false_or]; by_cases hwa : w = p.1 <;> by_cases hwb : w = p.2 <;> simp_all
+          · have h2 := hp h1; simp only [h2, Bool.and_true, Bool.true_or]
+            by_cases hwa : w = p.1 <;> by_cases hwb : w = p.2 <;> simp_all
+        rw [applyCEs, heq]; exact ih fun q hq => hcs q (List.mem_cons_of_mem _ hq)
+    refine hstep _ fun p hp h1 => ?_
+    rw [instantiateOne_eq_map 3 R (by omega)] at hp
+    rcases List.mem_map.mp hp with ⟨k, _, rfl⟩
+    simp only [ProfileInit, decide_eq_true_eq] at h1 ⊢
+    have hmod1 : (2 + k * 3) % 3 = 2 := by omega
+    have hdiv1 : (2 + k * 3) / 3 = k := by omega
+    have hmod2 : (2 + k * 3 + 52) % 3 = 0 := by omega
+    have hdiv2 : (2 + k * 3 + 52) / 3 = k + 18 := by omega
+    rw [hmod1, hdiv1] at h1; rw [hmod2, hdiv2]
+    have hspan : z 0 ≤ z 2 + 16 := hz.2.2 (by omega)
+    omega
+  rwa [hid] at h27
+
 end PeriodicMerge
 
 #print axioms PeriodicMerge.instantiate_length
@@ -946,3 +1240,8 @@ end PeriodicMerge
 #print axioms PeriodicMerge.youngQuarterSplit_coupledCorner
 #print axioms PeriodicMerge.youngDiagram_dual
 #print axioms PeriodicMerge.residueSplit_colSkew
+#print axioms PeriodicMerge.diagClampNet_sorts_young4
+#print axioms PeriodicMerge.diagClampNet_strictlyBeats_even
+#print axioms PeriodicMerge.diagClampNet_strictlyBeats_odd
+#print axioms PeriodicMerge.f3_8_valid
+#print axioms PeriodicMerge.f3_16_valid

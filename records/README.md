@@ -1,10 +1,10 @@
 # Verified Comparator Network Records
 
-**680 formally verified Pareto-nondominated JSON records across 14 categories.** Every network in `records/` is formally verified across its full `2^N` binary input space or exact precondition state space (`ClusterGroup64` enumeration, exhaustive `2^N` SWAR evaluation, CaDiCaL Tseitin UNSAT proof, or modular Lean 4 compositional proof).
+**687 formally verified Pareto-nondominated JSON records across 14 categories.** Every network in `records/` is formally verified across its full `2^N` binary input space or exact precondition state space (`ClusterGroup64` enumeration, exhaustive `2^N` SWAR evaluation, CaDiCaL Tseitin UNSAT proof, or modular Lean 4 compositional proof).
 
 ## Classical (Unconstrained 2-Input CEs)
 - [`world_records/`](world_records/) — **38** strictly nondominated SorterHunter world records (`Sort_58..61` and `Median_29..64`, including 6 new records in [`NEW_RECORDS.md`](world_records/NEW_RECORDS.md)).
-- [`constructive/`](constructive/) — **38** strictly nondominated constructive multi-way merge & promoted periodic sorting networks (`Sort_52..1024`, including Coupled Young-Corner Quarter-Split **`Sort_256 = 3,639 D=41`** `2^256` UNSAT shattering Van Voorhis 1974's `3,651` by `-12`, sub-Batcher-depth `Sort_256 = 3,743 D=34`, `Sort_512 = 9,327 D=49`, `Sort_761 = 16,104 D=60`, `Sort_1024 = 23,093 D=64`, and asymptotic `-0.401693 N log2 N`; see [`BREAKTHROUGHS.md`](constructive/BREAKTHROUGHS.md)).
+- [`constructive/`](constructive/) — **45** strictly nondominated constructive multi-way merge & promoted periodic sorting networks (`Sort_48..1024`, including Coupled Young-Corner Quarter-Split **`Sort_256 = 3,639 D=41`** `2^256` UNSAT shattering Van Voorhis 1974's `3,651` by `-12`, `Sort_224 = 3,111 D=42`, sub-Batcher-depth `Sort_256 = 3,743 D=34`, `Sort_512 = 9,327 D=49`, `Sort_761 = 16,104 D=60`, `Sort_1024 = 23,093 D=64`, Diagonal-Clamp Periodic Young4, and asymptotic `-0.401693 N log2 N` saving **`8,624,294`** comparators across `2..=4096`; see [`BREAKTHROUGHS.md`](constructive/BREAKTHROUGHS.md)).
 - [`optimal_sort/`](optimal_sort/) — **23** optimal small-`N` sorting networks (`Sort_3..16` contiguous + `N=32, 52, 64`).
 - [`baselines/`](baselines/) — **7** small-`N` median and sorting baselines (`N=14..22`).
 

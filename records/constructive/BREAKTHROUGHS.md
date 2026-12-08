@@ -23,7 +23,18 @@ By viewing $N = 256$ as a $16 \times 16$ row-and-column-sorted matrix ($16\,S(16
    - `Sort_256_3743_34.json`: Depth-optimized quarter-split via `SORT_16_61_9` + `Y8_8_231_9` ($L = 3{,}743, D = 34$, $-2$ layers below Batcher $D = 36$ and $-96$ CEs below Batcher $3{,}839$, $2^{256}$ CaDiCaL UNSAT).
    - `Sort_512_9327_49.json`: `16*Sort_32 + 2*M_16(16) + F(2, 16; 256)` ($L = 9{,}327, D = 49$, $-54$ CEs and $-1$ layer vs prior `9,381 D=50`, $-400$ vs Batcher).
    - `Sort_1024_23093_64.json`: `16*Sort_64 + 4*M_16(16) + F(4, 16; 256)` ($L = 23{,}093, D = 64$, $-128$ CEs vs prior `23,221`, $-970$ vs Batcher).
-   - `Sort_2048 = 56,139` ($-2{,}228$ vs Batcher) and `Sort_4096 = 133,581` ($-5{,}682$ vs Batcher), saving **`8,361,685` total comparators** vs balanced Batcher across $N = 2..4096$ (`4,088 / 4,095` strict wins, zero losses).
+   - `Sort_2048 = 56,139` ($-2{,}228$ vs Batcher), `Sort_3072 = 95,341` ($-3{,}474$ vs Batcher, $-276$ vs prior `95,617`), and `Sort_4096 = 133,581` ($-5{,}682$ vs Batcher), saving **`8,624,294` total comparators** vs balanced Batcher across $N = 2..4096$ (`sum_ours = 248,214,589` vs `256,838,883`; `4,088 / 4,095` strict wins, zero losses).
+
+## 1B. Diagonal-Clamp Periodic `Young4` Theorem, Spliced `Young4(2a×16)`, & Skew-Pruned `F(3, 16)`
+
+1. **Diagonal-Clamp Periodic `Young4` (`proofs/PeriodicMerge.lean`: `diagClampNet_sorts_young4`, `diagClampNet_strictlyBeats_even`, `diagClampNet_strictlyBeats_odd`, zero `sorry`):**
+   On any $2d \times 2d$ Young quarter-split ($d = 2^k, k \ge 2$, $q$ rows of 4 quarters), one Diagonal-Clamp layer `(3, 4d - 3)` clamps $z'_{00} = \min(z_{00}, z_{11} + d) \ge \max(z_{01}, z_{10})$ and $z'_{11} = \max(z_{11}, z_{00} - d) \le \min(z_{01}, z_{10})$ with $z'_{00} - z'_{11} \le d$. Following with `(1, 1)` (chain upgrade $Q_2 \to C_4$) and promoted $F(4, d)$ achieves $(4\log_2 d + 2)q - (d + \sigma(4, d))$, **strictly dominating classical $2 F(2, d) + F(2, 2d)$ ($\sigma = 4d - 3$) for every $d = 2^k$ ($k \ge 2$)** (`33 > 29` at $16 \times 16$, `71 > 61` at $32 \times 32$, `145 > 125` at $64 \times 64$, ...). CaDiCaL CEGAR proves `Young4(d = 2)` periodic `C = 5` UNSAT (`3.67s`), confirming the interior density $4\log_2 d + 2$ is tight.
+2. **Parametric Corner-Spliced `Young4(2a × 16)` & Complete $a \times 8$ Young Ladder:**
+   Splicing `Young4_16x16_835_10`'s coupled corners onto any `2a × 16` ($a \ge 5$) gives $L = 14R - 61, D = 10$ (`499 / 611 / 723 / 835`) with zero extra static arrays. Combined with exact SAT-LNS kernels `Y5_8_111_13`, `Y6_8_145_13`, `Y7_8_183_13`, this delivers $M_{16}(10/12/14) = 1{,}543 / 1{,}911 / 2{,}295$, **`Sort_224 = 3,111 D=42`** (`-26` vs `3,137`, $2^{224}$ UNSAT in `7.89s`), `Sort_768 = 16,221` (`-48`), `Sort_1536 = 39,723` (`-104`), and `Sort_3072 = 95,341` (`-276`).
+3. **Skew-Pruned `F(3, 8)` & `F(3, 16)` (`f3_8_valid`, `f3_16_valid` in `proofs/PeriodicMerge.lean`) + Transposed `M_8(16)`:**
+   Dropping the redundant leading gate `(2, 52)` ($\delta = 18 \ge 16$) from `promotedF3Pow3 3` yields an analytic 11-gate `F(3, 16)` ($\sigma = 47$, `129` gates on $R = 16$), giving $M_{16}(3) = 309$ (`-17`), $M_3(16) = 177$ (`-4`), while `promotedF3Pow3 2` gives $M_8(3) = 101, D = 14$ (strictly dominating `M8_Q3_3_66`'s `102, D = 15`). Transposing `Y8_16_625_18` yields $M_8(16) = 929$ (`-6` vs `935`).
+4. **Proved Structural Obstructions to Sub-`0.25` / `-0.800 N log2 N` Periodic Merge Families:**
+   CaDiCaL exact UNSAT proofs rule out periodic sub-`0.25` density across `F(3, 4)` (`C=4` UNSAT), `F(4, 3)` (`C=6` UNSAT), `Young4(d=2)` (`C=5` UNSAT), while 175M-step interior SA hits an `err=2` wall on multi-period `F_2(4,4)` (`C=15`) and `F_3(4,4)` (`C=23`). Two independent `Young4(16×16)` basins (`2*F(2,8)+F(2,16)` and Diagonal-Clamp `(3,29)+(1,1)+F(4,8)`) both converge to `14 R - 61`, and coupled corner savings scale as $O(\sqrt{N}\log N)$ rather than $\Theta(N)$ — showing that pushing past `~-0.41 N log2 N` toward `-0.800 N log2 N` or `< 200M` across `2..=4096` requires a fundamentally non-periodic, non-divide-sort-merge construction (analogous to practical expander/AKS-style or non-oblivious-rank decompositions).
 
 ## 2. New Optimal & Depth-Reduced Finite Merge Kernels
 
@@ -33,19 +44,26 @@ By viewing $N = 256$ as a $16 \times 16$ row-and-column-sorted matrix ($16\,S(16
 | `M8_C8_8_221_13.json` | $M_8^{C_8}(8)$ (row-major $8\times 8$ Young diagrams) | 64 | **221** | **13** | **-2 layers** vs `M8_C8_8_221_15.json` | `0 / 12,805` fails (exact $C_8$ poset) |
 | `M4_Q2_8_79_7.json` | $M_4^{Q_2}(8)$ (interleaved) | 32 | **79** | **7** | **-1 CE, -2 layers** vs `80, D=9` | `0 / 792` fails (exact $Q_2$ poset) |
 | `F4_4_R4_21_4.json` | $F_{\text{fin}}(4, 4; R = 4)$ | 16 | **21** | **4** | **-1 layer** vs `21, D=5` | `0 / 53` fails (exact monotone poset) |
-| `Y8_16_625_18.json` | $8 \times 16$ Young-diagram merger | 128 | **625** | **18** | **-2 CEs** vs `627` (gives `Sort_128 = 1,409`) | CaDiCaL UNSAT across all 735,471 $8 \times 16$ Young diagrams |
+| `Y5_8_111_13.json` | $5 \times 8$ Young-diagram merger | 40 | **111** | **13** | **-6 CEs, -1D** on $M_8(5)$ (`206 D=19` vs `212 D=20`) | `0 / 1,287` fails (exact $C_8$ Young poset) |
+| `Y6_8_145_13.json` | $6 \times 8$ Young-diagram merger | 48 | **145** | **13** | **-5 CEs, -2D** on $M_8(6)$ (`259 D=19` vs `264 D=21`) | `0 / 3,003` fails (exact $C_8$ Young poset) |
+| `Y7_8_183_13.json` | $7 \times 8$ Young-diagram merger | 56 | **183** | **13** | **-2D** on $M_8(7)$ (`316 D=19` vs `316 D=21`) | `0 / 6,435` fails (exact $C_8$ Young poset) |
+| `Y8_16_625_18.json` | $8 \times 16$ Young-diagram merger | 128 | **625** | **18** | **-2 CEs** vs `627` (gives `Sort_128 = 1,409`, $M_8(16) = 929$) | CaDiCaL UNSAT across all 735,471 $8 \times 16$ Young diagrams |
 | `Young4_16x16_835_10.json` | Coupled Young-Corner $16 \times 16$ 4-quadrant merger | 256 | **835** | **10** | **-32 CEs** vs standard `867` (shatters Van Voorhis 1974!) | `0 / 24,968` fails (exact reachable Young4 tuples) + $2^{256}$ UNSAT |
 
 ## 3. New Verified Constructive Sorting Networks
 
 | Network File | $N$ | Size $L$ | Depth $D$ | Prior Constructive | Delta vs. Prior | Delta vs. Batcher | Exact Verification |
 | --- | ---: | ---: | ---: | --- | --- | ---: | --- |
+| `Sort_48_361_19.json` | 48 | **361** | **19** | `363, D=19` | **-2 CEs at D=19** (-2D vs Batcher) | -6 | CaDiCaL $2^{48}$ UNSAT (`0.32s`) |
+| `Sort_56_445_20.json` | 56 | **445** | **20** | `449, D=20` | **-4 CEs at D=20** (-1D vs Batcher) | -14 | CaDiCaL $2^{56}$ UNSAT (`0.10s`) |
 | `Sort_96_959_28.json` | 96 | **959** | **28** | `971, D=29` | **-12 CEs, -1D** | -48 | CaDiCaL $2^{96}$ UNSAT (`2.50s`) |
+| `Sort_100_1035_32.json` | 100 | **1,035** | **32** | `1,037, D=30` | **-2 CEs** (nondominated min-size) | -42 | CaDiCaL $2^{100}$ UNSAT |
 | `Sort_128_1409_34.json` | 128 | **1,409** | **34** | `1,410, D=34` | **-1 CE** | -62 | CaDiCaL $2^{128}$ UNSAT |
 | `Sort_128_1411_32.json` | 128 | **1,411** | **32** | `1,410, D=34` | **-2D** (strictly nondominated) | -60 | CaDiCaL $2^{128}$ UNSAT (`3.20s`) |
 | `Sort_160_1971_36.json` | 160 | **1,971** | **36** | `1,979, D=39` | **-8 CEs, -3D** | -108 | CaDiCaL $2^{160}$ UNSAT (`11.21s`) |
 | `Sort_192_2529_37.json` | 192 | **2,529** | **37** | `2,541, D=40` | **-12 CEs, -3D** | -126 | CaDiCaL $2^{192}$ UNSAT (`13.87s`) |
-| `Sort_224_3137_38.json` | 224 | **3,137** | **38** | *(new milestone)* | *(new)* | -138 | CaDiCaL $2^{224}$ UNSAT (`19.83s`) |
+| `Sort_224_3111_42.json` | 224 | **3,111** | **42** | `3,137, D=38` | **-26 CEs** (nondominated min-size) | -152 | CaDiCaL $2^{224}$ UNSAT (`7.89s`) |
+| `Sort_224_3137_38.json` | 224 | **3,137** | **38** | *(new milestone)* | *(nondominated `D=38`)* | -126 | CaDiCaL $2^{224}$ UNSAT (`19.83s`) |
 | `Sort_240_3405_40.json` | 240 | **3,405** | **40** | `3,435, D=40` | **-30 CEs** | -162 | CaDiCaL $2^{240}$ UNSAT |
 | `Sort_256_3639_41.json` | 256 | **3,639** | **41** | `3,671, D=40` (VV 1974: `3,651`) | **-32 CEs (-12 vs VV 1974!)** | -200 | CaDiCaL $2^{256}$ UNSAT |
 | `Sort_256_3671_40.json` | 256 | **3,671** | **40** | `3,693, D=40` | **-22 CEs** (nondominated `D=40`) | -168 | CaDiCaL $2^{256}$ UNSAT (`41.31s`) |

@@ -6,8 +6,8 @@ Every network in this directory is strictly Pareto-nondominated and explicitly g
    If $N_1$ is a valid periodic $F(g, d_1)$ cleanup network with shift sum $\sigma_1$ and $N_2$ is a valid periodic $F(g, d_2)$ cleanup network with shift sum $\sigma_2$, then $\mathrm{Lift}_{d_2}(N_1) \Vert N_2$ is a valid periodic $F(g, d_1 d_2)$ cleanup network on **every** row count $R \in \mathbb{N}$ with exact finite comparator count $(|N_1| + |N_2|) R - (d_2 \sigma_1 + \sigma_2)$.
 2. **Coupled Young-Corner Quarter-Split & 180° Dual Symmetry** (`youngQuarterSplit_skew`, `youngQuarterSplit_coupledCorner`, `youngDiagram_dual` in `proofs/PeriodicMerge.lean`, zero `sorry`):
    All $\binom{32}{16} = 601{,}080{,}390$ Young diagrams of $16 \times 16$ collapse after $4 \times M_8^{C_8}(8)$ to exactly **24,968** reachable 4-tuples $(z_{00}, z_{01}, z_{10}, z_{11})$. Compressing the coupled corners with dual-symmetric exact SAT-LNS yields `Young4_16x16_835_10.json` ($L = 835, D = 10$, $-32$ gates below standard $867$), giving **`Sort_256 = 3,639, D = 41`** (`2^256` CaDiCaL UNSAT — **$-12$ below Van Voorhis 1974's 52-year-old record `3,651`**, $-200$ below Batcher `3,839`) and breaking the $-0.400\,N\log_2 N$ asymptotic barrier at **`-0.401693 N log2 N`** (vs Van Voorhis 1974's `-0.395367`).
-3. **General-`m` Residue-Split & Double-Sided Constant-Padding Soundness** (`residueSplit_colSkew`, `doubleSidedPad_sorts` in `proofs/PeriodicMerge.lean`, zero `sorry`):
-   Padding any $g$ sorted columns of arbitrary length $m = d q + r$ ($0 < r < d$) with $d - r$ trailing virtual `1`s and propagating constants out of $F(d, g)$ yields a sound standard-form multi-way merger $M_g(m)$ for **every integer $m \ge 1$**. Combined with Dual-Objective $(L, D)$ Pareto DP, our engine **strictly beats balanced Batcher on every $N \ge 9$ through $N = 4096$ (`4,088 / 4,095` sizes, `8,361,685` total comparators saved, zero losses)** and beats Batcher depth by `1–3` layers across the showcase frontier (`Sort_256 D = 34` vs Batcher `36`).
+3. **Diagonal-Clamp Periodic `Young4`, Skew-Pruned `F(3, 16)`, & General-`m` Residue-Split** (`diagClampNet_sorts_young4`, `diagClampNet_strictlyBeats_even/odd`, `f3_8_valid`, `f3_16_valid`, `residueSplit_colSkew`, `doubleSidedPad_sorts` in `proofs/PeriodicMerge.lean`, zero `sorry`):
+   For any $2d \times 2d$ Young quarter-split ($d = 2^k, k \ge 2$), prepending one Diagonal-Clamp layer `(3, 4d - 3)` plus `(1, 1)` reduces the 4-quarter Young skew to a monotone 4-stream skew $\le d$ handled by promoted $F(4, d)$, achieving $\sigma = d + \sigma(4, d) > 4d - 3$ and strictly dominating $2 F(2, d) + F(2, 2d)$ for every $d = 2^k$ ($k \ge 2$). Parametric corner-splicing transfers `Young4_16x16_835_10`'s `-32`-gate corner compression to every `2a × 16` ($a \ge 5$, $L = 14 R - 61$), paired with exact SAT-LNS kernels `Y5_8_111_13`, `Y6_8_145_13`, `Y7_8_183_13`, skew-pruned `F(3, 8)`/`F(3, 16)` (`M_8(3) = 101`, `M_16(3) = 309`, `M_3(16) = 177`), transposed `M_8(16) = 929`, and General-`m` Residue-Split + Dual-Objective `(L, D)` Pareto DP — **strictly beating balanced Batcher on every $N \ge 9$ through $N = 4096$ (`4,088 / 4,095` sizes, `8,624,294` total comparators saved, zero losses)** and beating Batcher depth by `1–3` layers across the showcase frontier (`Sort_48 D = 19`, `Sort_56 D = 20`, `Sort_256 D = 34`, `Sort_761 D = 53`).
 4. **Promoted periodic base kernels & infinite super-families** (formalized in `proofs/PeriodicMerge.lean`):
    - **$F(3, 3)$** ($C = 4, \sigma = 5$; both $C = 3$ and $\sigma = 6$ proved UNSAT by CaDiCaL) $\implies$ infinite family $F(3, 3^m)$ with $C = 4m$ and $2\sigma = 5(3^m - 1)$.
    - **$F(4, 4)$** ($C = 8, \sigma = 11$, $+2$ over Method A's $9$; both $C = 7$ and $\sigma = 12$ proved UNSAT by CaDiCaL) $\implies$ infinite family $F(4, 4^m)$ with $C = 8m$ and $3\sigma = 11(4^m - 1)$ ($\sigma(4, 16) = 55$, $\sigma(4, 32) = 113$, $\sigma(4, 64) = 231$).
@@ -19,20 +19,23 @@ Every network in this directory is strictly Pareto-nondominated and explicitly g
    - `M4_C4_13_150_10.json`, `M4_C4_15_184_10.json`: $M_4^{C_4}(13) = 150$, $M_4^{C_4}(15) = 184$ (tie global world records $S(52) = 395$ and $S(60) = 483$).
    - `M8_none_2_52_9.json`: $M_8^{\text{none}}(2) = 52, D = 9$ (matches $S(16) - 8 S(2) = 52$).
    - `M8_Q3_3_66_12.json`, `M8_Q3_4_97_9.json`, `M8_Q3_5_152_17.json`, `M8_Q3_6_192_18.json`, `M8_Q3_7_232_18.json`: complete 8-way $Q_3$ ladder $M_8^{Q_3}(3..7) = 66, 97, 152, 192, 232$ (totals $M_8(3..7) = 102, 145, 212, 264, 316$; `M8_Q3_4_97_9` matches $S(32) = 185$).
-   - `M8_C8_8_221_13.json`: depth-reduced $M_8^{C_8}(8) = 221, D = 13$ ($-2$ layers vs $D = 15$; yields $M_8^{\text{none}}(8) = 373$).
-   - `Y8_16_625_18.json`: CaDiCaL-verified $8 \times 16$ Young-diagram merger ($L = 625, D = 18$, $-2$ below $627$; yields $M_{16}(8) = 1{,}105$ and `Sort_128 = 1,409`).
-   - `Young4_16x16_835_10.json`: Coupled Young-Corner $16 \times 16$ 4-quadrant merger ($L = 835, D = 10$, $-32$ below $867$, `0 / 24,968` fails; yields $M_{16}(16) = 2{,}679$, `Sort_256 = 3,639`, and asymptotic `-0.401693 N log2 N`).
+   - `Y5_8_111_13.json`, `Y6_8_145_13.json`, `Y7_8_183_13.json`, `M8_C8_8_221_13.json`: complete exact SAT-LNS $a \times 8$ Young-diagram merger ladder (`L = 111, 145, 183, 221`, all `D = 13`, `0` fails across `1,287 / 3,003 / 6,435 / 12,805` exact states; giving $M_8(5..8) = 206, 259, 316, 373$ at `D = 19`, strictly dominating the older $Q_3$ ladder `212/264/316` on size and/or depth).
+   - `Y8_16_625_18.json`: CaDiCaL-verified $8 \times 16$ Young-diagram merger ($L = 625, D = 18$, $-2$ below $627$; yields $M_{16}(8) = 1{,}105$, transposed $M_8(16) = 929$, and `Sort_128 = 1,409`).
+   - `Young4_16x16_835_10.json`: Coupled Young-Corner $16 \times 16$ 4-quadrant merger ($L = 835, D = 10$, $-32$ below $867$, `0 / 24,968` fails; yields $M_{16}(16) = 2{,}679$, parametric spliced $M_{16}(10/12/14) = 1{,}543 / 1{,}911 / 2{,}295$, `Sort_224 = 3,111`, `Sort_256 = 3,639`, and asymptotic `-0.401693 N log2 N`).
 
 ## Verified Constructive Table (Strictly Nondominated)
 
 | Network | $N$ | Size $L$ | Depth $D$ | Balanced Batcher | Notes & Verification |
 | --- | ---: | ---: | ---: | ---: | --- |
+| `Sort_48_361_19.json` | 48 | **361** | **19** | 367, D=21 (-6, -2D) | Symmetric CEGIS min-depth (`-2` CEs at `D=19`); CaDiCaL $2^{48}$ UNSAT |
 | `Sort_52_395_23.json` | 52 | **395** | 23 | 417 (-22) | **Ties global world record `395`**; CaDiCaL $2^{52}$ UNSAT |
 | `Sort_56_441_22.json` | 56 | **441** | 22 | 459 (-18) | CaDiCaL $2^{56}$ UNSAT |
+| `Sort_56_445_20.json` | 56 | **445** | **20** | 459, D=21 (-14, -1D) | Symmetric CEGIS min-depth (`-4` CEs at `D=20`); CaDiCaL $2^{56}$ UNSAT |
 | `Sort_60_483_23.json` | 60 | **483** | 23 | 505 (-22) | **Ties global world record `483`**; CaDiCaL $2^{60}$ UNSAT |
 | `Sort_80_741_29.json` | 80 | **741** | 29 | 783 (-42) | Beats Dobbelaere `742` (-1) & VV `[4,4]` `749` (-8); CaDiCaL $2^{80}$ UNSAT |
 | `Sort_96_959_28.json` | 96 | **959** | 28 | 1,007 (-48) | Multi-way merge; CaDiCaL $2^{96}$ UNSAT |
-| `Sort_100_1037_30.json` | 100 | **1,037** | 30 | 1,077 (-40) | Universal double-sided multi-way; CaDiCaL $2^{100}$ UNSAT |
+| `Sort_100_1035_32.json` | 100 | **1,035** | 32 | 1,077 (-42) | Universal double-sided multi-way (`-2` vs prior `1,037`); CaDiCaL $2^{100}$ UNSAT |
+| `Sort_100_1037_30.json` | 100 | **1,037** | 30 | 1,077 (-40) | Strictly nondominated `D=30` point; CaDiCaL $2^{100}$ UNSAT |
 | `Sort_112_1201_33.json` | 112 | **1,201** | 33 | 1,247 (-46) | CaDiCaL $2^{112}$ UNSAT |
 | `Sort_128_1409_34.json` | 128 | **1,409** | 34 | 1,471 (-62) | Best size (`Y8_16_625_18`); CaDiCaL $2^{128}$ UNSAT |
 | `Sort_128_1411_32.json` | 128 | **1,411** | 32 | 1,471 (-60) | Best depth (`-2D` Pareto-nondominated); CaDiCaL $2^{128}$ UNSAT |
@@ -40,7 +43,8 @@ Every network in this directory is strictly Pareto-nondominated and explicitly g
 | `Sort_192_2529_37.json` | 192 | **2,529** | 37 | 2,655 (-126) | CaDiCaL $2^{192}$ UNSAT |
 | `Sort_200_2713_41.json` | 200 | **2,713** | 41 | 2,827 (-114) | Universal double-sided multi-way; CaDiCaL $2^{200}$ UNSAT |
 | `Sort_208_2845_41.json` | 208 | **2,845** | 41 | 2,975 (-130) | CaDiCaL $2^{208}$ UNSAT |
-| `Sort_224_3137_38.json` | 224 | **3,137** | 38 | 3,275 (-138) | CaDiCaL $2^{224}$ UNSAT |
+| `Sort_224_3111_42.json` | 224 | **3,111** | 42 | 3,263 (-152) | Spliced `M_16(14)` (`Y7_8_183_13` + `splice_young4_16(56)`, **-26 vs `3,137`**); CaDiCaL $2^{224}$ UNSAT |
+| `Sort_224_3137_38.json` | 224 | **3,137** | 38 | 3,263 (-126) | Strictly nondominated `D=38` point; CaDiCaL $2^{224}$ UNSAT |
 | `Sort_240_3405_40.json` | 240 | **3,405** | 40 | 3,567 (-162) | Row-pruned `M_16(15)` from `M_16(16)` (-30 vs prior `3,435`); CaDiCaL $2^{240}$ UNSAT |
 | `Sort_256_3639_41.json` | 256 | **3,639** | 41 | 3,839 (-200) | **Shatters Van Voorhis 1974 (`3,651`, -12) & Drysdale–Young 1975 (`3,657`, -18)**; CaDiCaL $2^{256}$ UNSAT |
 | `Sort_256_3671_40.json` | 256 | **3,671** | 40 | 3,839 (-168) | Strictly nondominated `D=40` point; CaDiCaL $2^{256}$ UNSAT |
