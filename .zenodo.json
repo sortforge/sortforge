@@ -1,0 +1,25 @@
+{
+  "title": "SortForge: Formally Verified Comparator Networks, Lean 4 Proofs, Lower-Bound Provers, and Multi-Target Codelet Compiler",
+  "description": "Search, SAT synthesis, optimality proving, multi-target codelet compilation, and pure-core Lean 4.35.0 formal verification for classical and hardware-constrained comparator networks (sorting, median, Top-K, k-ary DPX, sliding-window forked DAGs, CPU SIMD crossbars, GPU Pure-XOR/wave64, constant-time PQC, and FHE CKKS/TFHE/MPC), together with nine companion manuscripts.",
+  "upload_type": "software",
+  "access_right": "open",
+  "license": "MIT",
+  "creators": [
+    {
+      "name": "Totomanov, Anton",
+      "orcid": "0009-0006-9055-602X"
+    }
+  ],
+  "keywords": [
+    "sorting networks",
+    "comparator networks",
+    "Lean 4",
+    "formal verification",
+    "SAT solving",
+    "combinatorics",
+    "post-quantum cryptography",
+    "homomorphic encryption",
+    "SIMD",
+    "GPU algorithms"
+  ]
+}
