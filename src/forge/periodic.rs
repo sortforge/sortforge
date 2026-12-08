@@ -26,8 +26,9 @@
 //! - `F(32, 16)`: `C = 256`, `sigma =   565` (Method A: `465`, `+100`)
 
 use super::periodic_kernels::{
-    F16_4_55, M8_Q3_3_66, M8_Q3_4_107, M8_Q3_5_152, M8_Q3_6_192, SORT_10_29, SORT_11_35,
-    SORT_128_1410, SORT_32_185, SORT_3_3, SORT_5_9, SORT_6_12, SORT_7_16, SORT_9_25,
+    F16_4_55, M4_Q2_8_79_7, M8_C8_8_221_13, M8_Q3_3_66, M8_Q3_4_97_9, M8_Q3_5_152, M8_Q3_6_192,
+    SORT_10_29, SORT_11_35, SORT_128_1410, SORT_32_185, SORT_3_3, SORT_5_9, SORT_6_12, SORT_7_16,
+    SORT_9_25,
 };
 
 /// Periodic forward comparator template `(u, s)` on period `g`.
@@ -2031,6 +2032,7 @@ fn mg_best_plan(g: usize, m: usize) -> Option<(usize, usize)> {
         (4, 3) => return Some((4 * 3 + M4_Q2_3_15.len(), 0)),
         (4, 4) => return Some((4 * 4 + M4_Q2_4_25.len(), 0)),
         (4, 5) => return Some((4 * 5 + M4_Q2_5_37.len(), 0)),
+        (4, 8) => return Some((4 * 8 + M4_Q2_8_79_7.len(), 0)),
         (4, 12) => return Some((5 * 12 + M4_C4_12_133.len(), 0)),
         (4, 13) => return Some((5 * 13 + M4_C4_13_150.len(), 0)),
         (4, 14) => return Some((5 * 14 + M4_C4_14_167.len(), 0)),
@@ -2038,11 +2040,11 @@ fn mg_best_plan(g: usize, m: usize) -> Option<(usize, usize)> {
         (8, 1) => return Some((SORT_8_19.len(), 0)),
         (8, 2) => return Some((M8_NONE_2_52.len(), 0)),
         (8, 3) => return Some((12 * 3 + M8_Q3_3_66.len(), 0)),
-        (8, 4) => return Some((12 * 4 + M8_Q3_4_107.len(), 0)),
+        (8, 4) => return Some((12 * 4 + M8_Q3_4_97_9.len(), 0)),
         (8, 5) => return Some((12 * 5 + M8_Q3_5_152.len(), 0)),
         (8, 6) => return Some((12 * 6 + M8_Q3_6_192.len(), 0)),
         (8, 7) => return Some((12 * 7 + M8_Q3_7_232.len(), 0)),
-        (8, 8) => return Some((19 * 8 + M8_C8_8_221.len(), 0)),
+        (8, 8) => return Some((19 * 8 + M8_C8_8_221_13.len(), 0)),
         (16, 1) => return Some((SORT_16_60.len(), 0)),
         _ => {}
     }
@@ -2090,6 +2092,61 @@ fn build_mg_plan(g: usize, m: usize, wires: &[usize]) -> (Vec<Vec<usize>>, Vec<(
     assert_eq!(wires.len(), g * m);
     let (_, best_d) = mg_best_plan(g, m).unwrap_or_else(|| panic!("unsupported M_{g}({m})"));
     if best_d == 0 {
+        // Interleaved wire layouts for depth-optimal M4_Q2_8_79_7 and M8_Q3_4_97_9:
+        if g == 4 && m == 8 {
+            const Q2: &[(usize, usize)] = &[(0, 1), (2, 3), (0, 2), (1, 3)];
+            let cols: Vec<Vec<usize>> = (0..4)
+                .map(|c| {
+                    (0..8)
+                        .map(|r| wires[8 * (r / 2) + 2 * c + (r % 2)])
+                        .collect()
+                })
+                .collect();
+            let mut gates = Vec::with_capacity(32 + M4_Q2_8_79_7.len());
+            for r in 0..8 {
+                let rw: [usize; 4] = [
+                    wires[8 * (r / 2) + (r % 2)],
+                    wires[8 * (r / 2) + 2 + (r % 2)],
+                    wires[8 * (r / 2) + 4 + (r % 2)],
+                    wires[8 * (r / 2) + 6 + (r % 2)],
+                ];
+                apply_on_wires(Q2, &rw, &mut gates);
+            }
+            apply_on_wires(M4_Q2_8_79_7, wires, &mut gates);
+            return (cols, gates);
+        }
+        if g == 8 && m == 4 {
+            const Q3: &[(usize, usize)] = &[
+                (0, 1),
+                (2, 3),
+                (4, 5),
+                (6, 7),
+                (0, 2),
+                (1, 3),
+                (4, 6),
+                (5, 7),
+                (0, 4),
+                (1, 5),
+                (2, 6),
+                (3, 7),
+            ];
+            let cols: Vec<Vec<usize>> = (0..8)
+                .map(|c| {
+                    (0..4)
+                        .map(|r| wires[16 * (r / 2) + 2 * c + (r % 2)])
+                        .collect()
+                })
+                .collect();
+            let mut gates = Vec::with_capacity(48 + M8_Q3_4_97_9.len());
+            for r in 0..4 {
+                let rw: Vec<usize> = (0..8)
+                    .map(|c| wires[16 * (r / 2) + 2 * c + (r % 2)])
+                    .collect();
+                apply_on_wires(Q3, &rw, &mut gates);
+            }
+            apply_on_wires(M8_Q3_4_97_9, wires, &mut gates);
+            return (cols, gates);
+        }
         let cols: Vec<Vec<usize>> = (0..g)
             .map(|c| (0..m).map(|r| wires[r * g + c]).collect())
             .collect();
@@ -2120,10 +2177,9 @@ fn build_mg_plan(g: usize, m: usize, wires: &[usize]) -> (Vec<Vec<usize>>, Vec<(
             }
             (8, 1) => apply_on_wires(SORT_8_19, wires, &mut gates),
             (8, 2) => apply_on_wires(M8_NONE_2_52, wires, &mut gates),
-            (8, 3..=7) => {
+            (8, 3 | 5 | 6 | 7) => {
                 let q3_net = match m {
                     3 => M8_Q3_3_66,
-                    4 => M8_Q3_4_107,
                     5 => M8_Q3_5_152,
                     6 => M8_Q3_6_192,
                     7 => M8_Q3_7_232,
@@ -2134,7 +2190,7 @@ fn build_mg_plan(g: usize, m: usize, wires: &[usize]) -> (Vec<Vec<usize>>, Vec<(
             }
             (8, 8) => {
                 row_sort_on_wires(8, 8, SORT_8_19, wires, &mut gates);
-                apply_on_wires(M8_C8_8_221, wires, &mut gates);
+                apply_on_wires(M8_C8_8_221_13, wires, &mut gates);
             }
             (16, 1) => apply_on_wires(SORT_16_60, wires, &mut gates),
             _ => unreachable!(),
@@ -2338,9 +2394,77 @@ fn exact_leaf(n: usize) -> Option<&'static [(usize, usize)]> {
     }
 }
 
+/// 2D Young-Diagram Quarter-Split `Sort_256` (`L = 3,671, D = 40`):
+/// `16×16 → 4 × M_8^{C8}(8)[221, D=13] + 2 × F(2, 8; 64) + F(2, 16; 128)`.
+pub fn build_young_quarter_split_256() -> Vec<(usize, usize)> {
+    let wire = |r: usize, c: usize| 32 * (r / 2) + 4 * (c / 2) + 2 * (c % 2) + (r % 2);
+    let mut gates = Vec::with_capacity(3671);
+    for c in 0..16 {
+        let col: Vec<usize> = (0..16).map(|r| wire(r, c)).collect();
+        apply_on_wires(SORT_16_60, &col, &mut gates);
+    }
+    for r in 0..16 {
+        let row: Vec<usize> = (0..16).map(|c| wire(r, c)).collect();
+        apply_on_wires(SORT_16_60, &row, &mut gates);
+    }
+    for pr in 0..2 {
+        for pc in 0..2 {
+            let mut sub = Vec::with_capacity(64);
+            for rp in 0..8 {
+                for cp in 0..8 {
+                    sub.push(4 * (8 * rp + cp) + 2 * pc + pr);
+                }
+            }
+            apply_on_wires(M8_C8_8_221_13, &sub, &mut gates);
+        }
+    }
+    let f28 = instantiate_f(2, 64, &build_promoted_f(2, 8));
+    for pr in 0..2 {
+        let half: Vec<usize> = (0..128).map(|k| 2 * k + pr).collect();
+        apply_on_wires(&f28, &half, &mut gates);
+    }
+    gates.extend(instantiate_f(2, 128, &build_promoted_f(2, 16)));
+    gates
+}
+
+/// 2D Young-Diagram Quarter-Split `Sort_512` (`L = 9,381, D = 50`):
+/// `32×16 → 8 × M_8^{C8}(8)[221, D=13] + 4 × F(2, 8; 64) + F(4, 16; 128)`.
+pub fn build_young_quarter_split_512() -> Vec<(usize, usize)> {
+    let wire = |r: usize, c: usize| 64 * (r / 4) + 8 * (c / 2) + 4 * (c % 2) + (r % 4);
+    let mut gates = Vec::with_capacity(9381);
+    for c in 0..16 {
+        let col: Vec<usize> = (0..32).map(|r| wire(r, c)).collect();
+        apply_on_wires(SORT_32_185, &col, &mut gates);
+    }
+    for r in 0..32 {
+        let row: Vec<usize> = (0..16).map(|c| wire(r, c)).collect();
+        apply_on_wires(SORT_16_60, &row, &mut gates);
+    }
+    for pr in 0..4 {
+        for pc in 0..2 {
+            let mut sub = Vec::with_capacity(64);
+            for rp in 0..8 {
+                for cp in 0..8 {
+                    sub.push(8 * (8 * rp + cp) + 4 * pc + pr);
+                }
+            }
+            apply_on_wires(M8_C8_8_221_13, &sub, &mut gates);
+        }
+    }
+    let f28 = instantiate_f(2, 64, &build_promoted_f(2, 8));
+    for pr in 0..4 {
+        let block: Vec<usize> = (0..128).map(|k| 4 * k + pr).collect();
+        apply_on_wires(&f28, &block, &mut gates);
+    }
+    gates.extend(instantiate_f(4, 128, &build_promoted_f(4, 16)));
+    gates
+}
+
 #[derive(Clone, Debug)]
 enum UniversalPlan {
     Leaf,
+    YoungQuarter256,
+    YoungQuarter512,
     TwoWay(usize),
     MultiWayPad {
         g: usize,
@@ -2448,6 +2572,14 @@ fn compute_universal_dp(max_n: usize) -> (Vec<usize>, Vec<UniversalPlan>, Vec<Ca
         if let Some(leaf) = exact_leaf(n) {
             dp[n] = leaf.len();
             plan[n] = UniversalPlan::Leaf;
+        }
+        if n == 256 && 3671 < dp[n] {
+            dp[n] = 3671;
+            plan[n] = UniversalPlan::YoungQuarter256;
+        }
+        if n == 512 && 9381 < dp[n] {
+            dp[n] = 9381;
+            plan[n] = UniversalPlan::YoungQuarter512;
         }
         // Transition 1: Exact general unequal 2-way Odd-Even Merge M_2(a, b)
         // Check all splits for n <= 256; for larger n check balanced + power-of-2 + multiples-of-4 splits.
@@ -2576,6 +2708,8 @@ fn materialize_from_dp(
     }
     let res = match plan[n] {
         UniversalPlan::Leaf => exact_leaf(n).unwrap().to_vec(),
+        UniversalPlan::YoungQuarter256 => build_young_quarter_split_256(),
+        UniversalPlan::YoungQuarter512 => build_young_quarter_split_512(),
         UniversalPlan::TwoWay(a) => {
             let b = n - a;
             let sa = materialize_from_dp(a, plan, mergers, cache);
@@ -2825,22 +2959,23 @@ mod tests {
     fn universal_sort_records_and_general_n_sanity() {
         // Key benchmark sizes must meet or beat all prior constructive records!
         let upper_bounds = [
-            (24, 126),
+            (24, 123),
             (48, 349),
             (52, 395),
             (56, 441),
             (60, 483),
             (64, 521),
             (80, 741),
-            (96, 980),
+            (96, 971),
             (112, 1201),
             (128, 1410),
+            (160, 1979),
             (192, 2541),
             (208, 2845),
             (240, 3437),
-            (256, 3693),
-            (512, 9397),
-            (1024, 23267),
+            (256, 3671),
+            (512, 9381),
+            (1024, 23221),
         ];
         let mut rng: u64 = 0x9e3779b97f4a7c15;
         let mut check_net = |n: usize, nw: &[(usize, usize)]| {

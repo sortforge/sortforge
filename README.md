@@ -16,7 +16,7 @@ Search, synthesis, codelet compilation, formal verification, and optimality prov
 - **Stateful streaming, multi-way & FAISS `WarpSelect`/`BlockSelect` merges** (`records/stream/`): 47 verified streaming Top-K & Half-Mirror/Dual-Issue multi-warp merges (`4×32` and `8×16` `BlockSelect` in `S=5`/`S=7` = **`3.00×`** vs Bitonic, `3.3×–8.3×` live H100 multi-warp `TOP_K`).
 - **Universal verified codelet compiler** (`sortforge emit`): Emits production, Half-CE dead-output-pruned codelets from any verified record across **11 target families / 13 concrete targets** (`cuda-xor`, `cuda-dpx`, `triton`, `metal`, `hip-wave64`, `avx2`, `avx512`, `neon`, `scalar-cpp`, `scalar-rust`, `tfhe-rs`, `ckks-heir`, `mp-spdz`).
 
-Every network in `records/` (**707 verified JSON files across 14 categories**) is formally verified across its full `2^N` or precondition state space (see [records/README.md](records/README.md)).
+Every network in `records/` (**697 verified JSON files across 14 categories**) is formally verified across its full `2^N` or precondition state space (see [records/README.md](records/README.md)).
 
 ## Build
 
@@ -36,5 +36,5 @@ Pass `--features kissat` to enable Kissat alongside CaDiCaL, or `--no-default-fe
   - `forge/`: Hardware-constrained SAT synthesizers, constructive engines, and codelet compiler (`xor`, `stride`, `dpx`, `stream`, `tier`, `periodic`, `pqc`, `window`, `crossbar`, `emit`).
 - `cuda/`: GPU bit-parallel evaluator (`sortforge_surf64.cu`).
 - `proofs/`: **9 pure-core Lean 4.35.0 proof modules** (`MedianOptimality.lean`, `TripleKraft.lean`, `PeriodicMerge.lean`, `AntipodalModK.lean`, `CayleyTopL.lean`, `HalfMirrorMerge.lean`, `DpxOptimality.lean`, `WindowOptimality.lean`, `ZeroConflictPeriodic.lean` — zero external dependencies, zero `sorry`) and **6 lower-bound certificates** (`certificates/M14_D7_all_94.done` closing $D_M(1..16)$, `certificates/p3_15_ge_14.done` proving exact $P(3,15)=14$, `certificates/p3_20_ge_16.done`, `certificates/p3_27_ge_17.done`).
-- `records/`: 707 verified classical and hardware-constrained network records across 14 categories.
+- `records/`: 697 verified classical and hardware-constrained network records across 14 categories.
 - `scripts/`: Solver build helpers, standalone verifiers, live CPU benchmarks (`bench_pqc_djbsort.cpp`, `bench_crossbar_cpu.cpp`, `bench_window_avx2.cpp`), DPX bit-exact harness (`verify_dpx_float_kv.cpp`), HEIR MLIR lowering (`heir_mlir_lowering.py`), `emit` verification suite (`test_emit_targets.py`), and research provers (`k3_lower_bound_prover.cpp`, `math_k3_slop_prover.cpp`, `bose_nelson_lower_bounds.cpp`).

@@ -128,7 +128,10 @@ pub fn print_usage() {
         "  sortforge dpx-forge    <sort|merge:AxB|merge3:AxBxC> <N> <D> [--max-insns K] [--out file.json]"
     );
     eprintln!(
-        "  sortforge dpx-build    <am3-sort N | am3-merge A B | byz-trim3 N F> [--verify] [--out file.json]"
+        "  sortforge dpx-build      <am3-sort N | am3-merge A B | byz-trim3 N F> [--verify] [--out file.json]"
+    );
+    eprintln!(
+        "  sortforge construct      <N [--verify] [--out file.json] | periodic <g> <d> [--verify] | bench <maxN>>"
     );
     eprintln!(
         "  sortforge stream-forge <stream:K+B|stream:MxBLK+B|mmerge:MxK|mmerge-unsorted:MxK|mmerge-full:MxK> <classical|xor|dpx> <D> [--min-gates] [--timeout S] [--masks m1,m2,...] [--out file.json]"

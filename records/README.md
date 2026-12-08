@@ -1,10 +1,10 @@
 # Verified Comparator Network Records
 
-**707 formally verified JSON records across 14 categories.** Every network in `records/` is formally verified across its full `2^N` binary input space or exact precondition state space (`ClusterGroup64` enumeration, exhaustive `2^N` SWAR evaluation, CaDiCaL Tseitin UNSAT proof, or modular Lean 4 compositional proof).
+**697 formally verified JSON records across 14 categories.** Every network in `records/` is formally verified across its full `2^N` binary input space or exact precondition state space (`ClusterGroup64` enumeration, exhaustive `2^N` SWAR evaluation, CaDiCaL Tseitin UNSAT proof, or modular Lean 4 compositional proof).
 
 ## Classical (Unconstrained 2-Input CEs)
 - [`world_records/`](world_records/) — **42** strictly nondominated SorterHunter world records (`Sort_58..61` and `Median_29..64`, including 6 new records in [`NEW_RECORDS.md`](world_records/NEW_RECORDS.md)).
-- [`constructive/`](constructive/) — **43** constructive multi-way merge & promoted periodic sorting networks (`Sort_80..1024`, including 2D Young-diagram Quarter-Split `Sort_256 = 3,671` `2^256` UNSAT, `Sort_512 = 9,381 D=50`, `Sort_761 = 16,104 D=60`, `Sort_1024 = 23,221 D=63`; see [`BREAKTHROUGHS.md`](constructive/BREAKTHROUGHS.md)).
+- [`constructive/`](constructive/) — **33** strictly nondominated constructive multi-way merge & promoted periodic sorting networks (`Sort_52..1024`, including 2D Young-diagram Quarter-Split `Sort_256 = 3,671` `2^256` UNSAT, `Sort_512 = 9,381 D=50`, `Sort_761 = 16,104 D=60`, `Sort_1024 = 23,221 D=63`; see [`BREAKTHROUGHS.md`](constructive/BREAKTHROUGHS.md)).
 - [`optimal_sort/`](optimal_sort/) — **23** optimal small-`N` sorting networks (`Sort_3..16` contiguous + `N=32, 52, 64`).
 - [`baselines/`](baselines/) — **7** small-`N` median and sorting baselines (`N=14..22`).
 

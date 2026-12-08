@@ -810,3 +810,29 @@ fn e2e_window_forge_and_crossbar_forge() {
     );
     assert!(cayley.contains("0 blends"), "{cayley}");
 }
+
+#[test]
+fn e2e_construct_universal_and_periodic() {
+    let tmp = TempDir::new("construct");
+
+    let p = assert_ok(
+        &run(&["construct", "periodic", "16", "4", "--verify"]),
+        "construct periodic 16 4",
+    );
+    assert!(p.contains("sigma=55"), "{p}");
+    assert!(p.contains("EXACT_PERIODIC_PASS"), "{p}");
+
+    let s256_path = tmp.path().join("Sort_256.json");
+    let s256 = assert_ok(
+        &run(&["construct", "256", "--out", s256_path.to_str().unwrap()]),
+        "construct 256",
+    );
+    assert!(s256.contains("L=3671 D=40"), "{s256}");
+    assert!(s256_path.exists());
+
+    let s512 = assert_ok(&run(&["construct", "512"]), "construct 512");
+    assert!(s512.contains("L=9381 D=50"), "{s512}");
+
+    let s1024 = assert_ok(&run(&["construct", "1024"]), "construct 1024");
+    assert!(s1024.contains("L=23221"), "{s1024}");
+}
