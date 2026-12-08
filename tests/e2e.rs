@@ -165,10 +165,12 @@ fn e2e_construct_pqc_and_emit() {
     let p = ok("construct periodic 16 4 --verify", "EXACT_PERIODIC_PASS");
     assert!(p.contains("sigma=55"), "{p}");
     let s256 = tmp.p("s256.json");
-    ok(&format!("construct 256 --out {s256}"), "L=3671 D=40");
+    ok(&format!("construct 256 --out {s256}"), "L=3639 D=41");
     assert!(Path::new(&s256).exists());
-    ok("construct 512", "L=9381 D=50");
-    ok("construct 1024", "L=23221");
+    ok("construct 256 --min-depth", "L=3743 D=34");
+    ok("construct 256 --pareto", "PARETO FRONTIER Sort_256");
+    ok("construct 512", "L=9327 D=49");
+    ok("construct 1024", "L=23093");
 
     // PQC sntrup761 builder
     let s761 = tmp.p("s761.json");

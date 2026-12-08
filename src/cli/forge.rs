@@ -16,8 +16,10 @@ use crate::forge::emit::{
     emit_codelet, Avx2Mode, CkksFormat, DpxDataType, EmitOptions, EmitTarget,
 };
 use crate::forge::periodic::{
-    batcher_oe_sort_size, build_constructive_sort, build_promoted_f, compute_depth_pairs, sigma,
-    universal_sort_dp_sizes, verify_periodic_exhaustive,
+    batcher_oe_sort_depth, batcher_oe_sort_size, batcher_oe_sort_sizes, build_promoted_f,
+    build_universal_sort_mode, compute_depth_pairs, sigma, universal_sort_dp_sizes,
+    universal_sort_pareto_frontier, universal_sort_pareto_frontier_with_sizes,
+    verify_periodic_exhaustive, ConstructMode,
 };
 use crate::forge::pqc::{build_pqc_sort, export_all_pqc_records, pqc_metadata, save_pqc_json};
 #[cfg(feature = "sat")]
@@ -235,11 +237,11 @@ pub fn cmd_dpx_build(args: &[String]) {
 }
 
 /// Build (and optionally CaDiCaL-verify or save) a universal constructive sorting network
-/// for ANY `N >= 2` (`sortforge construct <N> [--out path.json] [--verify]`,
+/// for ANY `N >= 2` (`sortforge construct <N> [--min-size | --min-depth | --pareto] [--out path.json] [--verify]`,
 /// `sortforge construct periodic <g> <d> [--verify]`, or `sortforge construct bench <maxN>`).
 pub fn cmd_construct(args: &[String]) {
     if args.len() < 3 {
-        eprintln!("Usage: sortforge construct <N> [--out path.json] [--verify]");
+        eprintln!("Usage: sortforge construct <N> [--min-size | --min-depth | --pareto] [--out path.json] [--verify]");
         eprintln!("       sortforge construct periodic <g> <d> [--verify]");
         eprintln!("       sortforge construct bench <maxN>");
         std::process::exit(1);
@@ -247,12 +249,16 @@ pub fn cmd_construct(args: &[String]) {
     if args[2] == "bench" {
         let max_n: usize = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(1024);
         let dp = universal_sort_dp_sizes(max_n);
+        let pareto = universal_sort_pareto_frontier_with_sizes(max_n, &dp);
+        let batcher_all = batcher_oe_sort_sizes(max_n);
         let mut beats = 0usize;
         let mut ties = 0usize;
         let mut total_saved: i64 = 0;
+        let mut total_ours: i64 = 0;
+        let mut total_batcher: i64 = 0;
         let mut max_saved: (usize, i64) = (0, 0);
         for (n, &ours) in dp.iter().enumerate().skip(2) {
-            let b = batcher_oe_sort_size(n);
+            let b = batcher_all[n];
             let diff = (b as i64) - (ours as i64);
             if diff > 0 {
                 beats += 1;
@@ -260,27 +266,34 @@ pub fn cmd_construct(args: &[String]) {
                 ties += 1;
             }
             total_saved += diff;
+            total_ours += ours as i64;
+            total_batcher += b as i64;
             if diff > max_saved.1 {
                 max_saved = (n, diff);
             }
         }
         println!(
-            "UNIVERSAL CONSTRUCTIVE BENCHMARK N=2..={max_n}: beats_Batcher={beats}/{} ties={ties} total_gates_saved={total_saved} max_saving=-{} (at N={})",
+            "UNIVERSAL CONSTRUCTIVE BENCHMARK N=2..={max_n}: beats_Batcher={beats}/{} ties={ties} total_gates_saved={total_saved} (sum_ours={total_ours}, sum_Batcher={total_batcher}) max_saving=-{} (at N={})",
             max_n - 1,
             max_saved.1,
             max_saved.0
         );
         let showcase = [
-            16, 20, 24, 32, 36, 40, 44, 48, 52, 56, 60, 64, 72, 80, 96, 100, 112, 128, 160, 192,
-            200, 208, 240, 256, 320, 384, 500, 512, 761, 768, 1000, 1024, 2048, 4096,
+            16, 20, 24, 32, 36, 40, 44, 48, 52, 56, 60, 61, 64, 72, 80, 96, 100, 112, 128, 160,
+            192, 200, 208, 240, 256, 320, 384, 500, 512, 761, 768, 1000, 1024, 1536, 2048, 3072,
+            4096,
         ];
         for n in showcase {
             if n <= max_n {
                 let ours = dp[n];
                 let b = batcher_oe_sort_size(n);
+                let bd = batcher_oe_sort_depth(n);
+                let min_d = pareto[n].last().map_or(bd, |p| p.depth);
+                let min_d_sz = pareto[n].last().map_or(ours, |p| p.size);
                 println!(
-                    "  N={n:>4}: ours={ours:>6}  Batcher={b:>6}  delta={:>+6}",
-                    (ours as i64) - (b as i64)
+                    "  N={n:>4}: ours={ours:>6}  Batcher={b:>6}  delta={:>+6} | minD={min_d:>2} (L={min_d_sz:>6}, BatcherD={bd:>2}, dD={:>+3})",
+                    (ours as i64) - (b as i64),
+                    (min_d as i64) - (bd as i64)
                 );
             }
         }
@@ -315,23 +328,51 @@ pub fn cmd_construct(args: &[String]) {
     let n: usize = cur.next_parse_expect("invalid N");
     let mut out_path: Option<String> = None;
     let mut do_verify = false;
+    let mut mode = ConstructMode::MinSize;
+    let mut show_pareto = false;
     while let Some(flag) = cur.next_flag() {
         match flag {
             "--out" => out_path = Some(cur.next_string()),
             "--verify" => do_verify = true,
+            "--min-size" => mode = ConstructMode::MinSize,
+            "--min-depth" => mode = ConstructMode::MinDepth,
+            "--pareto" => show_pareto = true,
             _ => panic!("unknown construct flag: {flag}"),
         }
     }
-    let nw = build_constructive_sort(n).unwrap_or_else(|| {
+    if n < 2 {
         eprintln!("unsupported constructive N={n} (requires N >= 2)");
         std::process::exit(1);
-    });
+    }
+    if show_pareto {
+        let front = universal_sort_pareto_frontier(n);
+        let b = batcher_oe_sort_size(n);
+        let bd = batcher_oe_sort_depth(n);
+        println!("PARETO FRONTIER Sort_{n} (Batcher L={b}, D={bd}):");
+        for p in &front[n] {
+            println!(
+                "  L={:>6} (delta={:>+6})  D={:>2} (dD={:>+3})",
+                p.size,
+                (p.size as i64) - (b as i64),
+                p.depth,
+                (p.depth as i64) - (bd as i64)
+            );
+        }
+        return;
+    }
+    let nw = build_universal_sort_mode(n, mode);
     let depth = compute_depth_pairs(n, &nw);
     let batcher = batcher_oe_sort_size(n);
+    let batcher_d = batcher_oe_sort_depth(n);
+    let mode_tag = match mode {
+        ConstructMode::MinSize => "min-size",
+        ConstructMode::MinDepth => "min-depth",
+    };
     println!(
-        "BUILT CONSTRUCTIVE Sort_{n}: L={} D={depth} (Batcher={batcher}, delta={:+})",
+        "BUILT CONSTRUCTIVE Sort_{n} [{mode_tag}]: L={} D={depth} (Batcher L={batcher} D={batcher_d}, dL={:+}, dD={:+})",
         nw.len(),
-        (nw.len() as i64) - (batcher as i64)
+        (nw.len() as i64) - (batcher as i64),
+        (depth as i64) - (batcher_d as i64)
     );
     if do_verify {
         if n <= 256 {

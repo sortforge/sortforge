@@ -2203,4 +2203,320 @@ theorem doubleSidedPad_sorts (N kTop kBot z : Nat) (net : List (Nat × Nat))
   · have hz' : ¬ (kTop + z ≤ kTop + w) := by omega
     simp [hz, hz']
 
+/-! ### Part 15: General 2D Young-Diagram Quarter-Split, Coupled Corner-Skew & Dual Symmetry -/
+
+/-- A binary `R × C` matrix `M` is a **2D Young diagram** (row-and-column sorted) iff
+    `false` (`0`) precedes `true` (`1`) in every row and every column within bounds. -/
+def IsYoungDiagram (R C : Nat) (M : Nat → Nat → Bool) : Prop :=
+  ∀ r1 r2 c1 c2, r1 ≤ r2 → r2 < R → c1 ≤ c2 → c2 < C → M r1 c1 = true → M r2 c2 = true
+
+/-- Count of `false` (`0`) entries in `f 0, f 1, ..., f (n - 1)`. -/
+def countZeros1D (n : Nat) (f : Nat → Bool) : Nat :=
+  match n with
+  | 0 => 0
+  | k + 1 => countZeros1D k f + (if f k = false then 1 else 0)
+
+/-- Count of `false` (`0`) entries in an `R × C` matrix `M`. -/
+def countZeros2D (R C : Nat) (M : Nat → Nat → Bool) : Nat :=
+  match R with
+  | 0 => 0
+  | r + 1 => countZeros2D r C M + countZeros1D C (M r)
+
+/-- 1D zero-count is bounded by `n`. -/
+theorem countZeros1D_le (n : Nat) (f : Nat → Bool) : countZeros1D n f ≤ n := by
+  induction n with
+  | zero => simp [countZeros1D]
+  | succ k ih =>
+    simp only [countZeros1D]
+    cases f k <;> simp <;> omega
+
+/-- 2D zero-count is bounded by `R * C`. -/
+theorem countZeros2D_le (R C : Nat) (M : Nat → Nat → Bool) : countZeros2D R C M ≤ R * C := by
+  induction R with
+  | zero => simp [countZeros2D]
+  | succ r ih =>
+    simp only [countZeros2D]
+    have h1 := countZeros1D_le C (M r)
+    have hmul : (r + 1) * C = r * C + C := Nat.succ_mul r C
+    omega
+
+/-- Pointwise monotonicity of 1D zero counts (`f i = true → g i = true` implies `z(g) ≤ z(f)`). -/
+theorem countZeros1D_mono (n : Nat) (f g : Nat → Bool)
+    (h : ∀ i, i < n → f i = true → g i = true) :
+    countZeros1D n g ≤ countZeros1D n f := by
+  induction n with
+  | zero => simp [countZeros1D]
+  | succ k ih =>
+    simp only [countZeros1D]
+    have hprev := ih (fun i hi => h i (by omega))
+    have hlast := h k (by omega)
+    cases hfk : f k <;> cases hgk : g k
+    · simp; omega
+    · simp; omega
+    · exfalso; exact Bool.noConfusion (hlast hfk ▸ hgk)
+    · simp; omega
+
+/-- Pointwise monotonicity of 2D zero counts. -/
+theorem countZeros2D_mono (R C : Nat) (M N : Nat → Nat → Bool)
+    (h : ∀ r c, r < R → c < C → M r c = true → N r c = true) :
+    countZeros2D R C N ≤ countZeros2D R C M := by
+  induction R with
+  | zero => simp [countZeros2D]
+  | succ r ih =>
+    simp only [countZeros2D]
+    have hprev := ih (fun i j hi hj => h i j (by omega) hj)
+    have hrow := countZeros1D_mono C (M r) (N r) (fun c hc => h r c (by omega) hc)
+    omega
+
+/-- Helper: if `f i = false` for all `i < n`, then `countZeros1D n f = n`. -/
+theorem countZeros1D_eq_self (n : Nat) (f : Nat → Bool) (h : ∀ i, i < n → f i = false) :
+    countZeros1D n f = n := by
+  induction n with
+  | zero => rfl
+  | succ k ih =>
+    simp only [countZeros1D, h k (by omega), ↓reduceIte]
+    rw [ih (fun i hi => h i (by omega))]
+
+private theorem bool_eq_true_of_ne_false {b : Bool} (h : b ≠ false) : b = true := by
+  cases b
+  · exact False.elim (h rfl)
+  · rfl
+
+/-- General stride-`d` residue-pair zero-count bound for ANY monotone 1D sequence `f` of length
+    `≥ d * n` and ANY `t1 < t2 < d`: `z(t2) ≤ z(t1) ≤ z(t2) + 1`. -/
+theorem countZeros1D_stride_bounds (d n t1 t2 : Nat) (f : Nat → Bool)
+    (ht : t1 < t2) (ht2 : t2 < d)
+    (hmono : ∀ i j, i ≤ j → j < d * n → f i = true → f j = true) :
+    countZeros1D n (fun k => f (d * k + t2)) ≤ countZeros1D n (fun k => f (d * k + t1)) ∧
+    countZeros1D n (fun k => f (d * k + t1)) ≤ countZeros1D n (fun k => f (d * k + t2)) + 1 := by
+  induction n with
+  | zero => simp [countZeros1D]
+  | succ m ih =>
+    have hsub : ∀ i j, i ≤ j → j < d * m → f i = true → f j = true := by
+      intro i j hij hj
+      apply hmono i j hij
+      have : d * m ≤ d * (m + 1) := Nat.mul_le_mul_left d (by omega)
+      omega
+    obtain ⟨hlo, hhi⟩ := ih hsub
+    have hlt1 : d * m + t1 < d * (m + 1) := by rw [Nat.mul_succ]; omega
+    have hlt2 : d * m + t2 < d * (m + 1) := by rw [Nat.mul_succ]; omega
+    simp only [countZeros1D]
+    by_cases h1 : f (d * m + t1) = false <;> by_cases h2 : f (d * m + t2) = false
+    · simp only [h1, h2, ↓reduceIte]; omega
+    · have h2t : f (d * m + t2) = true := bool_eq_true_of_ne_false h2
+      have hall : countZeros1D m (fun k => f (d * k + t2)) = m := by
+        apply countZeros1D_eq_self
+        intro k hk
+        by_cases hfk : f (d * k + t2) = false
+        · exact hfk
+        · exfalso
+          have hfkt : f (d * k + t2) = true := bool_eq_true_of_ne_false hfk
+          have hle : d * k + t2 ≤ d * m + t1 := by
+            have : d * k + d ≤ d * m := by
+              calc d * k + d = d * (k + 1) := by rw [Nat.mul_succ]
+                   _ ≤ d * m := Nat.mul_le_mul_left d hk
+            omega
+          have := hmono (d * k + t2) (d * m + t1) hle hlt1 hfkt
+          rw [h1] at this; exact Bool.noConfusion this
+      have hle1 := countZeros1D_le m (fun k => f (d * k + t1))
+      simp only [h1, h2t, ↓reduceIte, Bool.true_eq_false]
+      omega
+    · exfalso
+      have h1t : f (d * m + t1) = true := bool_eq_true_of_ne_false h1
+      have := hmono (d * m + t1) (d * m + t2) (by omega) hlt2 h1t
+      rw [h2] at this; exact Bool.noConfusion this
+    · have h1t : f (d * m + t1) = true := bool_eq_true_of_ne_false h1
+      have h2t : f (d * m + t2) = true := bool_eq_true_of_ne_false h2
+      simp only [h1t, h2t, ↓reduceIte, Bool.true_eq_false]; omega
+
+/-- For any monotone 1D sequence of length `2 * c`, even-indexed zeros exceed odd-indexed zeros
+    by `0` or `1`: `z_odd ≤ z_even ≤ z_odd + 1`. -/
+theorem countZeros1D_parity_bounds (c : Nat) (f : Nat → Bool)
+    (hmono : ∀ i j, i ≤ j → j < 2 * c → f i = true → f j = true) :
+    countZeros1D c (fun k => f (2 * k + 1)) ≤ countZeros1D c (fun k => f (2 * k)) ∧
+    countZeros1D c (fun k => f (2 * k)) ≤ countZeros1D c (fun k => f (2 * k + 1)) + 1 := by
+  have h := countZeros1D_stride_bounds 2 c 0 1 f (by omega) (by omega) hmono
+  simpa only [Nat.add_zero] using h
+
+/-- Transposing an `R × C` matrix preserves its 2D zero count. -/
+theorem countZeros2D_swap (R C : Nat) (M : Nat → Nat → Bool) :
+    countZeros2D R C M = countZeros2D C R (fun c r => M r c) := by
+  induction R with
+  | zero =>
+    simp only [countZeros2D]
+    induction C with
+    | zero => rfl
+    | succ c ihc =>
+      simp only [countZeros2D, countZeros1D]
+      omega
+  | succ r ihr =>
+    simp only [countZeros2D, ihr]
+    clear ihr
+    induction C with
+    | zero => simp only [countZeros2D, countZeros1D]
+    | succ c ihc =>
+      simp only [countZeros2D, countZeros1D]
+      omega
+
+private theorem young_rowParity_bounds (r c off : Nat) (M : Nat → Nat → Bool)
+    (hoff : off < 2) (hY : IsYoungDiagram (2 * r) (2 * c) M) :
+    countZeros2D r c (fun i j => M (2 * i + off) (2 * j + 1)) ≤
+      countZeros2D r c (fun i j => M (2 * i + off) (2 * j)) ∧
+    countZeros2D r c (fun i j => M (2 * i + off) (2 * j)) ≤
+      countZeros2D r c (fun i j => M (2 * i + off) (2 * j + 1)) + r := by
+  induction r with
+  | zero => simp [countZeros2D]
+  | succ k ihk =>
+    have hsub : IsYoungDiagram (2 * k) (2 * c) M :=
+      fun r1 r2 c1 c2 hr hr2 hc hc2 => hY r1 r2 c1 c2 hr (by omega) hc hc2
+    obtain ⟨hlo, hhi⟩ := ihk hsub
+    have hpb := countZeros1D_parity_bounds c (M (2 * k + off))
+      (fun i j hij hj => hY (2 * k + off) (2 * k + off) i j (Nat.le_refl _) (by omega) hij hj)
+    simp only [countZeros2D]
+    omega
+
+private theorem young_colParity_bounds (r c off : Nat) (M : Nat → Nat → Bool)
+    (hoff : off < 2) (hY : IsYoungDiagram (2 * r) (2 * c) M) :
+    countZeros2D r c (fun i j => M (2 * i + 1) (2 * j + off)) ≤
+      countZeros2D r c (fun i j => M (2 * i) (2 * j + off)) ∧
+    countZeros2D r c (fun i j => M (2 * i) (2 * j + off)) ≤
+      countZeros2D r c (fun i j => M (2 * i + 1) (2 * j + off)) + c := by
+  rw [countZeros2D_swap r c (fun i j => M (2 * i + 1) (2 * j + off)),
+      countZeros2D_swap r c (fun i j => M (2 * i) (2 * j + off))]
+  induction c with
+  | zero => simp [countZeros2D]
+  | succ k ihk =>
+    have hsub : IsYoungDiagram (2 * r) (2 * k) M :=
+      fun r1 r2 c1 c2 hr hr2 hc hc2 => hY r1 r2 c1 c2 hr hr2 hc (by omega)
+    obtain ⟨hlo, hhi⟩ := ihk hsub
+    have hpb := countZeros1D_parity_bounds r (fun i => M i (2 * k + off))
+      (fun i j hij hj => hY i j (2 * k + off) (2 * k + off) hij hj (Nat.le_refl _) (by omega))
+    simp only [countZeros2D]
+    omega
+
+/-- **2D Young-Diagram Quarter-Split Theorem:**
+    Given ANY `(2*r) × (2*c)` Young diagram `M`, its four `r × c` parity submatrices
+      `M00(i, j) = M(2*i, 2*j)`,   `M01(i, j) = M(2*i, 2*j + 1)`,
+      `M10(i, j) = M(2*i+1, 2*j)`, `M11(i, j) = M(2*i+1, 2*j + 1)`
+    are ALL valid `r × c` Young diagrams, and their zero counts `(z00, z01, z10, z11)` satisfy:
+      1. `z01 ≤ z00 ≤ z01 + r` and `z11 ≤ z10 ≤ z11 + r` (justifying `2 * F(2, r)`!),
+      2. `z10 ≤ z00 ≤ z10 + c` and `z11 ≤ z01 ≤ z11 + c`,
+      3. `z10 + z11 ≤ z00 + z01 ≤ z10 + z11 + 2 * c` (justifying `F(2, 2*c)`!). -/
+theorem youngQuarterSplit_skew (r c : Nat) (M : Nat → Nat → Bool)
+    (hY : IsYoungDiagram (2 * r) (2 * c) M) :
+    let M00 := fun i j => M (2 * i) (2 * j)
+    let M01 := fun i j => M (2 * i) (2 * j + 1)
+    let M10 := fun i j => M (2 * i + 1) (2 * j)
+    let M11 := fun i j => M (2 * i + 1) (2 * j + 1)
+    let z00 := countZeros2D r c M00
+    let z01 := countZeros2D r c M01
+    let z10 := countZeros2D r c M10
+    let z11 := countZeros2D r c M11
+    IsYoungDiagram r c M00 ∧ IsYoungDiagram r c M01 ∧
+    IsYoungDiagram r c M10 ∧ IsYoungDiagram r c M11 ∧
+    (z01 ≤ z00 ∧ z00 ≤ z01 + r) ∧
+    (z11 ≤ z10 ∧ z10 ≤ z11 + r) ∧
+    (z10 ≤ z00 ∧ z00 ≤ z10 + c) ∧
+    (z11 ≤ z01 ∧ z01 ≤ z11 + c) ∧
+    (z10 + z11 ≤ z00 + z01 ∧ z00 + z01 ≤ z10 + z11 + 2 * c) := by
+  dsimp only
+  have hY00 : IsYoungDiagram r c (fun i j => M (2 * i) (2 * j)) :=
+    fun r1 r2 c1 c2 hr hr2 hc hc2 => hY _ _ _ _ (by omega) (by omega) (by omega) (by omega)
+  have hY01 : IsYoungDiagram r c (fun i j => M (2 * i) (2 * j + 1)) :=
+    fun r1 r2 c1 c2 hr hr2 hc hc2 => hY _ _ _ _ (by omega) (by omega) (by omega) (by omega)
+  have hY10 : IsYoungDiagram r c (fun i j => M (2 * i + 1) (2 * j)) :=
+    fun r1 r2 c1 c2 hr hr2 hc hc2 => hY _ _ _ _ (by omega) (by omega) (by omega) (by omega)
+  have hY11 : IsYoungDiagram r c (fun i j => M (2 * i + 1) (2 * j + 1)) :=
+    fun r1 r2 c1 c2 hr hr2 hc hc2 => hY _ _ _ _ (by omega) (by omega) (by omega) (by omega)
+  have h01 := young_rowParity_bounds r c 0 M (by omega) hY
+  have h11 := young_rowParity_bounds r c 1 M (by omega) hY
+  have h10 := young_colParity_bounds r c 0 M (by omega) hY
+  have h11c := young_colParity_bounds r c 1 M (by omega) hY
+  simp only [Nat.add_zero] at h01 h10
+  obtain ⟨h01_lo, h01_hi⟩ := h01
+  obtain ⟨h11_lo, h11_hi⟩ := h11
+  obtain ⟨h10_lo, h10_hi⟩ := h10
+  obtain ⟨h11c_lo, h11c_hi⟩ := h11c
+  refine ⟨hY00, hY01, hY10, hY11, ⟨h01_lo, h01_hi⟩, ⟨h11_lo, h11_hi⟩,
+          ⟨h10_lo, h10_hi⟩, ⟨h11c_lo, h11c_hi⟩, ?_⟩
+  omega
+
+/-- **Coupled Young-Corner Theorem:**
+    At the top-left corner of ANY `(2*r) × (2*c)` Young diagram `M`, if `z01 = 0` then
+    `z11 = 0` and BOTH `z00 ≤ r` and `z10 ≤ r`! (Similarly if `z10 = 0`, then `z11 = 0`
+    and BOTH `z00 ≤ c` and `z01 ≤ c`.) This strong corner coupling explains why our
+    `Y(16, 16)` merger compresses from `867` down to `≤ 847` (`Sort_256 ≤ 3,651`). -/
+theorem youngQuarterSplit_coupledCorner (r c : Nat) (M : Nat → Nat → Bool)
+    (hY : IsYoungDiagram (2 * r) (2 * c) M)
+    (hz01 : countZeros2D r c (fun i j => M (2 * i) (2 * j + 1)) = 0) :
+    countZeros2D r c (fun i j => M (2 * i + 1) (2 * j + 1)) = 0 ∧
+    countZeros2D r c (fun i j => M (2 * i) (2 * j)) ≤ r ∧
+    countZeros2D r c (fun i j => M (2 * i + 1) (2 * j)) ≤ r := by
+  have h := youngQuarterSplit_skew r c M hY
+  obtain ⟨_, _, _, _, ⟨_, h01_hi⟩, ⟨_, h11_hi⟩, ⟨_, _⟩, ⟨h11c_lo, _⟩, _⟩ := h
+  omega
+
+/-- **180° Dual Symmetry of 2D Young Diagrams:**
+    Complementing and rotating any `R × C` Young diagram by 180° yields a valid `R × C`
+    Young diagram! (Justifies exact dual-mirror splicing `(a, b) ↦ (255 - b, 255 - a)`
+    for our `Y(16, 16)` mergers.) -/
+theorem youngDiagram_dual (R C : Nat) (M : Nat → Nat → Bool)
+    (hY : IsYoungDiagram R C M) :
+    IsYoungDiagram R C (fun r c => !(M (R - 1 - r) (C - 1 - c))) := by
+  intro r1 r2 c1 c2 hr hr2 hc hc2 h1
+  dsimp only at h1 ⊢
+  by_cases hm2 : M (R - 1 - r2) (C - 1 - c2) = false
+  · simp [hm2]
+  · exfalso
+    have hm2t : M (R - 1 - r2) (C - 1 - c2) = true := bool_eq_true_of_ne_false hm2
+    have hm1 := hY (R - 1 - r2) (R - 1 - r1) (C - 1 - c2) (C - 1 - c1)
+      (by omega) (by omega) (by omega) (by omega) hm2t
+    rw [hm1] at h1
+    exact Bool.noConfusion h1
+
+/-! ### Part 16: General-`m` Residue-Split Multi-Way Padding Soundness Theorem -/
+
+/-- Pad a sorted column `col : Nat → Bool` of length `m` at the bottom with constant `true` (`1`)
+    for all indices `≥ m`. -/
+def padColOnes (m : Nat) (col : Nat → Bool) (i : Nat) : Bool :=
+  if i < m then col i else true
+
+/-- Padding a sorted `m`-element column with trailing `1`s preserves sortedness on EVERY length `M ≥ m`. -/
+theorem padColOnes_sorted (m M : Nat) (col : Nat → Bool)
+    (hcol : ∀ i j, i ≤ j → j < m → col i = true → col j = true) :
+    ∀ i j, i ≤ j → j < M → padColOnes m col i = true → padColOnes m col j = true := by
+  intro i j hij hj hi
+  unfold padColOnes at hi ⊢
+  by_cases hjm : j < m
+  · have him : i < m := by omega
+    simp only [him, hjm, ↓reduceIte] at hi ⊢
+    exact hcol i j hij hjm hi
+  · simp [hjm]
+
+/-- For ANY `m = d * q + r` (`0 < r < d`), in residue stream `t` (`r ≤ t < d`), the last entry
+    at index `q` (`row = d * q + t ≥ m`) is ALWAYS constant `true` (`1`)! -/
+theorem residueSplit_tailConstOne (d q r t : Nat) (col : Nat → Bool) (ht : r ≤ t) :
+    padColOnes (d * q + r) col (d * q + t) = true := by
+  unfold padColOnes
+  have hge : ¬ (d * q + t < d * q + r) := by omega
+  simp [hge]
+
+/-- **General-`m` Residue-Split Skew Theorem:**
+    Splitting ANY sorted column `col` of length `m = d * q + r` (`0 < r < d`), padded with
+    trailing `1`s to length `d * (q + 1)`, into `d` residue streams `t ∈ {0, ..., d - 1}`
+    produces streams whose zero counts satisfy `0 ≤ z(t1) - z(t2) ≤ 1` for EVERY `t1 < t2 < d`!
+    Summing across `g` sorted columns proves `0 ≤ Z(t1) - Z(t2) ≤ g` for ALL `t1 < t2 < d`,
+    so `F(d, g)` (with the `g * (d - r)` trailing constant `1`s propagated out!) is 100% sound
+    for EVERY integer `m ≥ 1`! -/
+theorem residueSplit_colSkew (d q r t1 t2 : Nat) (col : Nat → Bool)
+    (hcol : ∀ i j, i ≤ j → j < d * q + r → col i = true → col j = true)
+    (ht : t1 < t2) (ht2 : t2 < d) :
+    let f := padColOnes (d * q + r) col
+    countZeros1D (q + 1) (fun k => f (d * k + t2)) ≤
+      countZeros1D (q + 1) (fun k => f (d * k + t1)) ∧
+    countZeros1D (q + 1) (fun k => f (d * k + t1)) ≤
+      countZeros1D (q + 1) (fun k => f (d * k + t2)) + 1 := by
+  exact countZeros1D_stride_bounds d (q + 1) t1 t2 (padColOnes (d * q + r) col) ht ht2
+    (padColOnes_sorted (d * q + r) (d * (q + 1)) col hcol)
+
 end PeriodicMerge
