@@ -30,7 +30,7 @@ import types
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-EMIT_RS = REPO_ROOT / "src" / "forge" / "emit.rs"
+EMIT_RS = REPO_ROOT / "src" / "forge" / "emit" / "mod.rs"
 
 DRIVER_RS = r"""
 #[path = "__EMIT_RS__"]
@@ -1008,7 +1008,7 @@ def test_tfhe_rs(driver: Path, tmp: Path):
 def test_ckks_heir(driver: Path, _tmp: Path):
     mlir16 = emit(driver, "ckks-heir", "records/ckks/Median_16_D8_R24_L50.json", ["--ckks-fmt", "mlir", "--fn", "ckks_med16"])
     py16 = emit(driver, "ckks-heir", "records/ckks/Median_16_D8_R24_L50.json", ["--ckks-fmt", "python", "--fn", "ckks_med16"])
-    py128 = emit(driver, "ckks-heir", "records/ckks/Median_128_D26_R70_L1334_dir.json", ["--ckks-fmt", "python", "--fn", "ckks_med128"])
+    py128 = emit(driver, "ckks-heir", "records/ckks/Median_128_D26_R60_L1334_dir.json", ["--ckks-fmt", "python", "--fn", "ckks_med128"])
 
     # MLIR structural audit
     assert "module {" in mlir16 and "func.func @ckks_med16" in mlir16
@@ -1054,7 +1054,7 @@ def test_ckks_heir(driver: Path, _tmp: Path):
         rot_count[0] = 0
         out = ns["ckks_med128_ckks"](x, rot_left, rot_right, eval_sign, mask_mul, add, sub, mul)
         if t == 0:
-            assert rot_count[0] == 70, f"expected 70 rotations for Median_128_dir, got {rot_count[0]}"
+            assert rot_count[0] == 60, f"expected 60 rotations for Median_128_dir, got {rot_count[0]}"
         sx = sorted(x)
         assert sorted([out[63], out[64]]) == [sx[63], sx[64]]
 

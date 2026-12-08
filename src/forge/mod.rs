@@ -1,4 +1,6 @@
 #[cfg(feature = "sat")]
+pub mod common;
+#[cfg(feature = "sat")]
 pub mod crossbar;
 pub mod dpx;
 pub mod emit;

@@ -18,6 +18,7 @@
 //!    Directly minimizes exact `2F + H` scalar `min`/`max` (`cmov`) instruction count with
 //!    backwards dead-wire Half-CE pruning and exact UNSAT lower bounds.
 
+pub use super::common::{verify_ces_tseitin, SelectionTask as CrossbarTask};
 use crate::network::BASIS_64;
 use crate::sat::{FLit, Sat};
 use std::fs;
@@ -36,304 +37,6 @@ pub const VPSHUFD_INVS: [[usize; 4]; 9] = [
     [2, 3, 0, 1],
     [3, 2, 1, 0],
 ];
-
-/// Synthesis and verification target for `crossbar-forge`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CrossbarTask {
-    Sort,
-    TopK(usize),
-    SortedTopK(usize),
-    Median,
-}
-
-impl CrossbarTask {
-    pub fn parse(s: &str) -> Self {
-        if s == "sort" {
-            return Self::Sort;
-        }
-        if s == "median" {
-            return Self::Median;
-        }
-        if let Some(r) = s.strip_prefix("topk:") {
-            return Self::TopK(r.parse().expect("invalid topk:K"));
-        }
-        if let Some(r) = s.strip_prefix("stopk:") {
-            return Self::SortedTopK(r.parse().expect("invalid stopk:K"));
-        }
-        panic!("unknown crossbar task: {s} (use sort | median | topk:K | stopk:K)");
-    }
-
-    pub fn label(self) -> String {
-        match self {
-            Self::Sort => "sort".into(),
-            Self::Median => "median".into(),
-            Self::TopK(k) => format!("topk{k}"),
-            Self::SortedTopK(k) => format!("stopk{k}"),
-        }
-    }
-
-    #[inline(always)]
-    pub fn check_output(self, n: usize, x: u64, y: u64) -> bool {
-        let ones = x.count_ones() as usize;
-        let zeros = n - ones;
-        match self {
-            Self::Sort => {
-                let want = if ones == 0 {
-                    0u64
-                } else if ones == 64 {
-                    u64::MAX
-                } else {
-                    ((1u64 << ones) - 1) << zeros
-                };
-                y == want
-            }
-            Self::TopK(k) => {
-                let km = if k == 64 { u64::MAX } else { (1u64 << k) - 1 };
-                let z_in_k = k - (y & km).count_ones() as usize;
-                z_in_k == zeros.min(k)
-            }
-            Self::SortedTopK(k) => {
-                let wz = zeros.min(k);
-                let wo = k - wz;
-                let want = if wo == 0 {
-                    0u64
-                } else {
-                    ((1u64 << wo) - 1) << wz
-                };
-                let km = if k == 64 { u64::MAX } else { (1u64 << k) - 1 };
-                (y & km) == want
-            }
-            Self::Median => {
-                let m = n / 2;
-                if n % 2 == 1 {
-                    let bit = ((y >> m) & 1) != 0;
-                    bit == (ones > m)
-                } else {
-                    let b0 = ((y >> (m - 1)) & 1) as usize;
-                    let b1 = ((y >> m) & 1) as usize;
-                    if ones < m {
-                        b0 == 0 && b1 == 0
-                    } else if ones > m {
-                        b0 == 1 && b1 == 1
-                    } else {
-                        b0 + b1 == 1
-                    }
-                }
-            }
-        }
-    }
-
-    pub fn encode_postcond(self, n: usize, sat: &mut Sat, x: u64, out_w: &[FLit]) {
-        let ones = x.count_ones() as usize;
-        let zeros = n - ones;
-        match self {
-            Self::Sort => {
-                for (i, &w) in out_w.iter().enumerate().take(n) {
-                    sat.add_fclause(&[if i < zeros { w.neg() } else { w }]);
-                }
-            }
-            Self::TopK(k) => {
-                if zeros >= k {
-                    for &w in out_w.iter().take(k) {
-                        sat.add_fclause(&[w.neg()]);
-                    }
-                }
-                if zeros <= k {
-                    for &w in out_w.iter().take(n).skip(k) {
-                        sat.add_fclause(&[w]);
-                    }
-                }
-            }
-            Self::SortedTopK(k) => {
-                let wz = zeros.min(k);
-                for (i, &w) in out_w.iter().enumerate().take(k) {
-                    sat.add_fclause(&[if i < wz { w.neg() } else { w }]);
-                }
-            }
-            Self::Median => {
-                let m = n / 2;
-                if n % 2 == 1 {
-                    sat.add_fclause(&[if ones > m { out_w[m] } else { out_w[m].neg() }]);
-                } else if ones < m {
-                    sat.add_fclause(&[out_w[m - 1].neg()]);
-                    sat.add_fclause(&[out_w[m].neg()]);
-                } else if ones > m {
-                    sat.add_fclause(&[out_w[m - 1]]);
-                    sat.add_fclause(&[out_w[m]]);
-                } else {
-                    sat.add_fclause(&[out_w[m - 1], out_w[m]]);
-                    sat.add_fclause(&[out_w[m - 1].neg(), out_w[m].neg()]);
-                }
-            }
-        }
-    }
-}
-
-#[inline(always)]
-fn encode_imp_eq(sat: &mut Sat, cond: FLit, a: FLit, b: FLit) {
-    sat.add_fclause(&[cond.neg(), a.neg(), b]);
-    sat.add_fclause(&[cond.neg(), a, b.neg()]);
-}
-
-#[inline(always)]
-fn mk_and(sat: &mut Sat, a: FLit, b: FLit) -> FLit {
-    match (a, b) {
-        (FLit::False, _) | (_, FLit::False) => FLit::False,
-        (FLit::True, y) | (y, FLit::True) => y,
-        (x, y) if x == y => x,
-        _ => {
-            let v = FLit::Lit(sat.new_var());
-            sat.add_fclause(&[v.neg(), a]);
-            sat.add_fclause(&[v.neg(), b]);
-            sat.add_fclause(&[v, a.neg(), b.neg()]);
-            v
-        }
-    }
-}
-
-#[inline(always)]
-fn mk_or(sat: &mut Sat, a: FLit, b: FLit) -> FLit {
-    match (a, b) {
-        (FLit::True, _) | (_, FLit::True) => FLit::True,
-        (FLit::False, y) | (y, FLit::False) => y,
-        (x, y) if x == y => x,
-        _ => {
-            let v = FLit::Lit(sat.new_var());
-            sat.add_fclause(&[v, a.neg()]);
-            sat.add_fclause(&[v, b.neg()]);
-            sat.add_fclause(&[v.neg(), a, b]);
-            v
-        }
-    }
-}
-
-fn encode_at_most_k(sat: &mut Sat, vars: &[i32], k: usize) {
-    if k >= vars.len() {
-        return;
-    }
-    if k == 0 {
-        for &v in vars {
-            sat.add_clause(&[-v]);
-        }
-        return;
-    }
-    let col = sat.build_sinz_counter(vars, k + 1);
-    if col.len() > k {
-        sat.add_clause(&[-col[k]]);
-    }
-}
-
-/// Exact CaDiCaL Tseitin SAT verifier for any CE sequence on `N <= 64` wires with an optional
-/// sorted-prefix precondition (`inp[0] <= inp[1] <= ... <= inp[sorted_prefix - 1]`).
-/// Returns `None` iff PROVEN VALID over all `2^N` conforming inputs, or `Some(counterexample)`.
-pub fn verify_ces_tseitin(
-    n: usize,
-    task: CrossbarTask,
-    ces: &[(usize, usize)],
-    sorted_prefix: usize,
-) -> Option<u64> {
-    let check_slice = |force_ones: Option<usize>, expect_ones_median: bool| -> Option<u64> {
-        let mut sat = Sat::new(60_000);
-        let inputs: Vec<i32> = (0..n).map(|_| sat.new_var()).collect();
-        for i in 0..sorted_prefix.saturating_sub(1) {
-            sat.add_clause(&[-inputs[i], inputs[i + 1]]);
-        }
-        let mut w = inputs.clone();
-        for &(lo, hi) in ces {
-            let a = w[lo];
-            let b = w[hi];
-            if a == b {
-                continue;
-            }
-            let vlo = sat.new_var();
-            let vhi = sat.new_var();
-            sat.add_clause(&[-vlo, a]);
-            sat.add_clause(&[-vlo, b]);
-            sat.add_clause(&[-a, -b, vlo]);
-            sat.add_clause(&[-a, vhi]);
-            sat.add_clause(&[-b, vhi]);
-            sat.add_clause(&[-vhi, a, b]);
-            w[lo] = vlo;
-            w[hi] = vhi;
-        }
-        if let Some(wt) = force_ones {
-            sat.encode_exact_weight(&inputs, wt);
-        }
-        match task {
-            CrossbarTask::Sort => {
-                let mut viol = Vec::with_capacity(n.saturating_sub(1));
-                for i in 0..n.saturating_sub(1) {
-                    let b = sat.new_var();
-                    sat.add_clause(&[-b, w[i]]);
-                    sat.add_clause(&[-b, -w[i + 1]]);
-                    viol.push(b);
-                }
-                sat.add_clause(&viol);
-            }
-            CrossbarTask::TopK(k) => {
-                sat.add_clause(&w[..k]);
-                let c2: Vec<i32> = w[k..n].iter().map(|&v| -v).collect();
-                sat.add_clause(&c2);
-            }
-            CrossbarTask::SortedTopK(k) => {
-                let mut viol = Vec::new();
-                for i in 0..k.saturating_sub(1) {
-                    let b = sat.new_var();
-                    sat.add_clause(&[-b, w[i]]);
-                    sat.add_clause(&[-b, -w[i + 1]]);
-                    viol.push(b);
-                }
-                let pv = sat.new_var();
-                let mut c1 = vec![-pv];
-                c1.extend_from_slice(&w[..k]);
-                sat.add_clause(&c1);
-                let mut c2 = vec![-pv];
-                c2.extend(w[k..n].iter().map(|&v| -v));
-                sat.add_clause(&c2);
-                viol.push(pv);
-                sat.add_clause(&viol);
-            }
-            CrossbarTask::Median => {
-                let m = n / 2;
-                if n % 2 == 1 {
-                    sat.add_clause(&[if expect_ones_median { -w[m] } else { w[m] }]);
-                } else if expect_ones_median {
-                    sat.add_clause(&[-w[m - 1], -w[m]]);
-                } else {
-                    sat.add_clause(&[w[m - 1], w[m]]);
-                }
-            }
-        }
-        match sat.solve() {
-            20 => None,
-            10 => {
-                let mut x = 0u64;
-                for (i, &v) in inputs.iter().enumerate() {
-                    if sat.val_true(v) {
-                        x |= 1u64 << i;
-                    }
-                }
-                Some(x)
-            }
-            code => panic!("Tseitin verifier failed with code {code}"),
-        }
-    };
-
-    if task == CrossbarTask::Median {
-        let m = n / 2;
-        if n % 2 == 1 {
-            if let Some(cex) = check_slice(Some(m), false) {
-                return Some(cex);
-            }
-            return check_slice(Some(m + 1), true);
-        }
-        if let Some(cex) = check_slice(Some(m - 1), false) {
-            return Some(cex);
-        }
-        return check_slice(Some(m + 1), true);
-    }
-    check_slice(None, false)
-}
 
 /// Fast 64-way SWAR exhaustive verifier (`N <= 16`) with Tseitin fallback for `N > 16`.
 pub fn find_counterexamples(
@@ -652,7 +355,7 @@ pub fn run_avx512_1reg(cfg: &Avx512OneRegConfig) -> Option<Vec<Avx512MaskLayer>>
             }
         }
     }
-    encode_at_most_k(&mut sat, &is_cross, cfg.max_cross);
+    sat.encode_at_most_k(&is_cross, cfg.max_cross);
 
     let add_example = |sat: &mut Sat, x: u64| {
         let mut cur: Vec<FLit> = (0..N)
@@ -667,7 +370,7 @@ pub fn run_avx512_1reg(cfg: &Avx512OneRegConfig) -> Option<Vec<Avx512MaskLayer>>
         for l in 0..d {
             let nxt: Vec<FLit> = (0..N).map(|_| FLit::Lit(sat.new_var())).collect();
             for w in 0..N {
-                encode_imp_eq(sat, FLit::Lit(idle[l][w]), nxt[w], cur[w]);
+                sat.encode_imp_eq(FLit::Lit(idle[l][w]), nxt[w], cur[w]);
                 for o in 0..N {
                     if o != w {
                         sat.encode_imp_and(FLit::Lit(g[l][w][o]), nxt[w], cur[w], cur[o]);
@@ -969,7 +672,7 @@ pub fn run_neon_2x4(cfg: &Neon2x4Config) -> Option<Vec<Neon2x4Step>> {
     // WLOG step 0 is free vertical minmax (`id` + `cmp`).
     sat.add_clause(&[sel[0][0]]);
     sat.add_clause(&[cmp[0]]);
-    encode_at_most_k(&mut sat, &cost_bits, cfg.max_perms);
+    sat.encode_at_most_k(&cost_bits, cfg.max_perms);
 
     let add_example = |sat: &mut Sat, x: u64| {
         let mut cur: Vec<FLit> = (0..N)
@@ -986,7 +689,7 @@ pub fn run_neon_2x4(cfg: &Neon2x4Config) -> Option<Vec<Neon2x4Step>> {
             for (m, op) in NEON_OPS_8.iter().enumerate() {
                 let sv = FLit::Lit(sel[t][m]);
                 for i in 0..N {
-                    encode_imp_eq(sat, sv, p[i], cur[op.perm[i]]);
+                    sat.encode_imp_eq(sv, p[i], cur[op.perm[i]]);
                 }
             }
             let mut nxt = vec![FLit::False; N];
@@ -994,14 +697,14 @@ pub fn run_neon_2x4(cfg: &Neon2x4Config) -> Option<Vec<Neon2x4Step>> {
             for i in 0..4 {
                 let a = p[i];
                 let b = p[i + 4];
-                let lo = mk_and(sat, a, b);
-                let hi = mk_or(sat, a, b);
+                let lo = sat.mk_and(a, b);
+                let hi = sat.mk_or(a, b);
                 let n0 = FLit::Lit(sat.new_var());
                 let n1 = FLit::Lit(sat.new_var());
-                encode_imp_eq(sat, cv, n0, lo);
-                encode_imp_eq(sat, cv, n1, hi);
-                encode_imp_eq(sat, cv.neg(), n0, a);
-                encode_imp_eq(sat, cv.neg(), n1, b);
+                sat.encode_imp_eq(cv, n0, lo);
+                sat.encode_imp_eq(cv, n1, hi);
+                sat.encode_imp_eq(cv.neg(), n0, a);
+                sat.encode_imp_eq(cv.neg(), n1, b);
                 nxt[i] = n0;
                 nxt[i + 4] = n1;
             }
@@ -1083,8 +786,8 @@ fn save_neon_2x4_json(path: &Path, task: CrossbarTask, plan: &[Neon2x4Step]) {
 }
 
 /// Applies free zero-blend vertical 4-element column sort across 4 NEON registers (`r0..r3`).
+#[cfg(test)]
 #[inline]
-#[allow(dead_code)]
 pub fn apply_neon_col_sort4_u64(mut x: u64) -> u64 {
     const CE4: [(usize, usize); 5] = [(0, 2), (1, 3), (0, 1), (2, 3), (1, 2)];
     for col in 0..4 {
@@ -1101,7 +804,7 @@ pub fn apply_neon_col_sort4_u64(mut x: u64) -> u64 {
 
 /// Verifies a zero-blend `NEON_4x4` schedule (alternating `col_sort4` + exact 16-lane NEON permutes)
 /// across all `2^16 = 65536` inputs.
-#[allow(dead_code)]
+#[cfg(test)]
 pub fn verify_neon_4x4_exhaustive(task: CrossbarTask, perms: &[([usize; 16], bool)]) -> Vec<u64> {
     let mut bad = Vec::new();
     for x in 0..65536u64 {
@@ -1398,7 +1101,7 @@ pub fn run_half_ce_layered(cfg: &HalfCeConfig) -> Option<(Vec<(usize, usize)>, H
             }
         }
     }
-    encode_at_most_k(&mut sat, &op_bits, cfg.max_ops);
+    sat.encode_at_most_k(&op_bits, cfg.max_ops);
 
     let add_example = |sat: &mut Sat, x: u64| {
         let mut cur: Vec<FLit> = (0..n)
@@ -1413,7 +1116,7 @@ pub fn run_half_ce_layered(cfg: &HalfCeConfig) -> Option<(Vec<(usize, usize)>, H
         for l in 0..d {
             let nxt: Vec<FLit> = (0..n).map(|_| FLit::Lit(sat.new_var())).collect();
             for w in 0..n {
-                encode_imp_eq(sat, FLit::Lit(idle[l][w]), nxt[w], cur[w]);
+                sat.encode_imp_eq(FLit::Lit(idle[l][w]), nxt[w], cur[w]);
                 for o in (w + 1)..n {
                     sat.encode_imp_and(FLit::Lit(g[l][w][o]), nxt[w], cur[w], cur[o]);
                 }
@@ -1532,8 +1235,8 @@ fn save_half_ce_json(
 }
 
 /// Gate in an unrestricted monotone `min`/`max` DAG for odd-`N` `Median(N)`.
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(dead_code)]
 pub struct MonotoneGate {
     pub a: usize,
     pub b: usize,
@@ -1541,7 +1244,7 @@ pub struct MonotoneGate {
 }
 
 /// Synthesizes or proves UNSAT an exact `num_gates` monotone `min`/`max` DAG for odd `Median(N)`.
-#[allow(dead_code)]
+#[cfg(test)]
 pub fn run_monotone_median_dag(
     n: usize,
     num_gates: usize,
@@ -1586,8 +1289,8 @@ pub fn run_monotone_median_dag(
             let a = FLit::Lit(sat.new_var());
             let b = FLit::Lit(sat.new_var());
             for u in 0..width {
-                encode_imp_eq(sat, FLit::Lit(inp1[g][u]), a, val[u]);
-                encode_imp_eq(sat, FLit::Lit(inp2[g][u]), b, val[u]);
+                sat.encode_imp_eq(FLit::Lit(inp1[g][u]), a, val[u]);
+                sat.encode_imp_eq(FLit::Lit(inp2[g][u]), b, val[u]);
             }
             let out = FLit::Lit(sat.new_var());
             let mx = FLit::Lit(is_max[g]);

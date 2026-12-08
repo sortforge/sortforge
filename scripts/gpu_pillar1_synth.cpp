@@ -6040,7 +6040,7 @@ static void run_dpx_prims2() {
     //          **ONLY `2` OR `3` LAYERS** (`D = 8` or `D = 9` TOTAL FOR `Median_33` — vs `Sort_33` `D=12`, classical `Median_33` `D=15+`!!)!!
     //          AND PINNING 2 WIRES (`1` lo + `1` hi) IMMEDIATELY GIVES **`Median_31` AT THE EXACT SAME `D = 8` (OR `D = 9`)!!**
     {
-        DpxNet s11 = load_dpx_json("records/dpx/Sort_11_D5_I64.json");
+        DpxNet s11 = load_dpx_json("records/dpx/Sort_11_D5_I58.json");
         // Prefix: 3 x Sort_11 (D=5, I=192) + Column Sort3(i, 11+i, 22+i) (D=6, I=236)!
         // Live wires (15 wires!):
         //   row 0 (0..10):  6, 7, 8, 9, 10
@@ -6342,7 +6342,7 @@ static void run_dpx_cherry() {
 
     // 2. Median_33 (2-level [3]x[11] -> [3]x[5] -> 7 live wires -> 2-layer SAT median = D=9!!) & Median_31!
     {
-        DpxNet s11 = load_dpx_json("records/dpx/Sort_11_D5_I64.json");
+        DpxNet s11 = load_dpx_json("records/dpx/Sort_11_D5_I58.json");
         // Live 15 after [3]x[11] column Sort3:
         //   row 0: 6, 7, 8, 9, 10
         //   row 1: 14, 15, 16, 17, 18
@@ -6406,7 +6406,7 @@ static void run_dpx_cherry() {
     //    using existing Sort_128/256 merge tails (layers 15..19 of Sort_128 and layers 20..25 of Sort_256)!
     {
         DpxNet s64 = load_dpx_json("records/dpx/Sort_64_D15_I1012.json");
-        DpxNet old128 = load_dpx_json("records/dpx/Sort_128_D20_I2778.json");
+        DpxNet old128 = load_dpx_json("records/dpx/Sort_128_D20_I2770.json");
         DpxNet s128; s128.n = 128; s128.task = "sort";
         for (int d = 0; d < 15; ++d) {
             vector<DpxGate> ly = s64.layers[d];
@@ -6423,7 +6423,7 @@ static void run_dpx_cherry() {
         save_dpx_json("records/dpx/Sort_128_D" + to_string(D128) + "_I" + to_string(I128) + ".json", s128);
         cout << "  [WORLD RECORD 2^128 UNSAT] Sort_128 D=" << D128 << " I=" << I128 << " (was 2778!), proof=" << vr128.sec << "s\n" << flush;
 
-        DpxNet old256 = load_dpx_json("records/dpx/Sort_256_D26_I7240.json");
+        DpxNet old256 = load_dpx_json("records/dpx/Sort_256_D26_I7224.json");
         DpxNet s256; s256.n = 256; s256.task = "sort";
         for (int d = 0; d < 20; ++d) {
             vector<DpxGate> ly = s128.layers[d];

@@ -372,6 +372,64 @@ mod imp {
             self.add_fclause(&[a.neg(), b, c.neg(), d.neg()]);
         }
 
+        /// Encode `cond -> (a == b)`.
+        #[inline(always)]
+        pub fn encode_imp_eq(&mut self, cond: FLit, a: FLit, b: FLit) {
+            self.add_fclause(&[cond.neg(), a.neg(), b]);
+            self.add_fclause(&[cond.neg(), a, b.neg()]);
+        }
+
+        /// Constant-folding Tseitin conjunction `a & b`.
+        #[inline(always)]
+        pub fn mk_and(&mut self, a: FLit, b: FLit) -> FLit {
+            match (a, b) {
+                (FLit::False, _) | (_, FLit::False) => FLit::False,
+                (FLit::True, y) | (y, FLit::True) => y,
+                (x, y) if x == y => x,
+                _ => {
+                    let v = FLit::Lit(self.new_var());
+                    self.add_fclause(&[v.neg(), a]);
+                    self.add_fclause(&[v.neg(), b]);
+                    self.add_fclause(&[v, a.neg(), b.neg()]);
+                    v
+                }
+            }
+        }
+
+        /// Constant-folding Tseitin disjunction `a | b`.
+        #[inline(always)]
+        pub fn mk_or(&mut self, a: FLit, b: FLit) -> FLit {
+            match (a, b) {
+                (FLit::True, _) | (_, FLit::True) => FLit::True,
+                (FLit::False, y) | (y, FLit::False) => y,
+                (x, y) if x == y => x,
+                _ => {
+                    let v = FLit::Lit(self.new_var());
+                    self.add_fclause(&[v, a.neg()]);
+                    self.add_fclause(&[v, b.neg()]);
+                    self.add_fclause(&[v.neg(), a, b]);
+                    v
+                }
+            }
+        }
+
+        /// Enforce `sum(vars) <= k` via the incremental Sinz sequential counter.
+        pub fn encode_at_most_k(&mut self, vars: &[i32], k: usize) {
+            if k >= vars.len() {
+                return;
+            }
+            if k == 0 {
+                for &v in vars {
+                    self.add_clause(&[-v]);
+                }
+                return;
+            }
+            let col = self.build_sinz_counter(vars, k + 1);
+            if col.len() > k {
+                self.add_clause(&[-col[k]]);
+            }
+        }
+
         fn encode_network(&mut self, n: usize, nw: &[CE]) -> (Vec<i32>, Vec<i32>) {
             let inputs: Vec<i32> = (0..n).map(|_| self.new_var()).collect();
             let mut wires = inputs.clone();

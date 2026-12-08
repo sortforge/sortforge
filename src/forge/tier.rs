@@ -13,11 +13,14 @@
 //!    `32x2=64`, `8x4=32`): alternates FREE in-lane `Sort_M` (0 shuffles) with ONE single
 //!    `__shfl_xor_sync` selective cross-lane compare-exchange per round!
 
+use super::common::{verify_ces_tseitin, SelectionTask};
 use crate::network::{pack_states_64, unpack_states_64, BASIS_64};
 use crate::sat::{FLit, Sat};
 use std::fs;
 use std::path::Path;
 use std::time::Instant;
+
+pub type TierTask = SelectionTask;
 
 type Simd2Plan = (Vec<Vec<usize>>, Vec<u32>);
 type WarpRound = (usize, u32, (usize, usize));
@@ -34,218 +37,10 @@ fn encode_local_sort(
         for &(a, b) in local_ces {
             let va = cur[base + a];
             let vb = cur[base + b];
-            let lo = match (va, vb) {
-                (FLit::False, _) | (_, FLit::False) => FLit::False,
-                (FLit::True, y) | (y, FLit::True) => y,
-                _ => {
-                    let v = FLit::Lit(sat.new_var());
-                    sat.add_fclause(&[v.neg(), va]);
-                    sat.add_fclause(&[v.neg(), vb]);
-                    sat.add_fclause(&[v, va.neg(), vb.neg()]);
-                    v
-                }
-            };
-            let hi = match (va, vb) {
-                (FLit::True, _) | (_, FLit::True) => FLit::True,
-                (FLit::False, y) | (y, FLit::False) => y,
-                _ => {
-                    let v = FLit::Lit(sat.new_var());
-                    sat.add_fclause(&[v, va.neg()]);
-                    sat.add_fclause(&[v, vb.neg()]);
-                    sat.add_fclause(&[v.neg(), va, vb]);
-                    v
-                }
-            };
-            cur[base + a] = lo;
-            cur[base + b] = hi;
+            cur[base + a] = sat.mk_and(va, vb);
+            cur[base + b] = sat.mk_or(va, vb);
         }
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TierTask {
-    Sort,
-    TopK(usize),       // Unordered K smallest in wires 0..K
-    SortedTopK(usize), // Sorted ascending K smallest in wires 0..K
-}
-
-impl TierTask {
-    pub fn parse(s: &str) -> Self {
-        if s == "sort" {
-            return TierTask::Sort;
-        }
-        if let Some(r) = s.strip_prefix("topk:") {
-            return TierTask::TopK(r.parse().expect("invalid topk:K"));
-        }
-        if let Some(r) = s.strip_prefix("sorted-topk:") {
-            return TierTask::SortedTopK(r.parse().expect("invalid sorted-topk:K"));
-        }
-        panic!("unknown tier task: {s} (use sort | topk:K | sorted-topk:K)");
-    }
-
-    pub fn label(self) -> String {
-        match self {
-            TierTask::Sort => "sort".into(),
-            TierTask::TopK(k) => format!("topk{k}"),
-            TierTask::SortedTopK(k) => format!("stopk{k}"),
-        }
-    }
-
-    #[inline(always)]
-    pub fn check_output(self, n: usize, x: u64, y: u64) -> bool {
-        let zeros = n - x.count_ones() as usize;
-        match self {
-            TierTask::Sort => {
-                let ones = n - zeros;
-                let want = if ones == 0 {
-                    0u64
-                } else if ones == 64 {
-                    u64::MAX
-                } else {
-                    ((1u64 << ones) - 1) << zeros
-                };
-                y == want
-            }
-            TierTask::TopK(k) => {
-                let k_mask = if k == 64 { u64::MAX } else { (1u64 << k) - 1 };
-                let zeros_in_k = k - (y & k_mask).count_ones() as usize;
-                zeros_in_k == zeros.min(k)
-            }
-            TierTask::SortedTopK(k) => {
-                let wz = zeros.min(k);
-                let wo = k - wz;
-                let want = if wo == 0 {
-                    0u64
-                } else {
-                    ((1u64 << wo) - 1) << wz
-                };
-                let k_mask = if k == 64 { u64::MAX } else { (1u64 << k) - 1 };
-                (y & k_mask) == want
-            }
-        }
-    }
-
-    pub fn encode_postcond(self, n: usize, sat: &mut Sat, x: u64, out_w: &[FLit]) {
-        let zeros = n - x.count_ones() as usize;
-        match self {
-            TierTask::Sort => {
-                for (i, &w) in out_w.iter().enumerate().take(n) {
-                    let lit = if i < zeros { w.neg() } else { w };
-                    sat.add_fclause(&[lit]);
-                }
-            }
-            TierTask::TopK(k) => {
-                if zeros >= k {
-                    for &w in out_w.iter().take(k) {
-                        sat.add_fclause(&[w.neg()]);
-                    }
-                }
-                if zeros <= k {
-                    for &w in out_w.iter().take(n).skip(k) {
-                        sat.add_fclause(&[w]);
-                    }
-                }
-            }
-            TierTask::SortedTopK(k) => {
-                let wz = zeros.min(k);
-                for (i, &w) in out_w.iter().enumerate().take(k) {
-                    let lit = if i < wz { w.neg() } else { w };
-                    sat.add_fclause(&[lit]);
-                }
-            }
-        }
-    }
-}
-
-/// Exact CaDiCaL Tseitin verifier for ANY monotone 2-input CE sequence on `N <= 64` wires.
-/// Returns `None` if PROVEN VALID on all `2^N` inputs, or `Some(failing_input)` otherwise.
-fn verify_ces_tseitin(n: usize, task: TierTask, ces: &[(usize, usize)]) -> Option<u64> {
-    let mut sat = Sat::new(60_000);
-    let inputs: Vec<i32> = (0..n).map(|_| sat.new_var()).collect();
-    let mut w = inputs.clone();
-    for &(lo, hi) in ces {
-        let a = w[lo];
-        let b = w[hi];
-        if a == b {
-            continue;
-        }
-        let v_lo = sat.new_var();
-        let v_hi = sat.new_var();
-        sat.add_clause(&[-v_lo, a]);
-        sat.add_clause(&[-v_lo, b]);
-        sat.add_clause(&[-a, -b, v_lo]);
-        sat.add_clause(&[-a, v_hi]);
-        sat.add_clause(&[-b, v_hi]);
-        sat.add_clause(&[-v_hi, a, b]);
-        w[lo] = v_lo;
-        w[hi] = v_hi;
-    }
-
-    // Assert output VIOLATES `task`!
-    match task {
-        TierTask::Sort => {
-            // Violation: exists i in 0..n-1 with w[i] = 1 and w[i+1] = 0
-            let mut viol = Vec::with_capacity(n - 1);
-            for i in 0..(n - 1) {
-                let b = sat.new_var();
-                sat.add_clause(&[-b, w[i]]);
-                sat.add_clause(&[-b, -w[i + 1]]);
-                viol.push(b);
-            }
-            sat.add_clause(&viol);
-        }
-        TierTask::TopK(k) => {
-            // Violation: exists i in 0..k with w[i]=1 AND j in k..n with w[j]=0
-            // (since network preserves 1-count, that's exact iff 0..k does not hold K smallest!)
-            let any_one_in_k = sat.new_var();
-            let mut cl1 = vec![-any_one_in_k];
-            cl1.extend_from_slice(&w[..k]);
-            sat.add_clause(&cl1);
-            sat.add_clause(&[any_one_in_k]);
-
-            let any_zero_outside = sat.new_var();
-            let mut cl2 = vec![-any_zero_outside];
-            cl2.extend(w[k..n].iter().map(|&v| -v));
-            sat.add_clause(&cl2);
-            sat.add_clause(&[any_zero_outside]);
-        }
-        TierTask::SortedTopK(k) => {
-            // Violation: EITHER not TopK(k) OR exists i in 0..k-1 with w[i]=1, w[i+1]=0.
-            let mut viol = Vec::new();
-            // Sortedness inside 0..k
-            for i in 0..(k.saturating_sub(1)) {
-                let b = sat.new_var();
-                sat.add_clause(&[-b, w[i]]);
-                sat.add_clause(&[-b, -w[i + 1]]);
-                viol.push(b);
-            }
-            // Partition violation: (exists i<k: w[i]=1) & (exists j>=k: w[j]=0)
-            let p_viol = sat.new_var();
-            let mut cl1 = vec![-p_viol];
-            cl1.extend_from_slice(&w[..k]);
-            sat.add_clause(&cl1);
-            let mut cl2 = vec![-p_viol];
-            cl2.extend(w[k..n].iter().map(|&v| -v));
-            sat.add_clause(&cl2);
-            viol.push(p_viol);
-            sat.add_clause(&viol);
-        }
-    }
-
-    let res = sat.solve();
-    if res == 20 {
-        return None; // PROVEN VALID on all 2^N inputs!
-    }
-    if res == 10 {
-        let mut x = 0u64;
-        for (i, &v) in inputs.iter().enumerate() {
-            if sat.val_true(v) {
-                x |= 1u64 << i;
-            }
-        }
-        return Some(x);
-    }
-    panic!("Tseitin verifier timed out (res={res})");
 }
 
 /// Bit-parallel 64-lane bad-lane mask for `TierTask` (0..k holds K smallest elements).
@@ -284,6 +79,9 @@ fn check_tier_bad_64(n: usize, task: TierTask, wires: &[u64; 64], valid: u64) ->
                 acc |= wires[i] & !wires[i + 1];
             }
             acc
+        }
+        TierTask::Median => {
+            unreachable!("tier-forge bit-parallel check does not support Median directly")
         }
     };
     bad & valid
@@ -384,7 +182,7 @@ fn sample_counterexamples(
     if !bad.is_empty() {
         return bad;
     }
-    if let Some(cex) = verify_ces_tseitin(n, task, ces) {
+    if let Some(cex) = verify_ces_tseitin(n, task, ces, 0) {
         bad.push(cex);
     }
     bad
@@ -1377,6 +1175,9 @@ fn verify_simd_2reg_tseitin(
             sat.add_clause(&cl2);
             viol.push(pv);
             sat.add_clause(&viol);
+        }
+        TierTask::Median => {
+            unreachable!("simd-2reg Tseitin check uses Sort/TopK/SortedTopK")
         }
     }
     let res = sat.solve();

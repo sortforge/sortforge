@@ -680,10 +680,10 @@ def run_breakthrough_1(records_dir: Path, seed: int = 42) -> Dict[str, object]:
     record_files = [
         "Sort_9_D4_I36.json",
         "Sort_27_D9_I228.json",
-        "Sort_64_D15_I1016.json",
+        "Sort_64_D15_I1012.json",
         "Sort_81_D16_I1200.json",
-        "Sort_128_D20_I2778.json",
-        "Sort_256_D26_I7240.json",
+        "Sort_128_D20_I2770.json",
+        "Sort_256_D26_I7224.json",
     ]
     # Build BOTH CKK19 (f_3, f_5, f_7, f_9) and LLKK21 (g_3, g_5, g_7, g_9) composite sign polynomials
     poly_catalog = [

@@ -359,15 +359,6 @@ pub enum OpKind {
 }
 
 impl OpKind {
-    #[allow(dead_code)]
-    #[inline(always)]
-    pub const fn cost(self) -> usize {
-        match self {
-            OpKind::MinOnly | OpKind::MaxOnly => 1,
-            OpKind::Full => 2,
-        }
-    }
-
     #[inline(always)]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -383,8 +374,6 @@ impl OpKind {
 pub struct PrunedWindow {
     pub nw: Vec<CE>,
     pub kinds: Vec<OpKind>,
-    #[allow(dead_code)]
-    pub n: usize,
     pub depth: usize,
     pub full_ces: usize,
     pub half_ces: usize,
@@ -449,7 +438,6 @@ pub fn analyze_and_prune(
     PrunedWindow {
         nw: pruned,
         kinds,
-        n,
         depth,
         full_ces,
         half_ces,
@@ -462,7 +450,7 @@ pub fn analyze_and_prune(
 /// Closed-form optimal read-once Half-CE tree for `MergeMed(S+1, S)`:
 /// `med(c[0..=S], a[0..S]) = min_{0<=i<=S} max(c[i], a[S-1-i])`.
 /// Achieves exact information-theoretic minimum `F = 0, L* = H* = ops* = 2S, D* = ceil(log2(2S+1))`.
-#[allow(dead_code)]
+#[cfg(test)]
 pub fn build_read_once_merge_med(s: usize) -> (Vec<CE>, usize) {
     assert!(s >= 1);
     let mut nw = Vec::with_capacity(2 * s);
@@ -1065,7 +1053,7 @@ pub fn save_window_json(
 }
 
 /// Load `(nw, output_wires)` from a flat `records/window/*.json` file.
-#[allow(dead_code)]
+#[cfg(test)]
 pub fn load_window_json(path: &Path) -> (Vec<CE>, Vec<usize>) {
     let s = fs::read_to_string(path).expect("failed to read window JSON");
     let mut ow = Vec::new();

@@ -99,7 +99,7 @@ fn e2e_verify_records_and_reject_corrupted() {
 
     // 1. Valid committed records across DPX (Sort + Merge) and CG64 Median
     let dpx_sort = assert_ok(
-        &run(&["verify", "dpx", "records/dpx/Sort_10_D5_I58.json"]),
+        &run(&["verify", "dpx", "records/dpx/Sort_10_D5_I54.json"]),
         "verify dpx Sort_10",
     );
     assert!(dpx_sort.contains("EXACT_DPX_PASS"), "{dpx_sort}");
@@ -171,7 +171,7 @@ fn e2e_verify_records_and_reject_corrupted() {
             "records/dpx/Sort_24_D8_I232.json",
             "records/dpx/Sort_27_D9_I228.json",
             "records/dpx/Sort_48_D12_I690.json",
-            "records/dpx/Sort_64_D15_I1016.json",
+            "records/dpx/Sort_64_D15_I1012.json",
             "records/dpx/Sort_81_D16_I1200.json",
             "records/dpx/Merge_12x12_D3_I92.json",
             "records/dpx/Merge_32x32_D4_I316.json",
