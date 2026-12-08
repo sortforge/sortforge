@@ -1,0 +1,74 @@
+{
+  "task": "1D_Joint2_W7",
+  "family": "1d",
+  "architecture": "shared_core_fork_dag",
+  "N": 8,
+  "num_outputs": 2,
+  "total_L": 4,
+  "L_per_pixel": 2.0,
+  "D": 2,
+  "total_full_ces": 0,
+  "total_half_ces": 4,
+  "total_ops_2F_plus_H": 4,
+  "ops_per_pixel": 2.0,
+  "verified_states": 28,
+  "proof_method": "exhaustive_swar+cadical_unsat",
+  "notes": "Value-Multiplicity Theorem proves fan-out-1 impossible; shared-core register fork of (c[m-1], c[m]) achieves exact 2 ops/pixel",
+  "core_stage": {
+    "N": 6,
+    "L": 0,
+    "D": 0,
+    "ops": 0,
+    "output_wires": [
+      2,
+      3
+    ],
+    "instances": [
+      [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    ],
+    "nw": [],
+    "op_kinds": []
+  },
+  "branch_stage": {
+    "N": 3,
+    "L": 2,
+    "D": 2,
+    "ops": 2,
+    "output_wire": 1,
+    "instances": [
+      {
+        "core_idx": 0,
+        "private_wires": [
+          6
+        ]
+      },
+      {
+        "core_idx": 0,
+        "private_wires": [
+          7
+        ]
+      }
+    ],
+    "nw": [
+      [
+        0,
+        2
+      ],
+      [
+        1,
+        2
+      ]
+    ],
+    "op_kinds": [
+      "max",
+      "min"
+    ]
+  }
+}

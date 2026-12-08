@@ -1,0 +1,20 @@
+{
+  "name": "ilp_16x2_topk8_S7", "model": "dual-issue-warp-ilp",
+  "task": "topk8", "lanes": 16, "regs_per_lane": 2, "N": 32, "k": 8,
+  "init_local_sort": true, "init_local_desc": "0x0000aaaa",
+  "stage_depth": 7, "total_shuffles": 14,
+  "baseline_stages": 10, "baseline_shuffles": 20,
+  "stage_speedup_vs_baseline": 1.429,
+  "proof_type": "EXACT 2^32 CaDiCaL Tseitin UNSAT", "proof_sec": 0.046, "proof_vars": 556, "proof_clauses": 1945,
+  "keep_wires": [0,1,2,3,4,5,6,7],
+  "notes": "Dual-issue 16x2=32 topk8 verified 2^32 UNSAT",
+  "stages": [
+    {"stage": 0, "mode": "same_slot_parallel", "m0": 1, "m1": 1, "dir0": "0x00006666", "dir1": "0x00006666", "post_local_sort": true, "post_local_desc": "0x0000cccc"},
+    {"stage": 1, "mode": "same_slot_parallel", "m0": 2, "m1": 2, "dir0": "0x0000cccc", "dir1": "0x0000cccc", "post_local_sort": false, "post_local_desc": "0x00000000"},
+    {"stage": 2, "mode": "same_slot_parallel", "m0": 1, "m1": 1, "dir0": "0x0000aaaa", "dir1": "0x0000aaaa", "post_local_sort": true, "post_local_desc": "0x00000000"},
+    {"stage": 3, "mode": "cross_slot_antipodal", "m0": 15, "m1": 15, "dir0": "0x0000ff00", "dir1": "0x0000ff00", "post_local_sort": false, "post_local_desc": "0x00000000"},
+    {"stage": 4, "mode": "same_slot_parallel", "m0": 2, "m1": 2, "dir0": "0x0000cccc", "dir1": "0x0000cccc", "post_local_sort": false, "post_local_desc": "0x00000000"},
+    {"stage": 5, "mode": "same_slot_parallel", "m0": 1, "m1": 1, "dir0": "0x0000aaaa", "dir1": "0x0000aaaa", "post_local_sort": true, "post_local_desc": "0x00000000"},
+    {"stage": 6, "mode": "cross_slot_antipodal", "m0": 7, "m1": 7, "dir0": "0x0000f0f0", "dir1": "0x0000f0f0", "post_local_sort": false, "post_local_desc": "0x00000000"}
+  ]
+}

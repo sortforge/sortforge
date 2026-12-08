@@ -1,15 +1,25 @@
 //! Command-line subcommand handlers for `sortforge`.
 
+#[cfg(feature = "sat")]
+use crate::forge::crossbar::{
+    build_stream_avx2_sorted8_plus_8, build_zero_blend_cayley_4x8_topk8_ces, run_avx512_1reg,
+    run_half_ce_layered, run_neon_2x4, Avx512OneRegConfig, CrossbarTask, HalfCeConfig,
+    Neon2x4Config,
+};
 use crate::forge::dpx::{
     build_am3_merge, build_am3_sort, build_byz_trim3, load_dpx_json, save_dpx_json,
     verify_dpx_exhaustive,
 };
 #[cfg(feature = "sat")]
 use crate::forge::dpx::{run_dpx_forge, DpxForgeConfig, DpxTask};
+use crate::forge::emit::{
+    emit_codelet, Avx2Mode, CkksFormat, DpxDataType, EmitOptions, EmitTarget,
+};
 use crate::forge::periodic::{
     batcher_oe_sort_size, build_constructive_sort, build_promoted_f, compute_depth_pairs, sigma,
     universal_sort_dp_sizes, verify_periodic_exhaustive,
 };
+use crate::forge::pqc::{build_pqc_sort, export_all_pqc_records, pqc_metadata, save_pqc_json};
 #[cfg(feature = "sat")]
 use crate::forge::stream::{run_stream_forge, StreamBackend, StreamForgeConfig, StreamTask};
 #[cfg(feature = "sat")]
@@ -19,6 +29,8 @@ use crate::forge::tier::{
     run_simd_1reg, run_simd_2reg, run_warp_tier, Simd1RegConfig, Simd2RegConfig, TierTask,
     WarpTierConfig,
 };
+#[cfg(feature = "sat")]
+use crate::forge::window::{run_window_forge, WindowForgeConfig, WindowTask};
 #[cfg(feature = "sat")]
 use crate::forge::xor::{run_xor_forge, XorForgeConfig, XorTask};
 use crate::network::{
@@ -122,9 +134,19 @@ pub fn print_usage() {
         "  sortforge stream-forge <stream:K+B|stream:MxBLK+B|mmerge:MxK|mmerge-unsorted:MxK|mmerge-full:MxK> <classical|xor|dpx> <D> [--min-gates] [--timeout S] [--masks m1,m2,...] [--out file.json]"
     );
     eprintln!(
-        "  sortforge tier-forge   <simd-1reg|simd-2reg|warp-tier> ... [--timeout S] [--out file.json]"
+        "  sortforge tier-forge     <simd-1reg|simd-2reg|warp-tier> ... [--timeout S] [--out file.json]"
     );
-    eprintln!("  sortforge xpollinate   <sort|median> <file.json> [--out dir] [--tag TAG]");
+    eprintln!(
+        "  sortforge window-forge   <2D_3x3|2D_5x5|3D_3x3x3|1D_W5|...> <D> [--max-ce L] [--max-ops K] [--timeout S] [--out file.json]"
+    );
+    eprintln!(
+        "  sortforge crossbar-forge <avx512-1reg|neon-2x4|half-ce|cayley-4x8|stream-avx2> ... [--timeout S] [--out file.json]"
+    );
+    eprintln!("  sortforge pqc-build      <512|761|768|1024|2048|4096|all> [--out file.json|dir]");
+    eprintln!(
+        "  sortforge emit           <cuda-xor|cuda-dpx|triton|metal|hip-wave64|avx2|avx512|neon|scalar-cpp|scalar-rust|tfhe-rs|ckks-heir|mp-spdz> <file.json> [--fn NAME] [--kv] [--dpx-type MODE] [--out FILE]"
+    );
+    eprintln!("  sortforge xpollinate     <sort|median> <file.json> [--out dir] [--tag TAG]");
     eprintln!(
         "  sortforge export       <sort|median> <N> <out.bin> --seed f [--prefix-len P] [--sym 0|1]"
     );
@@ -1241,5 +1263,353 @@ pub fn cmd_construct(args: &[String]) {
         s.push_str("]}\n");
         std::fs::write(p, s).expect("write constructive json");
         println!("Saved to {p}");
+    }
+}
+
+#[cfg(feature = "sat")]
+pub fn cmd_window_forge(args: &[String]) {
+    if args.len() < 4 {
+        eprintln!("Usage: sortforge window-forge <task> <D> [--max-ce L] [--max-ops K] [--timeout S] [--out file.json]");
+        std::process::exit(1);
+    }
+    let task = WindowTask::parse(&args[2]);
+    let depth: usize = args[3].parse().expect("invalid depth D");
+    let mut max_ce: Option<usize> = None;
+    let mut max_ops: Option<usize> = None;
+    let mut timeout_sec: u64 = 60;
+    let mut out_path: Option<String> = None;
+    let mut i = 4;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--max-ce" => {
+                max_ce = Some(args[i + 1].parse().expect("invalid --max-ce"));
+                i += 2;
+            }
+            "--max-ops" => {
+                max_ops = Some(args[i + 1].parse().expect("invalid --max-ops"));
+                i += 2;
+            }
+            "--timeout" => {
+                timeout_sec = args[i + 1].parse().expect("invalid --timeout");
+                i += 2;
+            }
+            "--out" => {
+                out_path = Some(args[i + 1].clone());
+                i += 2;
+            }
+            flag => panic!("unknown window-forge flag: {flag}"),
+        }
+    }
+    run_window_forge(WindowForgeConfig {
+        task,
+        depth,
+        max_ce,
+        max_ops,
+        timeout_sec,
+        out_path,
+    });
+}
+
+#[cfg(not(feature = "sat"))]
+pub fn cmd_window_forge(_args: &[String]) {
+    panic!("window-forge requires building with the default `sat` feature");
+}
+
+#[cfg(feature = "sat")]
+pub fn cmd_crossbar_forge(args: &[String]) {
+    if args.len() < 3 {
+        eprintln!("Usage: sortforge crossbar-forge <avx512-1reg|neon-2x4|half-ce|cayley-4x8|stream-avx2> ...");
+        std::process::exit(1);
+    }
+    match args[2].as_str() {
+        "avx512-1reg" => {
+            let task = CrossbarTask::parse(&args[3]);
+            let depth: usize = args[4].parse().expect("invalid depth");
+            let max_cross: usize = args[5].parse().expect("invalid max_cross");
+            let mut timeout_sec = 60u64;
+            let mut out_path: Option<String> = None;
+            let mut i = 6;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--timeout" => {
+                        timeout_sec = args[i + 1].parse().expect("invalid --timeout");
+                        i += 2;
+                    }
+                    "--out" => {
+                        out_path = Some(args[i + 1].clone());
+                        i += 2;
+                    }
+                    flag => panic!("unknown crossbar-forge flag: {flag}"),
+                }
+            }
+            match run_avx512_1reg(&Avx512OneRegConfig {
+                task,
+                depth,
+                max_cross,
+                timeout_sec,
+                out_path,
+            }) {
+                Some(layers) => println!(
+                    "VERIFIED avx512-1reg {} D={} layers={}",
+                    task.label(),
+                    depth,
+                    layers.len()
+                ),
+                None => println!(
+                    "PROVEN UNSAT or TIMEOUT: avx512-1reg {} D={} max_cross={}",
+                    task.label(),
+                    depth,
+                    max_cross
+                ),
+            }
+        }
+        "neon-2x4" => {
+            let task = CrossbarTask::parse(&args[3]);
+            let steps: usize = args[4].parse().expect("invalid steps");
+            let max_perms: usize = args[5].parse().expect("invalid max_perms");
+            let mut timeout_sec = 60u64;
+            let mut out_path: Option<String> = None;
+            let mut i = 6;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--timeout" => {
+                        timeout_sec = args[i + 1].parse().expect("invalid --timeout");
+                        i += 2;
+                    }
+                    "--out" => {
+                        out_path = Some(args[i + 1].clone());
+                        i += 2;
+                    }
+                    flag => panic!("unknown crossbar-forge flag: {flag}"),
+                }
+            }
+            match run_neon_2x4(&Neon2x4Config {
+                task,
+                steps,
+                max_perms,
+                timeout_sec,
+                out_path,
+            }) {
+                Some(plan) => println!(
+                    "VERIFIED neon-2x4 {} steps={} perms={}",
+                    task.label(),
+                    plan.len(),
+                    max_perms
+                ),
+                None => println!(
+                    "PROVEN UNSAT or TIMEOUT: neon-2x4 {} steps={} max_perms={}",
+                    task.label(),
+                    steps,
+                    max_perms
+                ),
+            }
+        }
+        "half-ce" => {
+            let task = CrossbarTask::parse(&args[3]);
+            let n: usize = args[4].parse().expect("invalid N");
+            let depth: usize = args[5].parse().expect("invalid depth");
+            let max_ops: usize = args[6].parse().expect("invalid max_ops");
+            let mut timeout_sec = 60u64;
+            let mut out_path: Option<String> = None;
+            let mut i = 7;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--timeout" => {
+                        timeout_sec = args[i + 1].parse().expect("invalid --timeout");
+                        i += 2;
+                    }
+                    "--out" => {
+                        out_path = Some(args[i + 1].clone());
+                        i += 2;
+                    }
+                    flag => panic!("unknown crossbar-forge flag: {flag}"),
+                }
+            }
+            match run_half_ce_layered(&HalfCeConfig {
+                n,
+                task,
+                depth,
+                max_ops,
+                timeout_sec,
+                out_path,
+            }) {
+                Some((ces, stats)) => println!(
+                    "VERIFIED half-ce {} N={} D={} L={} ops={} (F={}, H={})",
+                    task.label(),
+                    n,
+                    depth,
+                    ces.len(),
+                    stats.ops_2f_h,
+                    stats.full_ces,
+                    stats.half_ces
+                ),
+                None => println!(
+                    "PROVEN UNSAT or TIMEOUT: half-ce {} N={} D={} max_ops={}",
+                    task.label(),
+                    n,
+                    depth,
+                    max_ops
+                ),
+            }
+        }
+        "cayley-4x8" => {
+            let ces = build_zero_blend_cayley_4x8_topk8_ces();
+            println!(
+                "BUILT Zero-Blend Cayley 4x8 -> Top-8 (AVX2): N=32, CEs={}, 7 shuffles (6 vpshufd + 1 vperm2i128), 0 blends",
+                ces.len()
+            );
+        }
+        "stream-avx2" => {
+            let sorted = args.get(3).map(|s| s == "sorted").unwrap_or(false);
+            let ces = build_stream_avx2_sorted8_plus_8(sorted);
+            println!(
+                "BUILT Streaming AVX2 Sorted(8)+Unsorted(8) -> {}Top-8: N=16, CEs={}",
+                if sorted { "Sorted" } else { "" },
+                ces.len()
+            );
+        }
+        other => panic!("unknown crossbar-forge mode: {other}"),
+    }
+}
+
+#[cfg(not(feature = "sat"))]
+pub fn cmd_crossbar_forge(_args: &[String]) {
+    panic!("crossbar-forge requires building with the default `sat` feature");
+}
+
+pub fn cmd_pqc_build(args: &[String]) {
+    if args.len() < 3 {
+        eprintln!(
+            "Usage: sortforge pqc-build <512|761|768|1024|2048|4096|all> [--out file.json|dir]"
+        );
+        std::process::exit(1);
+    }
+    let mut out_path: Option<String> = None;
+    let mut i = 3;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--out" => {
+                out_path = Some(args[i + 1].clone());
+                i += 2;
+            }
+            flag => panic!("unknown pqc-build flag: {flag}"),
+        }
+    }
+    if args[2] == "all" {
+        let dir = PathBuf::from(out_path.as_deref().unwrap_or("records/pqc"));
+        let metas = export_all_pqc_records(&dir).expect("export PQC records");
+        for m in metas {
+            println!(
+                "EXPORTED PQC Sort_{}: L={} D={} (Batcher={}, Bitonic={}, delta_bitonic={:+})",
+                m.n,
+                m.size,
+                m.depth,
+                m.batcher_size,
+                m.bitonic_size,
+                (m.size as i64) - (m.bitonic_size as i64)
+            );
+        }
+        return;
+    }
+    let n: usize = args[2].parse().expect("invalid PQC N");
+    let nw = build_pqc_sort(n).unwrap_or_else(|| {
+        eprintln!("unsupported PQC N={n} (supported: 512, 761, 768, 1024, 2048, 4096)");
+        std::process::exit(1);
+    });
+    if let Some(m) = pqc_metadata(n) {
+        println!(
+            "BUILT PQC Sort_{n}: L={} D={} (Batcher={}, Bitonic={}, delta_bitonic={:+})",
+            m.size,
+            m.depth,
+            m.batcher_size,
+            m.bitonic_size,
+            (m.size as i64) - (m.bitonic_size as i64)
+        );
+    }
+    if let Some(p) = out_path {
+        save_pqc_json(std::path::Path::new(&p), n, &nw).expect("save PQC json");
+        println!("Saved to {p}");
+    }
+}
+
+pub fn cmd_emit(args: &[String]) {
+    if args.get(2).map(|s| s.as_str()) == Some("--list") {
+        for t in EmitTarget::ALL {
+            println!("{}", t.name());
+        }
+        return;
+    }
+    if args.len() < 4 {
+        eprintln!("Usage: sortforge emit <target|--list> <file.json> [--fn NAME] [--kv] [--dpx-type MODE] [--avx2-mode MODE] [--ckks-format FMT] [--out FILE]");
+        std::process::exit(1);
+    }
+    let target = EmitTarget::parse(&args[2]).unwrap_or_else(|e| {
+        eprintln!("{e}");
+        std::process::exit(1);
+    });
+    let json_path = &args[3];
+    let mut opts = EmitOptions::default();
+    let mut out_path: Option<String> = None;
+    let mut i = 4;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--fn" => {
+                opts.fn_name = Some(args[i + 1].clone());
+                i += 2;
+            }
+            "--type" => {
+                opts.value_type = Some(args[i + 1].clone());
+                i += 2;
+            }
+            "--kv" => {
+                opts.with_indices = true;
+                i += 1;
+            }
+            "--dpx-type" => {
+                opts.dpx_mode = DpxDataType::parse(&args[i + 1]).unwrap_or_else(|e| {
+                    eprintln!("{e}");
+                    std::process::exit(1);
+                });
+                i += 2;
+            }
+            "--avx2-mode" => {
+                opts.avx2_mode = match args[i + 1].as_str() {
+                    "auto" => Avx2Mode::Auto,
+                    "cayley" | "cayley-top8" => Avx2Mode::CayleyTop8,
+                    "transposed" | "transposed8" => Avx2Mode::Transposed8,
+                    "1x8" | "single-reg" => Avx2Mode::SingleReg1x8,
+                    other => panic!("unknown --avx2-mode: {other}"),
+                };
+                i += 2;
+            }
+            "--ckks-format" => {
+                opts.ckks_format = match args[i + 1].as_str() {
+                    "both" => CkksFormat::Both,
+                    "mlir" | "heir" => CkksFormat::HeirMlir,
+                    "python" | "openfhe" => CkksFormat::OpenFhePython,
+                    other => panic!("unknown --ckks-format: {other}"),
+                };
+                i += 2;
+            }
+            "--out" => {
+                out_path = Some(args[i + 1].clone());
+                i += 2;
+            }
+            flag => panic!("unknown emit flag: {flag}"),
+        }
+    }
+    let code = emit_codelet(target, json_path, opts).unwrap_or_else(|e| {
+        eprintln!("emit error: {e}");
+        std::process::exit(1);
+    });
+    if let Some(p) = out_path {
+        std::fs::write(&p, &code).expect("write emitted codelet");
+        println!(
+            "Emitted {} codelet ({} bytes) to {p}",
+            target.name(),
+            code.len()
+        );
+    } else {
+        print!("{code}");
     }
 }

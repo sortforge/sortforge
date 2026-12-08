@@ -1,0 +1,17 @@
+{
+  "model": "cayley-4x8-zero-blend",
+  "isa": "AVX2",
+  "lanes": 8,
+  "regs": 4,
+  "n": 32,
+  "task": "topk8",
+  "rounds": 8,
+  "total_shuffles": 7,
+  "intra_vpshufd": 6,
+  "cross_128b": 1,
+  "blends": 0,
+  "vertical_op": "bubble_3_minmax",
+  "ces": 208,
+  "verified": "cadical_tseitin_unsat_2_32",
+  "r0_cayley_steps": ["id","vpshufd_rot1","vpshufd_rot1","vpshufd_rot1","vperm2i128","vpshufd_rot1","vpshufd_rot1","vpshufd_rot1"]
+}

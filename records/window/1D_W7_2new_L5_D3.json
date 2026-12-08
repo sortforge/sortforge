@@ -1,0 +1,22 @@
+{
+  "task": "1D_W7_2new",
+  "family": "1d",
+  "N": 7,
+  "L": 5,
+  "D": 3,
+  "full_ces": 1,
+  "half_ces": 4,
+  "half_min": 2,
+  "half_max": 2,
+  "ops_2F_plus_H": 6,
+  "verified_states": 24,
+  "proof_method": "exhaustive_swar+cadical_unsat",
+  "output_wires": [3],
+  "sorted_runs": [[0,1,2,3,4], [5], [6]],
+  "nw": [
+    [2,5], [3,6],
+    [1,2], [3,5],
+    [2,3]
+  ],
+  "op_kinds": ["F","min","max","min","max"]
+}

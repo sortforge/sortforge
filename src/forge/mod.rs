@@ -1,11 +1,17 @@
+#[cfg(feature = "sat")]
+pub mod crossbar;
 pub mod dpx;
+pub mod emit;
 pub mod periodic;
 pub mod periodic_kernels;
+pub mod pqc;
 #[cfg(feature = "sat")]
 pub mod stream;
 #[cfg(feature = "sat")]
 pub mod stride;
 #[cfg(feature = "sat")]
 pub mod tier;
+#[cfg(feature = "sat")]
+pub mod window;
 #[cfg(feature = "sat")]
 pub mod xor;

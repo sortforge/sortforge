@@ -1,0 +1,21 @@
+{
+  "model": "scalar-halfce",
+  "n": 6,
+  "task": "topk3",
+  "ces": 8,
+  "depth": 4,
+  "full_ces": 5,
+  "half_ces": 3,
+  "minmax_ops_2f_h": 13,
+  "verified": "exhaustive_2_6",
+  "ops": [
+    {"i": 1, "j": 4, "mode": "full"},
+    {"i": 2, "j": 5, "mode": "full"},
+    {"i": 0, "j": 3, "mode": "full"},
+    {"i": 1, "j": 2, "mode": "full"},
+    {"i": 4, "j": 5, "mode": "min_only"},
+    {"i": 0, "j": 2, "mode": "full"},
+    {"i": 3, "j": 4, "mode": "min_only"},
+    {"i": 2, "j": 3, "mode": "min_only"}
+  ]
+}

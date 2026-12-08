@@ -1,5 +1,7 @@
 # Verified Hopper/Blackwell (SM90+) DPX 3-Input Networks
 
+> **Next-Gen Update (+24 circuits, 117 total):** See [`NEXTGEN.md`](NEXTGEN.md) for 9 exact UNSAT optimality proofs (`D_DPX(7)=4`, `D_DPX(10)=5`, `D_DPX(Median_11)=4`, exact min-insn `Sort_8`, `Merge_4x3/4x4/5x5`, `Merge3_3x3x3`), 13 strict world-record improvements (`Sort_10..256`, `Median_11..33`), new `TopK`/`Halver`/`Merge4` primitives, and the bit-exact `float`/packed-KV/`s16x2` harness.
+
 93 formally verified (`2^N` exhaustive SWAR and exact `2^N` CaDiCaL Tseitin UNSAT all the way through `Sort_256` `2^256` UNSAT!) 3-input (`Sort3` = 4 insns via `VIMNMX3` + 2× `LOP3.LUT 0x96`) + 2-input (`Sort2` = 2 insns via `IMNMX`) sorting (`Sort_3..32` 100% contiguous + `Sort_48, 64, 81, 128, 256`), 2-way merging (`Merge_2x2..32x32`), 3-way merging (`Merge3_3x3x3`, `Merge3_9x9x9`), $AG(3,3)$/MacMahon exact `Median_9..27`, Synchronized 3-ary Tournament `SortedTop2`/`SortedTop3` (`N=9,16,27,32,54,64,81`), Antipodal `TopKMerge` (`4x4..32x32`), and Hollow-Triangle-Free 3-partite Byzantine trimmed-mean (`ByzTrim3`, `N=24, 48, 96`) networks.
 
 Every single file in `records/dpx/` (**93/93**, including `ByzTrim3`) verifies directly with:

@@ -1,0 +1,23 @@
+{
+  "name": "ilp_32x2_topk8_S10", "model": "dual-issue-warp-ilp",
+  "task": "topk8", "lanes": 32, "regs_per_lane": 2, "N": 64, "k": 8,
+  "init_local_sort": true, "init_local_desc": "0xaaaaaaaa",
+  "stage_depth": 10, "total_shuffles": 20,
+  "baseline_stages": 15, "baseline_shuffles": 30,
+  "stage_speedup_vs_baseline": 1.500,
+  "proof_type": "EXACT 2^64 CaDiCaL Tseitin UNSAT", "proof_sec": 0.898, "proof_vars": 1360, "proof_clauses": 4673,
+  "keep_wires": [0,1,2,3,4,5,6,7],
+  "notes": "Dual-issue 32x2=64 topk8 verified 2^64 UNSAT",
+  "stages": [
+    {"stage": 0, "mode": "same_slot_parallel", "m0": 1, "m1": 1, "dir0": "0x66666666", "dir1": "0x66666666", "post_local_sort": true, "post_local_desc": "0xcccccccc"},
+    {"stage": 1, "mode": "same_slot_parallel", "m0": 2, "m1": 2, "dir0": "0xcccccccc", "dir1": "0xcccccccc", "post_local_sort": false, "post_local_desc": "0x00000000"},
+    {"stage": 2, "mode": "same_slot_parallel", "m0": 1, "m1": 1, "dir0": "0xaaaaaaaa", "dir1": "0xaaaaaaaa", "post_local_sort": true, "post_local_desc": "0x00000000"},
+    {"stage": 3, "mode": "cross_slot_antipodal", "m0": 31, "m1": 31, "dir0": "0xffff0000", "dir1": "0xffff0000", "post_local_sort": false, "post_local_desc": "0x00000000"},
+    {"stage": 4, "mode": "same_slot_parallel", "m0": 2, "m1": 2, "dir0": "0xcccccccc", "dir1": "0xcccccccc", "post_local_sort": false, "post_local_desc": "0x00000000"},
+    {"stage": 5, "mode": "same_slot_parallel", "m0": 1, "m1": 1, "dir0": "0xaaaaaaaa", "dir1": "0xaaaaaaaa", "post_local_sort": true, "post_local_desc": "0x00000000"},
+    {"stage": 6, "mode": "cross_slot_antipodal", "m0": 15, "m1": 15, "dir0": "0xff00ff00", "dir1": "0xff00ff00", "post_local_sort": false, "post_local_desc": "0x00000000"},
+    {"stage": 7, "mode": "same_slot_parallel", "m0": 2, "m1": 2, "dir0": "0xcccccccc", "dir1": "0xcccccccc", "post_local_sort": false, "post_local_desc": "0x00000000"},
+    {"stage": 8, "mode": "same_slot_parallel", "m0": 1, "m1": 1, "dir0": "0xaaaaaaaa", "dir1": "0xaaaaaaaa", "post_local_sort": true, "post_local_desc": "0x00000000"},
+    {"stage": 9, "mode": "cross_slot_antipodal", "m0": 7, "m1": 7, "dir0": "0xf0f0f0f0", "dir1": "0xf0f0f0f0", "post_local_sort": false, "post_local_desc": "0x00000000"}
+  ]
+}

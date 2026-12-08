@@ -1,0 +1,19 @@
+{
+  "model": "monotone-minmax-dag",
+  "n": 5,
+  "task": "median",
+  "minmax_ops": 10,
+  "verified": "exhaustive_2_5",
+  "gates": [
+    {"dst": 5, "op": "min", "a": 1, "b": 2},
+    {"dst": 6, "op": "min", "a": 0, "b": 4},
+    {"dst": 7, "op": "max", "a": 0, "b": 4},
+    {"dst": 8, "op": "max", "a": 1, "b": 2},
+    {"dst": 9, "op": "min", "a": 7, "b": 8},
+    {"dst": 10, "op": "max", "a": 5, "b": 6},
+    {"dst": 11, "op": "min", "a": 3, "b": 10},
+    {"dst": 12, "op": "max", "a": 9, "b": 11},
+    {"dst": 13, "op": "max", "a": 3, "b": 10},
+    {"dst": 14, "op": "min", "a": 12, "b": 13}
+  ]
+}

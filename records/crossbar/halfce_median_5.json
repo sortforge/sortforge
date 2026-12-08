@@ -1,0 +1,20 @@
+{
+  "model": "scalar-halfce",
+  "n": 5,
+  "task": "median",
+  "ces": 7,
+  "depth": 5,
+  "full_ces": 3,
+  "half_ces": 4,
+  "minmax_ops_2f_h": 10,
+  "verified": "exhaustive_2_5",
+  "ops": [
+    {"i": 0, "j": 1, "mode": "full"},
+    {"i": 3, "j": 4, "mode": "full"},
+    {"i": 0, "j": 3, "mode": "max_only"},
+    {"i": 1, "j": 4, "mode": "min_only"},
+    {"i": 1, "j": 2, "mode": "full"},
+    {"i": 1, "j": 3, "mode": "max_only"},
+    {"i": 2, "j": 3, "mode": "min_only"}
+  ]
+}

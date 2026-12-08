@@ -1,0 +1,29 @@
+{
+  "name": "W64_TopK2_D10",
+  "arch": "AMD ROCm wave64 (__shfl_xor)",
+  "task": "topk",
+  "N": 64,
+  "k": 2,
+  "keep_size": 2,
+  "keep_lanes": [62,63],
+  "shfl_calls": 10,
+  "bitonic_shfl": 21,
+  "speedup_vs_bitonic": 2.100,
+  "proof_type": "EXACT CaDiCaL Tseitin UNSAT",
+  "proof_sec": 0.035,
+  "proof_vars": 926,
+  "proof_clauses": 2741,
+  "notes": "Wave64 Pure-XOR TopK(2) verified 2^64 UNSAT",
+  "layers": [
+    {"mask": 1, "dir_mask": "0xaaaaaaaaaaaaaaaa"},
+    {"mask": 63, "dir_mask": "0xffffffff00000000"},
+    {"mask": 1, "dir_mask": "0xaaaaaaaaaaaaaaaa"},
+    {"mask": 31, "dir_mask": "0xffff0000ffff0000"},
+    {"mask": 1, "dir_mask": "0xaaaaaaaaaaaaaaaa"},
+    {"mask": 15, "dir_mask": "0xff00ff00ff00ff00"},
+    {"mask": 1, "dir_mask": "0xaaaaaaaaaaaaaaaa"},
+    {"mask": 7, "dir_mask": "0xf0f0f0f0f0f0f0f0"},
+    {"mask": 1, "dir_mask": "0xaaaaaaaaaaaaaaaa"},
+    {"mask": 3, "dir_mask": "0xcccccccccccccccc"}
+  ]
+}

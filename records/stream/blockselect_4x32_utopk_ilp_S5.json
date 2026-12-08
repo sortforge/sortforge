@@ -1,0 +1,16 @@
+{
+  "name": "blockselect_4x32_utopk_ilp_S5", "task": "blockselect_4x32_utopk",
+  "model": "dual-issue-warp-ilp-4way", "M_warps": 4, "K": 32, "N": 128, "lanes": 32, "regs_per_lane": 4,
+  "stage_depth": 5, "shfl_calls": 20,
+  "bitonic_stages": 15, "pure_xor_stages": 7,
+  "speedup_vs_bitonic": 3.000, "speedup_vs_xor": 1.400,
+  "proof_type": "EXACT (33)^4 Precondition CaDiCaL Tseitin UNSAT", "proof_sec": 0.578, "proof_vars": 2084, "proof_clauses": 13317,
+  "ops": [
+    "Antipodal cross-slot 4-way half-mirror mask=31 (1 stage, 4 shfls)",
+    "Same-slot 4-way bitonic merge mask=4 (1 stage, 4 shfls)",
+    "Same-slot 4-way bitonic merge mask=2 (1 stage, 4 shfls)",
+    "Same-slot 4-way bitonic merge mask=1 (1 stage, 4 shfls)",
+    "Free in-lane local_sort4 (0 shfls)",
+    "Antipodal cross-slot 4-way half-mirror mask=15 (1 stage, 4 shfls)"
+  ]
+}

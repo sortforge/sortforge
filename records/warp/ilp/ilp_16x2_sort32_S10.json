@@ -1,0 +1,23 @@
+{
+  "name": "ilp_16x2_sort32_S10", "model": "dual-issue-warp-ilp",
+  "task": "sort32", "lanes": 16, "regs_per_lane": 2, "N": 32, "k": 32,
+  "init_local_sort": true, "init_local_desc": "0x0000aaaa",
+  "stage_depth": 10, "total_shuffles": 20,
+  "baseline_stages": 10, "baseline_shuffles": 20,
+  "stage_speedup_vs_baseline": 1.000,
+  "proof_type": "EXACT 2^32 CaDiCaL Tseitin UNSAT", "proof_sec": 0.024, "proof_vars": 543, "proof_clauses": 1534,
+  "keep_wires": [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31],
+  "notes": "Dual-issue 16x2=32 sort32 verified 2^32 UNSAT",
+  "stages": [
+    {"stage": 0, "mode": "same_slot_parallel", "m0": 1, "m1": 1, "dir0": "0x00006666", "dir1": "0x00006666", "post_local_sort": true, "post_local_desc": "0x0000cccc"},
+    {"stage": 1, "mode": "same_slot_parallel", "m0": 2, "m1": 2, "dir0": "0x00003c3c", "dir1": "0x00003c3c", "post_local_sort": false, "post_local_desc": "0x00000000"},
+    {"stage": 2, "mode": "same_slot_parallel", "m0": 1, "m1": 1, "dir0": "0x00005a5a", "dir1": "0x00005a5a", "post_local_sort": true, "post_local_desc": "0x0000f0f0"},
+    {"stage": 3, "mode": "same_slot_parallel", "m0": 4, "m1": 4, "dir0": "0x00000ff0", "dir1": "0x00000ff0", "post_local_sort": false, "post_local_desc": "0x00000000"},
+    {"stage": 4, "mode": "same_slot_parallel", "m0": 2, "m1": 2, "dir0": "0x000033cc", "dir1": "0x000033cc", "post_local_sort": false, "post_local_desc": "0x00000000"},
+    {"stage": 5, "mode": "same_slot_parallel", "m0": 1, "m1": 1, "dir0": "0x000055aa", "dir1": "0x000055aa", "post_local_sort": true, "post_local_desc": "0x0000ff00"},
+    {"stage": 6, "mode": "same_slot_parallel", "m0": 8, "m1": 8, "dir0": "0x0000ff00", "dir1": "0x0000ff00", "post_local_sort": false, "post_local_desc": "0x00000000"},
+    {"stage": 7, "mode": "same_slot_parallel", "m0": 4, "m1": 4, "dir0": "0x0000f0f0", "dir1": "0x0000f0f0", "post_local_sort": false, "post_local_desc": "0x00000000"},
+    {"stage": 8, "mode": "same_slot_parallel", "m0": 2, "m1": 2, "dir0": "0x0000cccc", "dir1": "0x0000cccc", "post_local_sort": false, "post_local_desc": "0x00000000"},
+    {"stage": 9, "mode": "same_slot_parallel", "m0": 1, "m1": 1, "dir0": "0x0000aaaa", "dir1": "0x0000aaaa", "post_local_sort": true, "post_local_desc": "0x00000000"}
+  ]
+}

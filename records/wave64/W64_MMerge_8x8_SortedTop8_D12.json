@@ -1,0 +1,33 @@
+{
+  "name": "W64_MMerge_8x8_SortedTop8_D12",
+  "arch": "AMD ROCm wave64 (__shfl_xor)",
+  "task": "mmerge_sorted_topk",
+  "N": 64,
+  "k": 8,
+  "m_runs": 8,
+  "run_len": 8,
+  "keep_size": 8,
+  "keep_lanes": [56,57,58,59,60,61,62,63],
+  "shfl_calls": 12,
+  "bitonic_shfl": 15,
+  "speedup_vs_bitonic": 1.250,
+  "proof_type": "EXACT CaDiCaL Tseitin UNSAT",
+  "proof_sec": 0.381,
+  "proof_vars": 1158,
+  "proof_clauses": 4091,
+  "notes": "Wave64 Half-Mirror 8x8 merge",
+  "layers": [
+    {"mask": 63, "dir_mask": "0xffffffff00000000"},
+    {"mask": 4, "dir_mask": "0xf0f0f0f0f0f0f0f0"},
+    {"mask": 2, "dir_mask": "0xcccccccccccccccc"},
+    {"mask": 1, "dir_mask": "0xaaaaaaaaaaaaaaaa"},
+    {"mask": 31, "dir_mask": "0xffff0000ffff0000"},
+    {"mask": 4, "dir_mask": "0xf0f0f0f0f0f0f0f0"},
+    {"mask": 2, "dir_mask": "0xcccccccccccccccc"},
+    {"mask": 1, "dir_mask": "0xaaaaaaaaaaaaaaaa"},
+    {"mask": 15, "dir_mask": "0xff00ff00ff00ff00"},
+    {"mask": 4, "dir_mask": "0xf0f0f0f0f0f0f0f0"},
+    {"mask": 2, "dir_mask": "0xcccccccccccccccc"},
+    {"mask": 1, "dir_mask": "0xaaaaaaaaaaaaaaaa"}
+  ]
+}

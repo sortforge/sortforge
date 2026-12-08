@@ -1,0 +1,19 @@
+{
+  "name": "ilp_32x4_topk8_S8",
+  "model": "dual-issue-warp-ilp-4way",
+  "task": "topk8", "lanes": 32, "regs_per_lane": 4, "N": 128, "k": 8,
+  "stage_depth": 8, "total_shuffles": 32,
+  "baseline_stages": 13, "baseline_shuffles": 19,
+  "stage_speedup_vs_baseline": 1.625,
+  "proof_type": "EXACT 2^128 CaDiCaL Tseitin UNSAT", "proof_sec": 15.719, "proof_vars": 3416, "proof_clauses": 11473,
+  "stages": [
+    {"stage": 0, "mode": "cross_slot_antipodal_4way", "mask": 1, "shfls": 4, "desc": "Antipodal merge to 8-runs"},
+    {"stage": 1, "mode": "cross_slot_antipodal_4way", "mask": 31, "shfls": 4, "desc": "Half-mirror 128 -> 64"},
+    {"stage": 2, "mode": "same_slot_4way", "mask": 1, "shfls": 4, "desc": "Re-sort bitonic 8-run step=1"},
+    {"stage": 3, "mode": "cross_slot_antipodal_4way", "mask": 15, "shfls": 4, "desc": "Half-mirror 64 -> 32"},
+    {"stage": 4, "mode": "same_slot_4way", "mask": 1, "shfls": 4, "desc": "Re-sort bitonic 8-run step=1"},
+    {"stage": 5, "mode": "cross_slot_antipodal_4way", "mask": 7, "shfls": 4, "desc": "Half-mirror 32 -> 16"},
+    {"stage": 6, "mode": "same_slot_4way", "mask": 1, "shfls": 4, "desc": "Re-sort bitonic 8-run step=1"},
+    {"stage": 7, "mode": "cross_slot_antipodal_4way", "mask": 3, "shfls": 4, "desc": "Half-mirror 16 -> 8"}
+  ]
+}

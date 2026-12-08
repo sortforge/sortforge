@@ -687,3 +687,126 @@ fn e2e_super_sat_and_xpollinate() {
     );
     assert!(xpol.contains("verified=Some(true)"), "{xpol}");
 }
+
+#[test]
+fn e2e_pqc_build_and_emit_targets() {
+    let tmp = TempDir::new("pqc_emit");
+
+    let pqc_out = tmp.path().join("Sort_761.json");
+    let pqc = assert_ok(
+        &run(&["pqc-build", "761", "--out", pqc_out.to_str().unwrap()]),
+        "pqc-build 761",
+    );
+    assert!(pqc.contains("Sort_761: L=16155 D=57"), "{pqc}");
+    assert!(pqc_out.exists());
+
+    let list = assert_ok(&run(&["emit", "--list"]), "emit --list");
+    for tgt in &[
+        "cuda-xor",
+        "cuda-dpx",
+        "triton",
+        "metal",
+        "hip-wave64",
+        "avx2",
+        "avx512",
+        "neon",
+        "scalar-cpp",
+        "scalar-rust",
+        "tfhe-rs",
+        "ckks-heir",
+        "mp-spdz",
+    ] {
+        assert!(list.contains(tgt), "missing emit target {tgt} in:\n{list}");
+    }
+
+    let dpx_code = assert_ok(
+        &run(&[
+            "emit",
+            "cuda-dpx",
+            "records/dpx/Sort_9_D4_I36.json",
+            "--dpx-type",
+            "fp16-kv",
+        ]),
+        "emit cuda-dpx fp16-kv",
+    );
+    assert!(
+        dpx_code.contains("VIMNMX3") || dpx_code.contains("sort3"),
+        "{dpx_code}"
+    );
+
+    let heir_code = assert_ok(
+        &run(&[
+            "emit",
+            "ckks-heir",
+            "records/ckks/Median_16_D8_R24_L50.json",
+            "--ckks-format",
+            "mlir",
+        ]),
+        "emit ckks-heir mlir",
+    );
+    assert!(heir_code.contains("tensor_ext.rotate"), "{heir_code}");
+
+    let tfhe_code = assert_ok(
+        &run(&["emit", "tfhe-rs", "records/oblivious/Top2_16_28_5.json"]),
+        "emit tfhe-rs",
+    );
+    assert!(
+        tfhe_code.contains("Half-CE") || tfhe_code.contains("fhe_min"),
+        "{tfhe_code}"
+    );
+}
+
+#[cfg(feature = "sat")]
+#[test]
+fn e2e_window_forge_and_crossbar_forge() {
+    let tmp = TempDir::new("win_xbar");
+
+    // Window-forge: prove 2D_3x3 D=4 UNSAT and synthesize D=5 optimal
+    let win_unsat = assert_ok(
+        &run(&["window-forge", "2D_3x3", "4", "--timeout", "10"]),
+        "window-forge 2D_3x3 D=4 UNSAT",
+    );
+    assert!(win_unsat.contains("UNSAT"), "{win_unsat}");
+
+    let win_out = tmp.path().join("2D_3x3.json");
+    let win_sat = assert_ok(
+        &run(&[
+            "window-forge",
+            "2D_3x3",
+            "5",
+            "--max-ce",
+            "10",
+            "--timeout",
+            "15",
+            "--out",
+            win_out.to_str().unwrap(),
+        ]),
+        "window-forge 2D_3x3 D=5 SAT",
+    );
+    assert!(
+        win_sat.contains("VERIFIED") || win_sat.contains("FOUND"),
+        "{win_sat}"
+    );
+    assert!(win_out.exists());
+
+    // Crossbar-forge: NEON 2x4 TopK4 exact optimality (2 UNSAT, 3 SAT) + Cayley 4x8
+    let neon_unsat = assert_ok(
+        &run(&[
+            "crossbar-forge",
+            "neon-2x4",
+            "topk:4",
+            "3",
+            "2",
+            "--timeout",
+            "10",
+        ]),
+        "crossbar-forge neon-2x4 topk:4 P=2 UNSAT",
+    );
+    assert!(neon_unsat.contains("UNSAT"), "{neon_unsat}");
+
+    let cayley = assert_ok(
+        &run(&["crossbar-forge", "cayley-4x8"]),
+        "crossbar-forge cayley-4x8",
+    );
+    assert!(cayley.contains("0 blends"), "{cayley}");
+}

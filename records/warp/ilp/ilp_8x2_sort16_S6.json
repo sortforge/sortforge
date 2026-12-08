@@ -1,0 +1,29 @@
+{
+  "name": "ilp_8x2_sort16_S6",
+  "model": "dual-issue-warp-ilp",
+  "task": "sort16",
+  "lanes": 8,
+  "regs_per_lane": 2,
+  "N": 16,
+  "k": 16,
+  "init_local_sort": true,
+  "stage_depth": 6,
+  "total_shuffles": 12,
+  "baseline_stages": 6,
+  "baseline_shuffles": 12,
+  "stage_speedup_vs_baseline": 1.000,
+  "proof_type": "EXACT CaDiCaL Tseitin UNSAT",
+  "proof_sec": 0.001,
+  "proof_vars": 239,
+  "proof_clauses": 670,
+  "keep_wires": [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15],
+  "notes": "Dual-issue 8x2=16 Sort16 (vs serial r12=12 stages, Bitonic=6 stages!)",
+  "stages": [
+    {"stage": 0, "mode": "cross_slot_antipodal", "m0": 1, "m1": 1, "dir0": "0x000000a5", "dir1": "0x000000a5", "post_local_sort": true},
+    {"stage": 1, "mode": "cross_slot_antipodal", "m0": 2, "m1": 2, "dir0": "0x00000096", "dir1": "0x00000096", "post_local_sort": true},
+    {"stage": 2, "mode": "cross_slot_antipodal", "m0": 1, "m1": 1, "dir0": "0x00000096", "dir1": "0x00000096", "post_local_sort": true},
+    {"stage": 3, "mode": "cross_slot_antipodal", "m0": 4, "m1": 4, "dir0": "0x000000f0", "dir1": "0x000000f0", "post_local_sort": true},
+    {"stage": 4, "mode": "cross_slot_antipodal", "m0": 2, "m1": 2, "dir0": "0x000000cc", "dir1": "0x000000cc", "post_local_sort": true},
+    {"stage": 5, "mode": "cross_slot_antipodal", "m0": 1, "m1": 1, "dir0": "0x000000aa", "dir1": "0x000000aa", "post_local_sort": true}
+  ]
+}

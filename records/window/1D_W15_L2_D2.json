@@ -1,0 +1,21 @@
+{
+  "task": "1D_W15",
+  "family": "1d",
+  "N": 15,
+  "L": 2,
+  "D": 2,
+  "full_ces": 0,
+  "half_ces": 2,
+  "half_min": 1,
+  "half_max": 1,
+  "ops_2F_plus_H": 2,
+  "verified_states": 30,
+  "proof_method": "exhaustive_swar+cadical_unsat",
+  "output_wires": [7],
+  "sorted_runs": [[0,1,2,3,4,5,6,7,8,9,10,11,12,13], [14]],
+  "nw": [
+    [6,14],
+    [7,14]
+  ],
+  "op_kinds": ["max","min"]
+}

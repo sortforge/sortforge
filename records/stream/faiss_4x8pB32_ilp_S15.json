@@ -1,0 +1,13 @@
+{
+  "name": "faiss_4x8pB32_ilp_S15", "task": "faiss_warpselect_4x8p32",
+  "model": "dual-issue-warp-ilp", "M_blocks": 4, "BLK": 8, "K": 32, "B": 32, "N": 64,
+  "stage_depth": 15, "shfl_calls": 30, "faiss_bitonic_shfl": 20,
+  "speedup_stages_vs_faiss": 1.333,
+  "speedup_shfl_vs_faiss": 0.667,
+  "proof_type": "EXACT Precondition CaDiCaL Tseitin UNSAT", "proof_sec": 1.229, "proof_vars": 1501, "proof_clauses": 7058,
+  "notes": "Single-warp Dual-Issue FAISS WarpSelect 4x8pB32 (beats FAISS Bitonic 20 stages!)", "ops": [
+    "Parallel: B_32 dual-issue 16x2 Sort32 (10 stages) || Q(4x8) merge (7 stages, hidden)",
+    "Antipodal cross-slot half-mirror Q vs TopK(B) (1 stage, 2 shfls)",
+    "Dual-issue bitonic cleanup on Q_32 (4 stages + free local_sort2)"
+  ]
+}

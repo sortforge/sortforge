@@ -1,0 +1,22 @@
+{
+  "name": "W64_MMerge_2x32_Top32_D1",
+  "arch": "AMD ROCm wave64 (__shfl_xor)",
+  "task": "mmerge_topk",
+  "N": 64,
+  "k": 32,
+  "m_runs": 2,
+  "run_len": 32,
+  "keep_size": 32,
+  "keep_lanes": [32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63],
+  "shfl_calls": 1,
+  "bitonic_shfl": 6,
+  "speedup_vs_bitonic": 6.000,
+  "proof_type": "EXACT CaDiCaL Tseitin UNSAT",
+  "proof_sec": 0.006,
+  "proof_vars": 674,
+  "proof_clauses": 5443,
+  "notes": "Wave64 Half-Mirror 2x32 merge (exact optimal)",
+  "layers": [
+    {"mask": 63, "dir_mask": "0xffffffff00000000"}
+  ]
+}

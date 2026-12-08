@@ -1,0 +1,14 @@
+{
+  "model": "cayley-4x16-halver-zero-blend",
+  "isa": "AVX-512",
+  "lanes": 16,
+  "regs": 4,
+  "n": 64,
+  "task": "topk32",
+  "total_shuffles": 30,
+  "intra_vpshufd": 24,
+  "cross_128b": 6,
+  "blends": 0,
+  "ces": 1280,
+  "verified": "cadical_tseitin_unsat_2_64"
+}

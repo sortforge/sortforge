@@ -1,0 +1,16 @@
+{
+  "model": "avx512-4x16-collapse",
+  "isa": "AVX-512",
+  "lanes": 16,
+  "regs": 4,
+  "n": 64,
+  "task": "topk8",
+  "depth": 15,
+  "vpermt2d_rounds": 0,
+  "cross_128b_rounds": 4,
+  "vpshufd_rounds": 9,
+  "vert_zero_shfl_rounds": 2,
+  "blends": 0,
+  "ces": 304,
+  "verified": "cadical_tseitin_unsat_2_64"
+}

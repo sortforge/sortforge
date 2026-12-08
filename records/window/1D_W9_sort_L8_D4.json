@@ -1,0 +1,23 @@
+{
+  "task": "1D_W9_sort",
+  "family": "1d_sort",
+  "N": 9,
+  "L": 8,
+  "D": 4,
+  "full_ces": 8,
+  "half_ces": 0,
+  "half_min": 0,
+  "half_max": 0,
+  "ops_2F_plus_H": 16,
+  "verified_states": 18,
+  "proof_method": "exhaustive_swar+cadical_unsat",
+  "output_wires": [],
+  "sorted_runs": [[0,1,2,3,4,5,6,7], [8]],
+  "nw": [
+    [6,8],
+    [3,6], [7,8],
+    [1,3], [5,6],
+    [0,1], [2,3], [4,5]
+  ],
+  "op_kinds": ["F","F","F","F","F","F","F","F"]
+}

@@ -1,5 +1,7 @@
 # Verified Stateful Streaming Top-K & Multi-Way Top-K Merge Networks (`stream-forge`)
 
+> **FAISS `WarpSelect` & `BlockSelect` Update (+15 circuits, 47 total):** See [`FAISS_WARPSELECT.md`](FAISS_WARPSELECT.md) for verified streaming queue merges (`Q8/16/32+B32`) and multi-warp Dual-Issue ILP `BlockSelect` schedules (`4×32` & `8×16` = **`3.00×`** vs Bitonic).
+
 32 Pareto-optimal networks exhaustively verified over 100% of their precondition 0-1 state space (`(BLK+1)^M · 2^B` for streaming invariants, `(K+1)^M` for `M`-way merges).
 
 ## 1. Half-Mirror Pure-XOR Multi-Way Top-K Merge (`M` sorted runs of `K` -> global `Top-K`)

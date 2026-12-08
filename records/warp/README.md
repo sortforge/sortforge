@@ -1,5 +1,7 @@
 # Verified Pure-XOR GPU Warp (`__shfl_xor_sync`) Networks
 
+> **Dual-Issue ILP Update (+18 circuits):** See [`ilp/README.md`](ilp/README.md) for dual-issue multi-item warp schedules (`8×2` Top-8 in `S=4`, `32×4` Qwen3-MoE `128→8` in `S=8`). For 64-lane AMD ROCm wavefronts, see [`../wave64/README.md`](../wave64/README.md).
+
 183 formally verified (`2^N` / `(K+1)·2^M` / `17^2·2^M` CaDiCaL Tseitin UNSAT) zero-shared-memory warp-register networks across three GPU/LLM workloads, benchmarked live on NVIDIA H200 (`sm_90`, CUDA 13.0):
 
 ## 1. `cagra/` — GPU ANN Streaming & Bounded-Slack Top-K (`cuVS CAGRA` / `FAISS`)

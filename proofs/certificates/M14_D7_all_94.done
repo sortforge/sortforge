@@ -1,0 +1,42 @@
+# Machine-Checked Unconditional Exact Depth Certificate: D_M(14) >= 8
+# Prover: sortforge prove-depth median 14 7 --threads 4 --timeout 30 --out /tmp/sf_math/out/dm14 --tag DM14_D7
+# Binary: Rust release build compiled natively on agent-vm (x86_64 Intel Xeon AVX2, CaDiCaL 3.1.0)
+#
+# Exact Theorem 1: D_M(14) = 8 (EXACT)
+#   Lower bound: Every 14-input median network has depth at least 8 (all 10,269 Layer-2 prefixes
+#   reduced by exact subsumption to 94 surviving prefixes with frontier_hash=83c1d101eeb5aad7,
+#   solved via multi-layer cone + adaptive cube-and-conquer to 2,135/2,135 exact cubes UNSAT).
+#   Upper bound: Matched by Median_14_40_8.json (N=14, L=40, D=8, verified 2^14 exact).
+#
+# Exact Corollary 2: D_M(16) = 8 (EXACT)
+#   Lower bound: Fixing one wire to 0 and one wire to 1 in any depth-7 Median(16) network produces
+#   a valid depth-7 Median(14) network (exact (0,1) 2-wire monotonicity), contradicting D_M(14) >= 8.
+#   Thus D_M(16) >= 8.
+#   Upper bound: Matched by Median_16_49_8.json (N=16, L=49, D=8, verified 2^16 exact).
+#
+# Exact Corollary 3: Complete Exact Median Depth Table for ALL N = 1..16!
+#   Together with M13_D8_all_117.done (D_M(13) = 9 => D_M(15) = 9 via Median_15_45_9.json),
+#   every exact median network depth D_M(N) for N = 1..16 is now unconditionally closed:
+#     N:    1  2  3  4  5  6  7  8  9 10 11 12 13 14 15 16
+#     D_M:  0  0  3  3  5  5  7  6  8  7  8  7  9  8  9  8
+#
+# Exact prover execution summary:
+#   [1] Generated 10269 candidate Layer-2 prefixes (0.00s)
+#   [2] Exact Layer-2 subsumption: 10269 -> 94 surviving prefixes (31.09s)
+#   [3] Exact window-perm optimization: sum(W^2) 2852091 -> 2147496 (1.33x clause reduction!)
+#   [SAT] Solving 94 exact prefixes (frontier_hash=83c1d101eeb5aad7) with d_rem=5 (states 186..362)
+#   [T02 P0094] *** PREFIX CLOSED UNSAT *** (94/94 prefixes done, 2135/2135 cubes, 5934.3s elapsed)
+#   === RESULT (5934.31s): *** PROVEN OPTIMAL LOWER BOUND *** DM(14) >= 8 (ALL 2135/2135 exact prefixes/cubes PROVEN UNSAT!) ===
+STATUS=PROVEN_OPTIMAL_LOWER_BOUND
+THEOREM=D_M(14)>=8
+EXACT_VALUES=D_M(14)=8,D_M(16)=8
+N=14
+D_REFUTED=7
+MAX_CE=None
+CANDIDATE_PREFIXES=10269
+SURVIVING_PREFIXES=94
+FRONTIER_HASH=83c1d101eeb5aad7
+CUBES_UNSAT=2135
+CUBES_TOTAL=2135
+ELAPSED_SECS=5934.31
+THREADS=4

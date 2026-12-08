@@ -1,5 +1,7 @@
 # Universal Constructive Multi-Way Merge & Promoted Periodic Sorting Networks
 
+> **2D Young-Diagram Quarter-Split Breakthroughs (+14 circuits):** See [`BREAKTHROUGHS.md`](BREAKTHROUGHS.md) for `Sort_256 = 3,671` (`2^256` CaDiCaL UNSAT), `Sort_512 = 9,381 D=50`, `Sort_761 = 16,104 D=60`, `Sort_1024 = 23,221 D=63`, and depth-optimal `M8_Q3_4_97_9` (`-10 CEs, -5D`).
+
 Every network in this directory is explicitly generated for **any $N \ge 2$** by our Universal Constructive Sorting Engine (`src/forge/periodic.rs`, `sortforge construct <N> --verify`, `sortforge construct bench 4096`), built on four formally verified mathematical pillars:
 
 1. **Row-Stride Composition Theorem** (pure core Lean 4.35.0 in `proofs/PeriodicMerge.lean`, zero `sorry`, zero external dependencies):

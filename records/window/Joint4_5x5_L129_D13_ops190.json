@@ -1,0 +1,41 @@
+{
+  "task": "Joint4_5x5",
+  "family": "joint2d",
+  "architecture": "hierarchical_shared_core_fork_dag",
+  "N": 40,
+  "num_outputs": 4,
+  "total_L": 129,
+  "L_per_pixel": 32.25,
+  "D": 13,
+  "total_full_ces": 61,
+  "total_half_ces": 68,
+  "total_ops_2F_plus_H": 190,
+  "ops_per_pixel": 47.5,
+  "verified_states": 1679616,
+  "proof_method": "exhaustive_swar+cadical_unsat",
+  "pair_stage": {
+    "N": 10, "L": 13, "D": 4, "ops": 26,
+    "instances": [[5,6,7,8,9,10,11,12,13,14], [15,16,17,18,19,20,21,22,23,24], [25,26,27,28,29,30,31,32,33,34]],
+    "nw": [[0,5], [1,6], [2,7], [3,8], [4,9], [2,5], [3,6], [4,7], [1,2], [4,5], [7,8], [3,4], [5,6]],
+    "op_kinds": ["F","F","F","F","F","F","F","F","F","F","F","F","F"]
+  },
+  "core_stage": {
+    "N": 20, "L": 25, "D": 5, "ops": 36,
+    "output_wires": [7,8,9,10,11,12],
+    "pair_inputs": [[0,1], [1,2]],
+    "nw": [[0,10], [1,11], [2,12], [3,13], [4,14], [5,15], [6,16], [7,17], [8,18], [9,19], [6,12], [7,13], [8,10], [9,11], [4,8], [5,9], [10,14], [11,15], [6,8], [7,9], [10,12], [11,13], [7,8], [9,10], [11,12]],
+    "op_kinds": ["max","max","max","max","F","F","min","min","min","min","F","F","F","F","max","max","min","min","max","F","F","min","F","F","F"]
+  },
+  "branch_stage": {
+    "N": 11, "L": 10, "D": 4, "ops": 10,
+    "output_wire": 5,
+    "instances": [
+      {"core_idx": 0, "private_wires": [0,1,2,3,4]},
+      {"core_idx": 0, "private_wires": [25,26,27,28,29]},
+      {"core_idx": 1, "private_wires": [10,11,12,13,14]},
+      {"core_idx": 1, "private_wires": [35,36,37,38,39]}
+    ],
+    "nw": [[0,10], [1,9], [2,8], [3,7], [4,6], [7,8], [9,10], [5,9], [6,7], [5,6]],
+    "op_kinds": ["max","max","max","max","max","min","min","min","min","min"]
+  }
+}

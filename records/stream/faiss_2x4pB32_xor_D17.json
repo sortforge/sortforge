@@ -1,0 +1,14 @@
+{
+  "name": "faiss_2x4pB32_xor_D17", "task": "faiss_warpselect_2x4p32",
+  "model": "pure-xor-warp-1reg", "M_blocks": 2, "BLK": 4, "K": 8, "B": 32, "N": 40,
+  "stage_depth": 17, "shfl_calls": 17, "faiss_bitonic_shfl": 19,
+  "speedup_stages_vs_faiss": 1.118,
+  "speedup_shfl_vs_faiss": 1.118,
+  "proof_type": "EXACT Precondition CaDiCaL Tseitin UNSAT", "proof_sec": 0.415, "proof_vars": 757, "proof_clauses": 2598,
+  "notes": "1-reg-per-batch Pure-XOR FAISS WarpSelect 2x4pB32 (17 shfls vs FAISS 19!)", "ops": [
+    "In-warp Q(2x4)->1x8 merge (3 shfls, overlapped with B)",
+    "B_32 -> SortedTop8 via Pure-XOR 4x8 half-mirror (14 shfls)",
+    "In-lane antipodal min(Q, Top8(B)) (0 shfls!)",
+    "Pure-XOR Bitonic cleanup [4,2,1] on Q8 (3 shfls)"
+  ]
+}

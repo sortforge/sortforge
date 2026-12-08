@@ -1,0 +1,13 @@
+{
+  "model": "monotone-minmax-dag",
+  "n": 3,
+  "task": "median",
+  "minmax_ops": 4,
+  "verified": "exhaustive_2_3",
+  "gates": [
+    {"dst": 3, "op": "max", "a": 1, "b": 2},
+    {"dst": 4, "op": "min", "a": 1, "b": 2},
+    {"dst": 5, "op": "max", "a": 0, "b": 4},
+    {"dst": 6, "op": "min", "a": 3, "b": 5}
+  ]
+}

@@ -1,0 +1,36 @@
+# Machine-Checked Unconditional Lower-Bound Certificate: P(3, 15) >= 14
+# Prover: scripts/math_k3_slop_prover.cpp (All-Node Slop-Tolerant Global-Vault Prover)
+# Exact theorem: Every valid 15-input sorting network has at least 14 comparators in the
+# 3-element pruning slice (Van Voorhis P(3, 15) >= 14). Together with optimal Sort_15_56_10
+# and Sort_15_57_9 (which achieve m3 = 14), this establishes the exact value P(3, 15) = 14.
+#
+# Key mathematical breakthrough: First unconditional P(3, N) proof for a non-power-of-2
+# Van Voorhis tree-product F(N) = 480 < 512 (slop eps_0 = 1/16 > 0), via All-Node
+# Slop-Tolerant Level-1 Vault + Exact Clean-Skeleton Slop Enumeration + Active-Blocker
+# Unmarked-Climb Port-Escape Bound.
+#
+# Empirical soundness audit across all 21 optimal sorting networks in records/optimal_sort:
+#   Sort_3..Sort_16, Sort_32: 21/21 networks checked, total violations = 0.
+#
+# Exact prover execution on agent-vm (x86_64 AVX2, g++ -O3 -std=c++17 -Wall -Wextra -Werror):
+#   Command: /tmp/sf_math/bin/math_k3_slop_prover 15 13
+#   H = 4, L12 = 9, Binary shapes with H <= 4: 1
+#   RESULT N=15 L=13: configs=2 P1Killed=0 cleanKilled=0 sealedClean=1 vaultKilled=229 vaultUnsealed=0 leaves=448 nodes=2051 FEASIBLE=0
+#   >>> UNCONDITIONALLY PROVED: P(3, 15) >= 14 <<<
+STATUS=UNCONDITIONALLY_PROVED
+THEOREM=P(3,15)>=14
+EXACT_VALUE=P(3,15)=14
+N=15
+L_REFUTED=13
+F_N=480
+H=4
+L12=9
+BINARY_SHAPES=1
+CONFIGS=2
+SEALED_CLEAN=1
+VAULT_KILLED=229
+VAULT_UNSEALED=0
+LEAVES=448
+NODES=2051
+FEASIBLE=0
+REAL_NET_VIOLATIONS=0

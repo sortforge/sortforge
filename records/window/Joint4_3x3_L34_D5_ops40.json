@@ -1,0 +1,35 @@
+{
+  "task": "Joint4_3x3",
+  "family": "joint2d",
+  "architecture": "shared_core_fork_dag",
+  "N": 18,
+  "num_outputs": 4,
+  "total_L": 34,
+  "L_per_pixel": 8.5,
+  "D": 5,
+  "total_full_ces": 6,
+  "total_half_ces": 28,
+  "total_ops_2F_plus_H": 40,
+  "ops_per_pixel": 10,
+  "verified_states": 4096,
+  "proof_method": "exhaustive_swar+cadical_unsat",
+  "core_stage": {
+    "N": 6, "L": 3, "D": 1, "ops": 4,
+    "output_wires": [3,1,4,2],
+    "instances": [[3,4,5,6,7,8], [9,10,11,12,13,14]],
+    "nw": [[0,3], [1,4], [2,5]],
+    "op_kinds": ["max","F","min"]
+  },
+  "branch_stage": {
+    "N": 7, "L": 7, "D": 4, "ops": 8,
+    "output_wire": 3,
+    "instances": [
+      {"core_idx": 0, "private_wires": [0,1,2]},
+      {"core_idx": 0, "private_wires": [9,10,11]},
+      {"core_idx": 1, "private_wires": [6,7,8]},
+      {"core_idx": 1, "private_wires": [15,16,17]}
+    ],
+    "nw": [[0,4], [1,5], [3,6], [2,5], [3,4], [2,4], [2,3]],
+    "op_kinds": ["max","max","min","min","F","min","max"]
+  }
+}

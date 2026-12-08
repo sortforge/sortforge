@@ -1,0 +1,25 @@
+{
+  "model": "neon-2x4-bus",
+  "isa": "ARM64_NEON",
+  "lanes": 4,
+  "regs": 2,
+  "n": 8,
+  "task": "sort",
+  "steps_count": 9,
+  "neon_perm_insns": 9,
+  "minmax_rounds": 9,
+  "blends": 0,
+  "total_vector_insns": 27,
+  "verified": "exhaustive_2_8",
+  "steps": [
+    {"step": 0, "op": "id", "perm_insns": 0, "minmax": true, "perm": [0,1,2,3,4,5,6,7]},
+    {"step": 1, "op": "r1_ext1", "perm_insns": 1, "minmax": true, "perm": [0,1,2,3,5,6,7,4]},
+    {"step": 2, "op": "trn32", "perm_insns": 2, "minmax": true, "perm": [0,4,2,6,1,5,3,7]},
+    {"step": 3, "op": "r0_ext2", "perm_insns": 1, "minmax": true, "perm": [2,3,0,1,4,5,6,7]},
+    {"step": 4, "op": "id", "perm_insns": 0, "minmax": true, "perm": [0,1,2,3,4,5,6,7]},
+    {"step": 5, "op": "r1_ext1", "perm_insns": 1, "minmax": true, "perm": [0,1,2,3,5,6,7,4]},
+    {"step": 6, "op": "zip32", "perm_insns": 2, "minmax": true, "perm": [0,4,1,5,2,6,3,7]},
+    {"step": 7, "op": "r1_ext3", "perm_insns": 1, "minmax": true, "perm": [0,1,2,3,7,4,5,6]},
+    {"step": 8, "op": "r1_ext3", "perm_insns": 1, "minmax": true, "perm": [0,1,2,3,7,4,5,6]}
+  ]
+}
