@@ -3,52 +3,27 @@
 
 Pure core Lean 4.35.0 formalization (zero external dependencies, zero `sorry`,
 standard axioms only) of the two structural theorems behind SortForge's Pillar 3
-PQC / `djbsort`-killer kernels (`src/forge/pqc.rs` and `scripts/bench_pqc_djbsort.cpp`):
+PQC / `djbsort`-killer kernels (`src/forge/pqc.rs`, `scripts/bench_pqc_djbsort.cpp`):
 
 1. **Zero-Conflict Column-Major SIMD Execution Theorem (`zeroConflict_gate_simd_eq_scalar`,
-   `zeroConflict_net_simd_eq_scalar`, `parallel_stage_disjoint_cols_commute`,
-   `conflict_breaks_simd`, `promoted_pqc_kernels_zero_conflict`):**
-   - For a periodic cleanup gate `(u, s)` on `g` columns × `R` rows (`u < g, 0 < s`),
-     let `q = (u + s) / g` (row shift) and `v = (u + s) % g` (target column).
-   - Whenever **`u % g ≠ (u + s) % g`** (zero column conflict, equivalently `u ≠ v`),
-     `W`-wide column-major SIMD vector execution across chunks `[0, numChunks * W)`
-     with `+∞` top-sentinel padding on rows `r ≥ R`:
-     1. Produces the **bit-exact identical result** as sequential row-by-row scalar
-        execution on every active row `r < R` and column `c < g`,
-     2. Preserves the `+∞` top-sentinel invariant on every padding row `r ≥ R`,
-     3. Has **zero intra-register or inter-chunk lane conflicts** (independent of SIMD
-        width `W`, chunk alignment, or chunk order!).
-   - Conversely, when `u = v` (`conflict_breaks_simd`), SIMD execution diverges from
-     scalar row-by-row execution (explicit `q = 1, W = 2` counterexample).
-   - Kernel-verified (`decide`) proof that EVERY gate in all four promoted PQC kernels
-     `F(4, 4)`, `F(4, 8)`, `F(4, 16)`, and `F(8, 8)` satisfies `ZeroConflict`, and every
-     fused `vgate2` / `vgate4` group has pairwise-disjoint columns!
+   `zeroConflict_net_simd_eq_scalar`, `disjoint_cols_simd_commute`, `conflict_breaks_simd`,
+   `promoted_pqc_kernels_zero_conflict`):**
+   Every execution model (single scalar row, sequential scalar loop, single `W`-wide SIMD
+   chunk, SIMD chunk loop, and simultaneous all-row semantics) is unified under a single
+   masked parallel update operator `applyPGateMask`. Whenever `u % g ≠ (u + s) % g`,
+   disjoint row masks compose by pure union (`applyPGateMask_disjoint_union`), yielding
+   width- and order-independent bit-exact equivalence and `+∞` top-sentinel preservation.
 
 2. **Exact `+∞` Boundary-Pruning Theorem (`applyNet_padTop_eq_prune`,
    `pruneTopPosInf_sorts`, `sort768_to_sort761_sound`):**
-   - Formalizes `pruneTopPosInf M net := net.filter (fun c => decide (c.2 < M))`
-     (matching `prune_top_pos_inf` in `src/forge/pqc.rs`).
-   - Proves unconditionally for ALL `M ≤ N` over ANY bounded totally ordered carrier
-     with top sentinel (`min x top = x`, `max x top = top` — instantiated for BOTH
-     `Bool` and bounded fixed-width integers `Fin (K + 1)` such as `int32_t` with
-     `INT32_MAX`) that if a standard comparator network `net` sorts all `N`-element
-     inputs, then `pruneTopPosInf M net` is a standard comparator network on `M` wires
-     (with `length ≤ net.length`) that sorts ALL `M`-element inputs!
-   - Directly instantiated to `Sort_768 → Sort_761` (OpenSSH `sntrup761`).
-
-Verify with:
-```bash
-lean proofs/ZeroConflictPeriodic.lean
-```
+   Over any bounded totally ordered carrier with top sentinel (`Bool` or `Fin (K + 1)`),
+   dropping comparators touching sentinel wires `≥ M` yields a sound `M`-wire sorting network.
 -/
 
 namespace ZeroConflictPeriodic
 
 /-! ### Part 1: Bounded Totally Ordered Carrier with Top Sentinel (`+∞`) -/
 
-/-- A totally ordered value carrier equipped with `min`, `max`, and a top sentinel `top` (`+∞`)
-    satisfying `min x top = x` and `max x top = top`. Covers BOTH `Bool` (`top = true`,
-    0-1 principle) AND bounded fixed-width integers such as `int32_t` (`top = INT32_MAX`)! -/
 structure BoundedLinOrd (α : Type) where
   le : α → α → Prop
   min : α → α → α
@@ -57,7 +32,6 @@ structure BoundedLinOrd (α : Type) where
   min_top : ∀ x, min x top = x
   max_top : ∀ x, max x top = top
 
-/-- Boolean instance (`false ≤ true`, `min = &&`, `max = ||`, `top = true`). -/
 def boolBoundedLinOrd : BoundedLinOrd Bool where
   le a b := a = false ∨ b = true
   min a b := a && b
@@ -66,312 +40,134 @@ def boolBoundedLinOrd : BoundedLinOrd Bool where
   min_top x := by cases x <;> rfl
   max_top x := by cases x <;> rfl
 
-/-- Bounded integer instance on `Fin (K + 1)` (modeling `int32_t` via offset `[0, 2^32 - 1]`
-    with `top = K`, e.g., `INT32_MAX`). -/
 def finBoundedLinOrd (K : Nat) : BoundedLinOrd (Fin (K + 1)) where
   le a b := a.val ≤ b.val
   min a b := if a.val ≤ b.val then a else b
   max a b := if a.val ≤ b.val then b else a
   top := ⟨K, Nat.lt_succ_self K⟩
-  min_top x := by
-    have h : x.val ≤ K := Nat.le_of_lt_succ x.isLt
-    simp [h]
-  max_top x := by
-    have h : x.val ≤ K := Nat.le_of_lt_succ x.isLt
-    simp [h]
+  min_top x := by have : x.val ≤ K := Nat.le_of_lt_succ x.isLt; simp [this]
+  max_top x := by have : x.val ≤ K := Nat.le_of_lt_succ x.isLt; simp [this]
 
-/-! ### Part 2: Theorem 1 — Zero-Conflict Column-Major SIMD Execution Theorem -/
+/-! ### Part 2: Zero-Conflict Column-Major SIMD Execution via Masked Parallel Union -/
 
-/-- A periodic cleanup gate `(u, s)` on a `g`-column grid:
-    for each row `r`, compares logical wire `r * g + u` against `(r * g + u) + s`. -/
 structure PGate where
   u : Nat
   s : Nat
   deriving DecidableEq, Repr
 
-/-- Target column `v = (u + s) % g`. -/
 def PGate.targetCol (g : Nat) (gt : PGate) : Nat := (gt.u + gt.s) % g
-
-/-- Row shift `q = (u + s) / g`. -/
 def PGate.rowShift (g : Nat) (gt : PGate) : Nat := (gt.u + gt.s) / g
-
-/-- Well-formedness of a periodic gate on `g` columns: `u < g` and `0 < s`. -/
 def PGate.WellFormed (g : Nat) (gt : PGate) : Prop := gt.u < g ∧ 0 < gt.s
 
-/-- Exact arithmetic identity linking flat logical wire index `r * g + u` and column-major
-    coordinates `(c, r)`: adding stride `s` lands at `(targetCol, r + rowShift)`. -/
 theorem pgate_flat_index_eq (g r : Nat) (gt : PGate) :
     r * g + gt.u + gt.s = (r + gt.rowShift g) * g + gt.targetCol g := by
   unfold PGate.rowShift PGate.targetCol
-  have hdiv := Nat.div_add_mod (gt.u + gt.s) g
-  rw [Nat.add_mul, Nat.add_assoc, Nat.mul_comm ((gt.u + gt.s) / g) g]
-  omega
+  have := Nat.div_add_mod (gt.u + gt.s) g
+  rw [Nat.add_mul, Nat.add_assoc, Nat.mul_comm ((gt.u + gt.s) / g) g]; omega
 
-/-- **Zero-Conflict Condition:** the source column `u % g` and target column `(u + s) % g`
-    are distinct! -/
-def ZeroConflict (g : Nat) (gt : PGate) : Prop :=
-  gt.u % g ≠ (gt.u + gt.s) % g
+/-- Zero-conflict condition: source column `u % g` and target column `(u + s) % g` are distinct. -/
+def ZeroConflict (g : Nat) (gt : PGate) : Prop := gt.u % g ≠ (gt.u + gt.s) % g
 
 instance (g : Nat) (gt : PGate) : Decidable (ZeroConflict g gt) :=
   inferInstanceAs (Decidable (gt.u % g ≠ (gt.u + gt.s) % g))
 
 theorem zeroConflict_u_ne_v {g : Nat} {gt : PGate} (hwf : gt.WellFormed g)
     (hzc : ZeroConflict g gt) : gt.u ≠ gt.targetCol g := by
-  unfold ZeroConflict at hzc
-  unfold PGate.targetCol
-  rw [Nat.mod_eq_of_lt hwf.1] at hzc
-  exact hzc
+  unfold ZeroConflict at hzc; unfold PGate.targetCol; rwa [Nat.mod_eq_of_lt hwf.1] at hzc
 
-/-- Column-major grid: `Grid α := Nat → Nat → α`, indexed as `grid col row`. -/
 abbrev Grid (α : Type) := Nat → Nat → α
 
-/-- Top-sentinel (`+∞`) padding invariant: every row `r ≥ R` in every column holds `top`. -/
 def TopPadded {α : Type} (B : BoundedLinOrd α) (R : Nat) (grid : Grid α) : Prop :=
   ∀ c r, R ≤ r → grid c r = B.top
 
-/-- Single scalar compare-exchange on row `r` of periodic gate `gt`:
-    if `r + q < R`, replaces `(u, r)` with `min` and `(v, r + q)` with `max`. -/
+/-- Unified masked parallel update for periodic gate `gt` on active row set `P`:
+    simultaneously updates `(u, r)` and `(v, r + q)` for every `r` satisfying `P r`. -/
+def applyPGateMask {α : Type} (B : BoundedLinOrd α) (g : Nat) (gt : PGate)
+    (P : Nat → Prop) [DecidablePred P] (grid : Grid α) : Grid α :=
+  fun c row =>
+    if c = gt.u ∧ P row then B.min (grid gt.u row) (grid (gt.targetCol g) (row + gt.rowShift g))
+    else if c = gt.targetCol g ∧ gt.rowShift g ≤ row ∧ P (row - gt.rowShift g) then
+      B.max (grid gt.u (row - gt.rowShift g)) (grid (gt.targetCol g) row)
+    else grid c row
+
+/-- **Core Disjoint-Union Law:** Under `u ≠ v`, sequential updates on disjoint row sets `P`
+    and `Q` have zero read-after-write hazards and collapse to a single parallel update on `P ∨ Q`! -/
+theorem applyPGateMask_disjoint_union {α : Type} (B : BoundedLinOrd α) (g : Nat) (gt : PGate)
+    (huv : gt.u ≠ gt.targetCol g)
+    (P Q : Nat → Prop) [DecidablePred P] [DecidablePred Q]
+    (hdisj : ∀ r, ¬ (P r ∧ Q r)) (grid : Grid α) :
+    applyPGateMask B g gt Q (applyPGateMask B g gt P grid) =
+    applyPGateMask B g gt (fun r => P r ∨ Q r) grid := by
+  funext c row; unfold applyPGateMask
+  have h1 : ∀ r, Q r → ¬ P r := fun r hq hp => hdisj r ⟨hp, hq⟩
+  grind
+
+/-- **Disjoint-Column Commutativity Law:** Two zero-conflict masked updates on disjoint column
+    pairs `{u1, v1} ∩ {u2, v2} = ∅` commute identically for ANY masks `P1, P2`! -/
+theorem applyPGateMask_commute {α : Type} (B : BoundedLinOrd α) (g : Nat) (g1 g2 : PGate)
+    (hdisj : g1.u ≠ g2.u ∧ g1.u ≠ g2.targetCol g ∧
+             g1.targetCol g ≠ g2.u ∧ g1.targetCol g ≠ g2.targetCol g)
+    (P1 P2 : Nat → Prop) [DecidablePred P1] [DecidablePred P2] (grid : Grid α) :
+    applyPGateMask B g g2 P2 (applyPGateMask B g g1 P1 grid) =
+    applyPGateMask B g g1 P1 (applyPGateMask B g g2 P2 grid) := by
+  funext c row; unfold applyPGateMask; grind
+
+private theorem applyPGateMask_ext {α : Type} (B : BoundedLinOrd α) (g : Nat) (gt : PGate)
+    (P Q : Nat → Prop) [DecidablePred P] [DecidablePred Q] (h : ∀ r, P r ↔ Q r) (grid : Grid α) :
+    applyPGateMask B g gt P grid = applyPGateMask B g gt Q grid := by
+  funext c row; unfold applyPGateMask; grind
+
+/-- Single scalar row step, sequential scalar loop, simultaneous semantics, and `W`-wide SIMD. -/
 def scalarRowStep {α : Type} (B : BoundedLinOrd α) (g R : Nat) (gt : PGate)
     (r : Nat) (grid : Grid α) : Grid α :=
-  let u := gt.u
-  let v := gt.targetCol g
-  let q := gt.rowShift g
-  if r + q < R then
-    fun c row =>
-      if c = u ∧ row = r then B.min (grid u r) (grid v (r + q))
-      else if c = v ∧ row = r + q then B.max (grid u r) (grid v (r + q))
-      else grid c row
-  else grid
+  applyPGateMask B g gt (fun row => row = r ∧ r + gt.rowShift g < R) grid
 
-/-- Sequential scalar execution of periodic gate `gt` over rows `0, 1, ..., k - 1`
-    in ascending row order (`r = 0, 1, ..., R - 1`). -/
 def applyPGateScalarAux {α : Type} (B : BoundedLinOrd α) (g R : Nat) (gt : PGate) :
     Nat → Grid α → Grid α
   | 0, grid => grid
   | k + 1, grid => scalarRowStep B g R gt k (applyPGateScalarAux B g R gt k grid)
 
-def applyPGateScalar {α : Type} (B : BoundedLinOrd α) (g R : Nat) (gt : PGate)
-    (grid : Grid α) : Grid α :=
+def applyPGateScalar {α : Type} (B : BoundedLinOrd α) (g R : Nat) (gt : PGate) (grid : Grid α) : Grid α :=
   applyPGateScalarAux B g R gt R grid
 
-/-- All-rows-simultaneous parallel semantics of periodic gate `gt` across ALL rows `r`
-    on a `+∞`-padded grid (no ordering or chunking assumptions at all!):
-    - Column `u` at row `r` gets `min(grid u r, grid v (r + q))`
-    - Column `v` at row `r` (when `q ≤ r`) gets `max(grid u (r - q), grid v r)`
-    - Every other cell is unchanged. -/
-def applyPGateSimultaneous {α : Type} (B : BoundedLinOrd α) (g : Nat) (gt : PGate)
-    (grid : Grid α) : Grid α :=
-  let u := gt.u
-  let v := gt.targetCol g
-  let q := gt.rowShift g
-  fun c row =>
-    if c = u then B.min (grid u row) (grid v (row + q))
-    else if c = v ∧ q ≤ row then B.max (grid u (row - q)) (grid v row)
-    else grid c row
+def applyPGateSimultaneous {α : Type} (B : BoundedLinOrd α) (g : Nat) (gt : PGate) (grid : Grid α) : Grid α :=
+  applyPGateMask B g gt (fun _ => True) grid
 
-/-- Single `W`-wide SIMD vector compare-exchange instruction on chunk `chunk`
-    (covering lanes `base .. base + W - 1` where `base = chunk * W`, reading `grid u`
-    at `[base, base + W)` and `grid v` at `[base + q, base + q + W)` simultaneously
-    into two `W`-lane vector registers, computing `vmin`/`vmax`, and storing back!). -/
 def simdChunkStep {α : Type} (B : BoundedLinOrd α) (g W : Nat) (gt : PGate)
     (chunk : Nat) (grid : Grid α) : Grid α :=
-  let u := gt.u
-  let v := gt.targetCol g
-  let q := gt.rowShift g
-  let base := chunk * W
-  fun c row =>
-    if c = u ∧ base ≤ row ∧ row < base + W then
-      B.min (grid u row) (grid v (row + q))
-    else if c = v ∧ base + q ≤ row ∧ row < base + q + W then
-      B.max (grid u (row - q)) (grid v row)
-    else grid c row
+  applyPGateMask B g gt (fun row => chunk * W ≤ row ∧ row < chunk * W + W) grid
 
-/-- Sequential loop of `numChunks` `W`-wide SIMD vector instructions (`chunk = 0 .. numChunks - 1`),
-    matching the column-major AVX2/NEON vector loop `for (chunk = 0; chunk < numChunks; ++chunk)`. -/
 def applyPGateSIMDAux {α : Type} (B : BoundedLinOrd α) (g W : Nat) (gt : PGate) :
     Nat → Grid α → Grid α
   | 0, grid => grid
   | k + 1, grid => simdChunkStep B g W gt k (applyPGateSIMDAux B g W gt k grid)
 
-def applyPGateSIMD {α : Type} (B : BoundedLinOrd α) (g W numChunks : Nat) (gt : PGate)
-    (grid : Grid α) : Grid α :=
+def applyPGateSIMD {α : Type} (B : BoundedLinOrd α) (g W numChunks : Nat) (gt : PGate) (grid : Grid α) : Grid α :=
   applyPGateSIMDAux B g W gt numChunks grid
 
-/-- Key Helper 1: Under `u ≠ v`, `applyPGateScalarAux` over the first `k` rows updates
-    ONLY `(u, r)` for `r < k ∧ r + q < R` and `(v, r + q)` for `r < k ∧ r + q < R`,
-    reading strictly from the ORIGINAL `grid` (zero loop-carried dependencies!). -/
 private theorem applyPGateScalarAux_eq {α : Type} (B : BoundedLinOrd α) (g R : Nat) (gt : PGate)
     (huv : gt.u ≠ gt.targetCol g) (k : Nat) (grid : Grid α) :
-    ∀ c row,
-      applyPGateScalarAux B g R gt k grid c row =
-        let u := gt.u
-        let v := gt.targetCol g
-        let q := gt.rowShift g
-        if c = u ∧ row < k ∧ row + q < R then
-          B.min (grid u row) (grid v (row + q))
-        else if c = v ∧ q ≤ row ∧ row - q < k ∧ row < R then
-          B.max (grid u (row - q)) (grid v row)
-        else grid c row := by
+    applyPGateScalarAux B g R gt k grid =
+      applyPGateMask B g gt (fun row => row < k ∧ row + gt.rowShift g < R) grid := by
   induction k with
-  | zero =>
-    intro c row
-    simp [applyPGateScalarAux]
+  | zero => funext c row; unfold applyPGateScalarAux applyPGateMask; grind
   | succ m ih =>
-    intro c row
-    simp only [applyPGateScalarAux, scalarRowStep]
-    -- Note that `(gt.u, m)` and `(gt.targetCol g, m + gt.rowShift g)` have NEVER been touched by rows `0 .. m - 1`!
-    have hu_orig : applyPGateScalarAux B g R gt m grid gt.u m = grid gt.u m := by
-      rw [ih gt.u m]
-      have h1 : ¬ (m < m) := by omega
-      simp [h1, huv]
-    have hv_orig : applyPGateScalarAux B g R gt m grid (gt.targetCol g) (m + gt.rowShift g) =
-        grid (gt.targetCol g) (m + gt.rowShift g) := by
-      rw [ih (gt.targetCol g) (m + gt.rowShift g)]
-      have h1 : gt.targetCol g ≠ gt.u := fun h => huv h.symm
-      simp [h1]
-    by_cases hmq : m + gt.rowShift g < R
-    · simp only [hmq, ↓reduceIte, hu_orig, hv_orig]
-      by_cases hcu : c = gt.u
-      · subst hcu
-        have hcv : ¬ (gt.u = gt.targetCol g) := huv
-        simp only [hcv, false_and, ↓reduceIte, true_and]
-        by_cases hrm : row = m
-        · subst hrm
-          simp [hmq]
-        · simp only [hrm, ↓reduceIte]
-          rw [ih gt.u row]
-          simp only [hcv, false_and, ↓reduceIte, true_and]
-          by_cases h1 : row < m ∧ row + gt.rowShift g < R
-          · have h2 : row < m + 1 ∧ row + gt.rowShift g < R := by omega
-            simp [h1, h2]
-          · have h2 : ¬ (row < m + 1 ∧ row + gt.rowShift g < R) := by omega
-            simp [h1, h2]
-      · by_cases hcv : c = gt.targetCol g
-        · subst hcv
-          simp only [hcu, false_and, ↓reduceIte, true_and]
-          by_cases hrm : row = m + gt.rowShift g
-          · subst hrm
-            have hcond : gt.rowShift g ≤ m + gt.rowShift g ∧
-                m + gt.rowShift g - gt.rowShift g < m + 1 ∧ m + gt.rowShift g < R := by omega
-            have hsub : m + gt.rowShift g - gt.rowShift g = m := by omega
-            simp [hcond, hsub]
-          · simp only [hrm, ↓reduceIte]
-            rw [ih (gt.targetCol g) row]
-            simp only [hcu, false_and, ↓reduceIte, true_and]
-            by_cases h1 : gt.rowShift g ≤ row ∧ row - gt.rowShift g < m ∧ row < R
-            · have h2 : gt.rowShift g ≤ row ∧ row - gt.rowShift g < m + 1 ∧ row < R := by omega
-              simp [h1, h2]
-            · have h2 : ¬ (gt.rowShift g ≤ row ∧ row - gt.rowShift g < m + 1 ∧ row < R) := by omega
-              simp [h1, h2]
-        · simp only [hcu, hcv, false_and, ↓reduceIte]
-          rw [ih c row]
-          simp [hcu, hcv]
-    · simp only [hmq, ↓reduceIte]
-      rw [ih c row]
-      by_cases hcu : c = gt.u
-      · subst hcu
-        have hcv : ¬ (gt.u = gt.targetCol g) := huv
-        simp only [hcv, false_and, ↓reduceIte, true_and]
-        by_cases h1 : row < m ∧ row + gt.rowShift g < R
-        · have h2 : row < m + 1 ∧ row + gt.rowShift g < R := by omega
-          simp [h1, h2]
-        · have h2 : ¬ (row < m + 1 ∧ row + gt.rowShift g < R) := by omega
-          simp [h1, h2]
-      · by_cases hcv : c = gt.targetCol g
-        · subst hcv
-          simp only [hcu, false_and, ↓reduceIte, true_and]
-          by_cases h1 : gt.rowShift g ≤ row ∧ row - gt.rowShift g < m ∧ row < R
-          · have h2 : gt.rowShift g ≤ row ∧ row - gt.rowShift g < m + 1 ∧ row < R := by omega
-            simp [h1, h2]
-          · have h2 : ¬ (gt.rowShift g ≤ row ∧ row - gt.rowShift g < m + 1 ∧ row < R) := by omega
-            simp [h1, h2]
-        · simp [hcu, hcv]
+    simp only [applyPGateScalarAux, scalarRowStep, ih]
+    rw [applyPGateMask_disjoint_union B g gt huv _ _ (by intro r; omega)]
+    exact applyPGateMask_ext B g gt _ _ (by intro r; omega) grid
 
-/-- Key Helper 2: Under `u ≠ v`, `applyPGateSIMDAux` over the first `k` chunks (`0 .. k - 1`)
-    updates ONLY `(u, row)` for `row < k * W` and `(v, row)` for `q ≤ row ∧ row < k * W + q`,
-    reading strictly from the ORIGINAL `grid` (zero intra-register OR inter-chunk conflicts!). -/
 private theorem applyPGateSIMDAux_eq {α : Type} (B : BoundedLinOrd α) (g W : Nat) (gt : PGate)
     (huv : gt.u ≠ gt.targetCol g) (k : Nat) (grid : Grid α) :
-    ∀ c row,
-      applyPGateSIMDAux B g W gt k grid c row =
-        let u := gt.u
-        let v := gt.targetCol g
-        let q := gt.rowShift g
-        if c = u ∧ row < k * W then
-          B.min (grid u row) (grid v (row + q))
-        else if c = v ∧ q ≤ row ∧ row < k * W + q then
-          B.max (grid u (row - q)) (grid v row)
-        else grid c row := by
+    applyPGateSIMDAux B g W gt k grid = applyPGateMask B g gt (fun row => row < k * W) grid := by
   induction k with
-  | zero =>
-    intro c row
-    simp only [applyPGateSIMDAux, Nat.zero_mul, Nat.zero_add]
-    have h2 : ¬ (c = gt.targetCol g ∧ gt.rowShift g ≤ row ∧ row < gt.rowShift g) := by omega
-    simp [h2]
+  | zero => funext c row; unfold applyPGateSIMDAux applyPGateMask; grind
   | succ m ih =>
-    intro c row
-    simp only [applyPGateSIMDAux, simdChunkStep]
-    have hmul : (m + 1) * W = m * W + W := Nat.succ_mul m W
-    -- For every lane `r` in chunk `m` (`m * W ≤ r`), neither `(u, r)` nor `(v, r + q)` was
-    -- modified by chunks `0 .. m - 1`!
-    have hu_orig : ∀ r, m * W ≤ r → applyPGateSIMDAux B g W gt m grid gt.u r = grid gt.u r := by
-      intro r hr
-      rw [ih gt.u r]
-      have h1 : ¬ (r < m * W) := by omega
-      simp [h1, huv]
-    have hv_orig : ∀ r, m * W + gt.rowShift g ≤ r →
-        applyPGateSIMDAux B g W gt m grid (gt.targetCol g) r = grid (gt.targetCol g) r := by
-      intro r hr
-      rw [ih (gt.targetCol g) r]
-      have h1 : gt.targetCol g ≠ gt.u := fun h => huv h.symm
-      have h2 : ¬ (r < m * W + gt.rowShift g) := by omega
-      simp [h1, h2]
-    by_cases hcu : c = gt.u
-    · subst hcu
-      have hcv : ¬ (gt.u = gt.targetCol g) := huv
-      simp only [hcv, false_and, ↓reduceIte, true_and]
-      by_cases hchunk : m * W ≤ row ∧ row < m * W + W
-      · simp only [hchunk, and_self, ↓reduceIte]
-        have hlt : row < (m + 1) * W := by omega
-        simp only [hlt, ↓reduceIte]
-        rw [hu_orig row hchunk.1, hv_orig (row + gt.rowShift g) (by omega)]
-      · simp only [hchunk, ↓reduceIte]
-        rw [ih gt.u row]
-        simp only [hcv, false_and, ↓reduceIte, true_and]
-        by_cases h1 : row < m * W
-        · have h2 : row < (m + 1) * W := by omega
-          simp [h1, h2]
-        · have h2 : ¬ (row < (m + 1) * W) := by omega
-          simp [h1, h2]
-    · by_cases hcv : c = gt.targetCol g
-      · subst hcv
-        simp only [hcu, false_and, ↓reduceIte, true_and]
-        by_cases hchunk : m * W + gt.rowShift g ≤ row ∧ row < m * W + gt.rowShift g + W
-        · simp only [hchunk, and_self, ↓reduceIte]
-          have hcond : gt.rowShift g ≤ row ∧ row < (m + 1) * W + gt.rowShift g := by omega
-          simp only [hcond, and_self, ↓reduceIte]
-          rw [hu_orig (row - gt.rowShift g) (by omega), hv_orig row hchunk.1]
-        · simp only [hchunk, ↓reduceIte]
-          rw [ih (gt.targetCol g) row]
-          simp only [hcu, false_and, ↓reduceIte, true_and]
-          by_cases h1 : gt.rowShift g ≤ row ∧ row < m * W + gt.rowShift g
-          · have h2 : gt.rowShift g ≤ row ∧ row < (m + 1) * W + gt.rowShift g := by omega
-            simp [h1, h2]
-          · have h2 : ¬ (gt.rowShift g ≤ row ∧ row < (m + 1) * W + gt.rowShift g) := by omega
-            simp [h1, h2]
-      · simp only [hcu, hcv, false_and, ↓reduceIte]
-        rw [ih c row]
-        simp [hcu, hcv]
+    simp only [applyPGateSIMDAux, simdChunkStep, ih]
+    rw [applyPGateMask_disjoint_union B g gt huv _ _ (by intro r; omega)]
+    exact applyPGateMask_ext B g gt _ _ (by intro r; rw [Nat.succ_mul]; omega) grid
 
 /-- **LANDMARK THEOREM 1A (Zero-Conflict Column-Major SIMD Execution Theorem — Single Gate):**
-    For EVERY `g`, `R`, SIMD width `W`, `numChunks` with `R ≤ numChunks * W`, EVERY well-formed
-    zero-conflict periodic gate (`u % g ≠ (u + s) % g`), and EVERY `+∞`-padded column-major grid:
-    1. **Bit-Exact Scalar Equivalence** on every active cell `(c, r)` with `r < R`:
-       `applyPGateSIMD B g W numChunks gt grid c r = applyPGateScalar B g R gt grid c r`,
-    2. **Width/Order-Independent Simultaneous Equivalence** on every cell `(c, r)` with `r < R`:
-       `applyPGateSIMD B g W numChunks gt grid c r = applyPGateSimultaneous B g gt grid c r`,
-    3. **`+∞` Top-Sentinel Invariant Preservation** on every padding row `r ≥ R`:
-       `TopPadded B R (applyPGateSIMD B g W numChunks gt grid)`! -/
+    Bit-exact scalar equivalence, simultaneous equivalence, and `+∞` invariant preservation. -/
 theorem zeroConflict_gate_simd_eq_scalar {α : Type} (B : BoundedLinOrd α)
     (g R W numChunks : Nat) (hcov : R ≤ numChunks * W)
     (gt : PGate) (hwf : gt.WellFormed g) (hzc : ZeroConflict g gt)
@@ -381,110 +177,31 @@ theorem zeroConflict_gate_simd_eq_scalar {α : Type} (B : BoundedLinOrd α)
     (∀ c row, row < R →
       applyPGateSIMD B g W numChunks gt grid c row = applyPGateSimultaneous B g gt grid c row) ∧
     TopPadded B R (applyPGateSIMD B g W numChunks gt grid) := by
-  have huv : gt.u ≠ gt.targetCol g := zeroConflict_u_ne_v hwf hzc
-  refine ⟨?_, ?_, ?_⟩
-  · -- Part 1: SIMD = Scalar on all active rows `row < R`
-    intro c row hrow
-    unfold applyPGateSIMD applyPGateScalar
-    rw [applyPGateSIMDAux_eq B g W gt huv numChunks grid c row,
-        applyPGateScalarAux_eq B g R gt huv R grid c row]
-    by_cases hcu : c = gt.u
-    · subst hcu
-      have hcv : ¬ (gt.u = gt.targetCol g) := huv
-      have hlt_simd : row < numChunks * W := by omega
-      simp only [hcv, false_and, ↓reduceIte, true_and, hlt_simd, hrow]
-      by_cases hrq : row + gt.rowShift g < R
-      · simp [hrq]
-      · simp only [hrq, ↓reduceIte]
-        rw [hpad (gt.targetCol g) (row + gt.rowShift g) (by omega), B.min_top]
-    · by_cases hcv : c = gt.targetCol g
-      · subst hcv
-        simp only [hcu, false_and, ↓reduceIte, true_and]
-        by_cases hq : gt.rowShift g ≤ row
-        · have h1 : row < numChunks * W + gt.rowShift g := by omega
-          have h2 : row - gt.rowShift g < R := by omega
-          simp [hq, h1, h2, hrow]
-        · simp [hq]
-      · simp [hcu, hcv]
-  · -- Part 2: SIMD = Simultaneous on all active rows `row < R`
-    intro c row hrow
-    unfold applyPGateSIMD applyPGateSimultaneous
-    rw [applyPGateSIMDAux_eq B g W gt huv numChunks grid c row]
-    by_cases hcu : c = gt.u
-    · subst hcu
-      have hlt_simd : row < numChunks * W := by omega
-      simp [hlt_simd]
-    · by_cases hcv : c = gt.targetCol g
-      · subst hcv
-        have hlt_simd : row < numChunks * W + gt.rowShift g := by omega
-        by_cases hq : gt.rowShift g ≤ row <;> simp [hcu, hq, hlt_simd]
-      · simp [hcu, hcv]
-  · -- Part 3: `+∞` top-sentinel invariant preserved on all `row ≥ R`
-    intro c row hrow
-    unfold applyPGateSIMD
-    rw [applyPGateSIMDAux_eq B g W gt huv numChunks grid c row]
-    by_cases hcu : c = gt.u
-    · subst hcu
-      have hcv : ¬ (gt.u = gt.targetCol g) := huv
-      simp only [hcv, false_and, ↓reduceIte, true_and]
-      by_cases hlt : row < numChunks * W
-      · simp only [hlt, ↓reduceIte]
-        rw [hpad gt.u row hrow, hpad (gt.targetCol g) (row + gt.rowShift g) (by omega), B.min_top]
-      · simp only [hlt, ↓reduceIte]
-        exact hpad gt.u row hrow
-    · by_cases hcv : c = gt.targetCol g
-      · subst hcv
-        simp only [hcu, false_and, ↓reduceIte, true_and]
-        by_cases hcond : gt.rowShift g ≤ row ∧ row < numChunks * W + gt.rowShift g
-        · simp only [hcond, and_self, ↓reduceIte]
-          rw [hpad (gt.targetCol g) row hrow, B.max_top]
-        · simp only [hcond, ↓reduceIte]
-          exact hpad (gt.targetCol g) row hrow
-      · simp only [hcu, hcv, false_and, ↓reduceIte]
-        exact hpad c row hrow
+  have huv := zeroConflict_u_ne_v hwf hzc
+  unfold TopPadded at hpad ⊢
+  simp only [applyPGateSIMD, applyPGateScalar, applyPGateSimultaneous,
+    applyPGateSIMDAux_eq B g W gt huv, applyPGateScalarAux_eq B g R gt huv, applyPGateMask]
+  have hmin := B.min_top; have hmax := B.max_top
+  refine ⟨fun c row hrow => by grind, fun c row hrow => by grind, fun c row hrow => by grind⟩
 
-/-- Sequential execution of a periodic stage/network (list of periodic gates) under scalar vs SIMD. -/
-def applyPNetScalar {α : Type} (B : BoundedLinOrd α) (g R : Nat) :
-    List PGate → Grid α → Grid α
+def applyPNetScalar {α : Type} (B : BoundedLinOrd α) (g R : Nat) : List PGate → Grid α → Grid α
   | [], grid => grid
   | gt :: rest, grid => applyPNetScalar B g R rest (applyPGateScalar B g R gt grid)
 
-def applyPNetSIMD {α : Type} (B : BoundedLinOrd α) (g W numChunks : Nat) :
-    List PGate → Grid α → Grid α
+def applyPNetSIMD {α : Type} (B : BoundedLinOrd α) (g W numChunks : Nat) : List PGate → Grid α → Grid α
   | [], grid => grid
   | gt :: rest, grid => applyPNetSIMD B g W numChunks rest (applyPGateSIMD B g W numChunks gt grid)
 
-/-- Scalar execution only depends on active cells `row < R` (it never reads padding rows `≥ R`). -/
 private theorem applyPGateScalar_congr_active {α : Type} (B : BoundedLinOrd α) (g R : Nat)
     (gt : PGate) (g1 g2 : Grid α) (h : ∀ c row, row < R → g1 c row = g2 c row) :
     ∀ c row, row < R → applyPGateScalar B g R gt g1 c row = applyPGateScalar B g R gt g2 c row := by
-  suffices ∀ k, ∀ c row, row < R →
-      applyPGateScalarAux B g R gt k g1 c row = applyPGateScalarAux B g R gt k g2 c row from
-    this R
-  intro k
-  induction k with
+  suffices ∀ k c row, row < R →
+      applyPGateScalarAux B g R gt k g1 c row = applyPGateScalarAux B g R gt k g2 c row from this R
+  intro k; induction k with
   | zero => exact h
-  | succ m ih =>
-    intro c row hrow
-    simp only [applyPGateScalarAux, scalarRowStep]
-    by_cases hmq : m + gt.rowShift g < R
-    · simp only [hmq, ↓reduceIte]
-      have hu := ih gt.u m (by omega)
-      have hv := ih (gt.targetCol g) (m + gt.rowShift g) hmq
-      by_cases h1 : c = gt.u ∧ row = m
-      · simp [h1, hu, hv]
-      · by_cases h2 : c = gt.targetCol g ∧ row = m + gt.rowShift g
-        · simp [h2, hu, hv]
-        · simp [h1, h2, ih c row hrow]
-    · simp only [hmq, ↓reduceIte]
-      exact ih c row hrow
+  | succ m ih => intro c row hrow; unfold applyPGateScalarAux scalarRowStep applyPGateMask; grind
 
-/-- **LANDMARK THEOREM 1B (Zero-Conflict Column-Major SIMD Execution Theorem — Full Network):**
-    For EVERY periodic cleanup stage or full periodic network `net` where every gate is
-    well-formed and zero-conflict (`∀ gt ∈ net, gt.WellFormed g ∧ ZeroConflict g gt`),
-    `W`-wide `+∞`-padded column-major SIMD execution produces the **BIT-EXACT IDENTICAL RESULT**
-    as scalar row-by-row execution on EVERY active cell `(c, row)` (`row < R`) AND preserves
-    the `+∞` top-sentinel invariant across the entire network! -/
+/-- **LANDMARK THEOREM 1B (Zero-Conflict Column-Major SIMD Execution Theorem — Full Network).** -/
 theorem zeroConflict_net_simd_eq_scalar {α : Type} (B : BoundedLinOrd α)
     (g R W numChunks : Nat) (hcov : R ≤ numChunks * W)
     (net : List PGate) (hnet : ∀ gt ∈ net, gt.WellFormed g ∧ ZeroConflict g gt)
@@ -492,34 +209,24 @@ theorem zeroConflict_net_simd_eq_scalar {α : Type} (B : BoundedLinOrd α)
     (∀ c row, row < R →
       applyPNetSIMD B g W numChunks net grid c row = applyPNetScalar B g R net grid c row) ∧
     TopPadded B R (applyPNetSIMD B g W numChunks net grid) := by
-  suffices ∀ (gSimd gScal : Grid α),
-      (∀ c row, row < R → gSimd c row = gScal c row) →
-      TopPadded B R gSimd →
+  suffices ∀ gSimd gScal, (∀ c row, row < R → gSimd c row = gScal c row) → TopPadded B R gSimd →
       (∀ c row, row < R →
         applyPNetSIMD B g W numChunks net gSimd c row = applyPNetScalar B g R net gScal c row) ∧
       TopPadded B R (applyPNetSIMD B g W numChunks net gSimd) from
     this grid grid (fun _ _ _ => rfl) hpad
   induction net with
-  | nil =>
-    intro gSimd gScal hagree hpad'
-    exact ⟨hagree, hpad'⟩
+  | nil => intro _ _ hagree hpad'; exact ⟨hagree, hpad'⟩
   | cons gt rest ih =>
     intro gSimd gScal hagree hpad'
-    have ⟨hwf, hzc⟩ := hnet gt (List.mem_cons.mpr (Or.inl rfl))
-    have hrest := fun x hx => hnet x (List.mem_cons.mpr (Or.inr hx))
+    have ⟨hwf, hzc⟩ := hnet gt (List.mem_cons_self ..)
     have ⟨hstep_eq, _, hstep_pad⟩ :=
       zeroConflict_gate_simd_eq_scalar B g R W numChunks hcov gt hwf hzc gSimd hpad'
-    simp only [applyPNetSIMD, applyPNetScalar]
-    apply ih hrest (applyPGateSIMD B g W numChunks gt gSimd) (applyPGateScalar B g R gt gScal)
-    · intro c row hrow
-      rw [hstep_eq c row hrow]
-      exact applyPGateScalar_congr_active B g R gt gSimd gScal hagree c row hrow
-    · exact hstep_pad
+    apply ih (fun x hx => hnet x (List.mem_cons_of_mem gt hx)) _ _ _ hstep_pad
+    intro c row hrow
+    rw [hstep_eq c row hrow]
+    exact applyPGateScalar_congr_active B g R gt gSimd gScal hagree c row hrow
 
-/-- **LANDMARK THEOREM 1C (Disjoint-Column Fused Parallel Stage Commutativity — `vgate2`/`vgate4`):**
-    If two zero-conflict gates `g1, g2` touch disjoint pairs of columns
-    (`{u1, v1} ∩ {u2, v2} = ∅`), then their `W`-wide SIMD executions COMMUTE identically —
-    justifying fusing them into a single parallel loop (`vgate2` / `vgate4`) in any order! -/
+/-- **LANDMARK THEOREM 1C (Disjoint-Column Fused Parallel Stage Commutativity — `vgate2`/`vgate4`).** -/
 theorem disjoint_cols_simd_commute {α : Type} (B : BoundedLinOrd α)
     (g W numChunks : Nat) (g1 g2 : PGate)
     (hwf1 : g1.WellFormed g) (hzc1 : ZeroConflict g g1)
@@ -529,129 +236,43 @@ theorem disjoint_cols_simd_commute {α : Type} (B : BoundedLinOrd α)
     (grid : Grid α) :
     applyPGateSIMD B g W numChunks g2 (applyPGateSIMD B g W numChunks g1 grid) =
     applyPGateSIMD B g W numChunks g1 (applyPGateSIMD B g W numChunks g2 grid) := by
-  have huv1 : g1.u ≠ g1.targetCol g := zeroConflict_u_ne_v hwf1 hzc1
-  have huv2 : g2.u ≠ g2.targetCol g := zeroConflict_u_ne_v hwf2 hzc2
-  rcases hdisj with ⟨h11, h12, h21, h22⟩
-  funext c row
-  unfold applyPGateSIMD
-  have hL := applyPGateSIMDAux_eq B g W g2 huv2 numChunks (applyPGateSIMDAux B g W g1 numChunks grid) c row
-  have hR := applyPGateSIMDAux_eq B g W g1 huv1 numChunks (applyPGateSIMDAux B g W g2 numChunks grid) c row
-  dsimp only at hL hR
-  rw [hL, hR]
-  -- Simplify reads of `g2`'s columns through `g1` and vice versa (disjoint columns are untouched!)
-  have h1_u2 : ∀ r, applyPGateSIMDAux B g W g1 numChunks grid g2.u r = grid g2.u r := by
-    intro r; rw [applyPGateSIMDAux_eq B g W g1 huv1 numChunks grid g2.u r]
-    simp [Ne.symm h11, Ne.symm h21]
-  have h1_v2 : ∀ r, applyPGateSIMDAux B g W g1 numChunks grid (g2.targetCol g) r = grid (g2.targetCol g) r := by
-    intro r; rw [applyPGateSIMDAux_eq B g W g1 huv1 numChunks grid (g2.targetCol g) r]
-    simp [Ne.symm h12, Ne.symm h22]
-  have h2_u1 : ∀ r, applyPGateSIMDAux B g W g2 numChunks grid g1.u r = grid g1.u r := by
-    intro r; rw [applyPGateSIMDAux_eq B g W g2 huv2 numChunks grid g1.u r]
-    simp [h11, h12]
-  have h2_v1 : ∀ r, applyPGateSIMDAux B g W g2 numChunks grid (g1.targetCol g) r = grid (g1.targetCol g) r := by
-    intro r; rw [applyPGateSIMDAux_eq B g W g2 huv2 numChunks grid (g1.targetCol g) r]
-    simp [h21, h22]
-  rw [h1_u2, h1_v2, h2_u1, h2_v1]
-  by_cases hc1u : c = g1.u
-  · subst hc1u
-    simp only [h11, h12, huv1, false_and, ↓reduceIte, true_and, h2_u1]
-    rw [applyPGateSIMDAux_eq B g W g1 huv1 numChunks grid g1.u row]
-    simp [huv1]
-  · by_cases hc1v : c = g1.targetCol g
-    · subst hc1v
-      simp only [hc1u, h21, h22, false_and, ↓reduceIte, true_and, h2_u1, h2_v1]
-      rw [applyPGateSIMDAux_eq B g W g1 huv1 numChunks grid (g1.targetCol g) row]
-      simp [hc1u]
-    · by_cases hc2u : c = g2.u
-      · subst hc2u
-        simp only [hc1u, hc1v, huv2, false_and, ↓reduceIte, true_and, h1_u2]
-        rw [applyPGateSIMDAux_eq B g W g2 huv2 numChunks grid g2.u row]
-        simp [huv2]
-      · by_cases hc2v : c = g2.targetCol g
-        · subst hc2v
-          simp only [hc1u, hc1v, hc2u, false_and, ↓reduceIte, true_and, h1_u2, h1_v2]
-          rw [applyPGateSIMDAux_eq B g W g2 huv2 numChunks grid (g2.targetCol g) row]
-          simp [hc2u]
-        · simp only [hc1u, hc1v, hc2u, hc2v, false_and, ↓reduceIte]
-          rw [applyPGateSIMDAux_eq B g W g1 huv1 numChunks grid c row,
-              applyPGateSIMDAux_eq B g W g2 huv2 numChunks grid c row]
-          simp [hc1u, hc1v, hc2u, hc2v]
+  have huv1 := zeroConflict_u_ne_v hwf1 hzc1
+  have huv2 := zeroConflict_u_ne_v hwf2 hzc2
+  simp only [applyPGateSIMD, applyPGateSIMDAux_eq B g W g1 huv1, applyPGateSIMDAux_eq B g W g2 huv2]
+  exact applyPGateMask_commute B g g1 g2 hdisj _ _ grid
 
 /-- **Necessity Lemma (`conflict_breaks_simd`):**
-    When `ZeroConflict` FAILS (`u % g = (u + s) % g`, e.g., `g = 1, u = 0, s = 1, q = 1`),
-    `W = 2` SIMD execution DIVERGES from scalar row-by-row execution on `R = 3` rows!
-    Specifically, on `[true, false, false]`, scalar bubbles `true` to row `2` (`[false, false, true]`),
-    whereas `W = 2` SIMD leaves row `2` as `false` (`[false, true, false]`)! -/
+    When `u % g = (u + s) % g`, `W = 2` SIMD diverges from scalar row-by-row execution. -/
 theorem conflict_breaks_simd :
     let gt : PGate := ⟨0, 1⟩
-    let grid : Grid Bool := fun _ row =>
-      if row = 0 then true
-      else if row < 3 then false
-      else true
+    let grid : Grid Bool := fun _ row => if row = 0 then true else if row < 3 then false else true
     TopPadded boolBoundedLinOrd 3 grid ∧
     ¬ ZeroConflict 1 gt ∧
     applyPGateSIMD boolBoundedLinOrd 1 2 2 gt grid 0 2 ≠
-      applyPGateScalar boolBoundedLinOrd 1 3 gt grid 0 2 := by
-  refine ⟨?_, ?_, ?_⟩
-  · intro c r hr
-    have h1 : r ≠ 0 := by omega
-    have h2 : ¬ (r < 3) := by omega
-    simp [h1, h2, boolBoundedLinOrd]
-  · decide
-  · decide
+      applyPGateScalar boolBoundedLinOrd 1 3 gt grid 0 2 :=
+  ⟨fun _ r hr => by simp [show r ≠ 0 by omega, show ¬(r < 3) by omega, boolBoundedLinOrd],
+   by decide, by decide⟩
 
-/-! ### Part 2B: Kernel-Verified Zero-Conflict Check on ALL Promoted PQC Kernels! -/
+/-! ### Part 2B: Kernel-Verified Zero-Conflict Check on ALL Promoted PQC Kernels -/
 
-/-- Exact promoted periodic cleanup kernels from `scripts/bench_pqc_djbsort.cpp`:
-    each stage is a fused parallel group (`vgate1`/`vgate2`/`vgate4`) of `(u, s)` gates
-    with `s = q * g + v - u`! -/
-def stages_F4_4 : List (List PGate) := [
-  [⟨2, 6⟩, ⟨3, 6⟩],           -- vgate2(2,0,2, 3,1,2)
-  [⟨1, 3⟩, ⟨3, 3⟩],           -- vgate2(1,0,1, 3,2,1)
-  [⟨3, 5⟩],                   -- vgate1(3,0,2)
-  [⟨2, 2⟩, ⟨3, 2⟩],           -- vgate2(2,0,1, 3,1,1)
-  [⟨3, 1⟩]                    -- vgate1(3,0,1)
-]
+def stages_F4_4 : List (List PGate) :=
+  [[⟨2, 6⟩, ⟨3, 6⟩], [⟨1, 3⟩, ⟨3, 3⟩], [⟨3, 5⟩], [⟨2, 2⟩, ⟨3, 2⟩], [⟨3, 1⟩]]
 
-def stages_F4_8 : List (List PGate) := [
-  [⟨2, 14⟩, ⟨3, 14⟩],         -- vgate2(2,0,4, 3,1,4)
-  [⟨1, 7⟩, ⟨3, 7⟩],           -- vgate2(1,0,2, 3,2,2)
-  [⟨3, 13⟩],                  -- vgate1(3,0,4)
-  [⟨2, 6⟩, ⟨3, 6⟩],           -- vgate2(2,0,2, 3,1,2)
-  [⟨3, 5⟩],                   -- vgate1(3,0,2)
-  [⟨2, 2⟩, ⟨3, 2⟩],           -- vgate2(2,0,1, 3,1,1)
-  [⟨1, 1⟩],                   -- vgate1(1,2,0)
-  [⟨3, 1⟩]                    -- vgate1(3,0,1)
-]
+def stages_F4_8 : List (List PGate) :=
+  [[⟨2, 14⟩, ⟨3, 14⟩], [⟨1, 7⟩, ⟨3, 7⟩], [⟨3, 13⟩], [⟨2, 6⟩, ⟨3, 6⟩],
+   [⟨3, 5⟩], [⟨2, 2⟩, ⟨3, 2⟩], [⟨1, 1⟩], [⟨3, 1⟩]]
 
-def stages_F4_16 : List (List PGate) := [
-  [⟨2, 30⟩, ⟨3, 30⟩],         -- vgate2(2,0,8, 3,1,8)
-  [⟨1, 15⟩, ⟨3, 15⟩],         -- vgate2(1,0,4, 3,2,4)
-  [⟨3, 29⟩],                  -- vgate1(3,0,8)
-  [⟨2, 14⟩, ⟨3, 14⟩],         -- vgate2(2,0,4, 3,1,4)
-  [⟨3, 13⟩],                  -- vgate1(3,0,4)
-  [⟨2, 6⟩, ⟨3, 6⟩],           -- vgate2(2,0,2, 3,1,2)
-  [⟨1, 3⟩, ⟨3, 3⟩],           -- vgate2(1,0,1, 3,2,1)
-  [⟨3, 5⟩],                   -- vgate1(3,0,2)
-  [⟨2, 2⟩, ⟨3, 2⟩],           -- vgate2(2,0,1, 3,1,1)
-  [⟨3, 1⟩]                    -- vgate1(3,0,1)
-]
+def stages_F4_16 : List (List PGate) :=
+  [[⟨2, 30⟩, ⟨3, 30⟩], [⟨1, 15⟩, ⟨3, 15⟩], [⟨3, 29⟩], [⟨2, 14⟩, ⟨3, 14⟩], [⟨3, 13⟩],
+   [⟨2, 6⟩, ⟨3, 6⟩], [⟨1, 3⟩, ⟨3, 3⟩], [⟨3, 5⟩], [⟨2, 2⟩, ⟨3, 2⟩], [⟨3, 1⟩]]
 
-def stages_F8_8 : List (List PGate) := [
-  [⟨4, 28⟩, ⟨5, 28⟩, ⟨6, 28⟩, ⟨7, 28⟩],  -- vgate4<4,4,4,4>(4,0, 5,1, 6,2, 7,3)
-  [⟨2, 14⟩, ⟨3, 14⟩, ⟨6, 14⟩, ⟨7, 14⟩],  -- vgate4<2,2,2,2>(2,0, 3,1, 6,4, 7,5)
-  [⟨6, 26⟩, ⟨7, 26⟩],                     -- vgate2(6,0,4, 7,1,4)
-  [⟨4, 12⟩, ⟨5, 12⟩, ⟨6, 12⟩, ⟨7, 12⟩],  -- vgate4<2,2,2,2>(4,0, 5,1, 6,2, 7,3)
-  [⟨6, 10⟩, ⟨7, 10⟩],                     -- vgate2(6,0,2, 7,1,2)
-  [⟨4, 4⟩, ⟨5, 4⟩, ⟨6, 4⟩, ⟨7, 4⟩],      -- vgate4<1,1,1,1>(4,0, 5,1, 6,2, 7,3)
-  [⟨2, 2⟩, ⟨3, 2⟩, ⟨6, 2⟩, ⟨7, 2⟩],      -- vgate4<0,0,1,1>(2,4, 3,5, 6,0, 7,1)
-  [⟨1, 7⟩, ⟨3, 7⟩, ⟨5, 7⟩, ⟨7, 7⟩],      -- vgate4<1,1,1,1>(1,0, 3,2, 5,4, 7,6)
-  [⟨1, 3⟩, ⟨3, 3⟩, ⟨5, 3⟩, ⟨7, 3⟩],      -- vgate4<0,0,1,1>(1,4, 3,6, 5,0, 7,2)
-  [⟨1, 1⟩, ⟨3, 1⟩, ⟨5, 1⟩, ⟨7, 1⟩]       -- vgate4<0,0,0,1>(1,2, 3,4, 5,6, 7,0)
-]
+def stages_F8_8 : List (List PGate) :=
+  [[⟨4, 28⟩, ⟨5, 28⟩, ⟨6, 28⟩, ⟨7, 28⟩], [⟨2, 14⟩, ⟨3, 14⟩, ⟨6, 14⟩, ⟨7, 14⟩],
+   [⟨6, 26⟩, ⟨7, 26⟩], [⟨4, 12⟩, ⟨5, 12⟩, ⟨6, 12⟩, ⟨7, 12⟩], [⟨6, 10⟩, ⟨7, 10⟩],
+   [⟨4, 4⟩, ⟨5, 4⟩, ⟨6, 4⟩, ⟨7, 4⟩], [⟨2, 2⟩, ⟨3, 2⟩, ⟨6, 2⟩, ⟨7, 2⟩],
+   [⟨1, 7⟩, ⟨3, 7⟩, ⟨5, 7⟩, ⟨7, 7⟩], [⟨1, 3⟩, ⟨3, 3⟩, ⟨5, 3⟩, ⟨7, 3⟩],
+   [⟨1, 1⟩, ⟨3, 1⟩, ⟨5, 1⟩, ⟨7, 1⟩]]
 
-/-- Decidable check: every gate in a stage is well-formed, zero-conflict, AND all touched
-    columns across the stage are pairwise distinct (no intra-stage column hazard!). -/
 def allDistinct : List Nat → Bool
   | [] => true
   | x :: xs => !(xs.contains x) && allDistinct xs
@@ -663,149 +284,82 @@ def stageZeroConflictAndDisjoint (g : Nat) (stage : List PGate) : Bool :=
 def kernelZeroConflict (g : Nat) (stages : List (List PGate)) : Bool :=
   stages.all (stageZeroConflictAndDisjoint g)
 
-/-- **LANDMARK THEOREM 1D (Promoted PQC Kernels Verified Zero-Conflict & Stage-Disjoint):**
-    ALL FOUR promoted PQC kernels (`F(4, 4)`, `F(4, 8)`, `F(4, 16)`, `F(8, 8)`) are
-    kernel-verified well-formed, zero-conflict (`u % g ≠ (u + s) % g` on every gate),
-    AND pairwise column-disjoint across every fused `vgate2` / `vgate4` stage! -/
+/-- **LANDMARK THEOREM 1D (Promoted PQC Kernels Verified Zero-Conflict & Stage-Disjoint).** -/
 theorem promoted_pqc_kernels_zero_conflict :
     kernelZeroConflict 4 stages_F4_4 = true ∧
     kernelZeroConflict 4 stages_F4_8 = true ∧
     kernelZeroConflict 4 stages_F4_16 = true ∧
-    kernelZeroConflict 8 stages_F8_8 = true := by
-  decide
+    kernelZeroConflict 8 stages_F8_8 = true := by decide
 
-/-! ### Part 3: Theorem 2 — Exact `+∞` Boundary-Pruning Theorem (`Sort_768 → Sort_761`) -/
+/-! ### Part 3: Exact `+∞` Boundary-Pruning Theorem (`Sort_768 → Sort_761`) -/
 
-/-- A standard comparator `(a, b)` on `N` wires satisfies `a < b < N`. -/
-def StandardNet (N : Nat) (net : List (Nat × Nat)) : Prop :=
-  ∀ c ∈ net, c.1 < c.2 ∧ c.2 < N
+def StandardNet (N : Nat) (net : List (Nat × Nat)) : Prop := ∀ c ∈ net, c.1 < c.2 ∧ c.2 < N
 
-/-- Apply a single comparator `(a, b)` to a wire state `v : Nat → α`. -/
-def applyCE {α : Type} (B : BoundedLinOrd α) (c : Nat × Nat) (v : Nat → α) : Nat → α :=
-  fun i =>
-    if i = c.1 then B.min (v c.1) (v c.2)
-    else if i = c.2 then B.max (v c.1) (v c.2)
-    else v i
+def applyCE {α : Type} (B : BoundedLinOrd α) (c : Nat × Nat) (v : Nat → α) : Nat → α := fun i =>
+  if i = c.1 then B.min (v c.1) (v c.2)
+  else if i = c.2 then B.max (v c.1) (v c.2)
+  else v i
 
-/-- Apply a comparator network `net` to `v : Nat → α`. -/
 def applyNet {α : Type} (B : BoundedLinOrd α) : List (Nat × Nat) → (Nat → α) → (Nat → α)
   | [], v => v
   | c :: cs, v => applyNet B cs (applyCE B c v)
 
-/-- Pad an `M`-element vector `v` with `+∞` (`top`) on all sentinel wires `i ≥ M`. -/
 def padTop {α : Type} (B : BoundedLinOrd α) (M : Nat) (v : Nat → α) : Nat → α :=
   fun i => if i < M then v i else B.top
 
-/-- Exact `+∞` top-boundary pruning (`prune_top_pos_inf` in `src/forge/pqc.rs`):
-    drop every standard comparator touching any sentinel wire `≥ M` (i.e., keep `c.2 < M`). -/
 def pruneTopPosInf (M : Nat) (net : List (Nat × Nat)) : List (Nat × Nat) :=
   net.filter (fun c => decide (c.2 < M))
 
-/-- Prefix sortedness: `v 0 ≤ v 1 ≤ ... ≤ v (K - 1)`. -/
 def IsSortedPrefix {α : Type} (B : BoundedLinOrd α) (K : Nat) (v : Nat → α) : Prop :=
   ∀ i j, i < j → j < K → B.le (v i) (v j)
 
 /-- **Core Simulation Lemma (`applyNet_padTop_eq_prune`):**
-    For ALL `M ≤ N`, ANY standard comparator network `net` on `N` wires, and ANY input `v`:
-    running the full `N`-wire network `net` on `padTop B M v` produces:
-    1. On every active wire `i < M`: the EXACT same value as `applyNet B (pruneTopPosInf M net) v i`,
-    2. On every sentinel wire `i ≥ M`: `B.top` (`+∞`) unchanged! -/
+    Running `net` on `padTop B M v` agrees with `pruneTopPosInf M net` on `< M` and preserves `+∞` on `≥ M`. -/
 theorem applyNet_padTop_eq_prune {α : Type} (B : BoundedLinOrd α) (M N : Nat)
     (net : List (Nat × Nat)) (hstd : StandardNet N net) (v : Nat → α) :
     (∀ i, i < M → applyNet B net (padTop B M v) i = applyNet B (pruneTopPosInf M net) v i) ∧
     (∀ i, M ≤ i → applyNet B net (padTop B M v) i = B.top) := by
-  suffices ∀ (uFull uPruned : Nat → α),
-      (∀ i, i < M → uFull i = uPruned i) →
-      (∀ i, M ≤ i → uFull i = B.top) →
+  suffices ∀ uFull uPruned, (∀ i, i < M → uFull i = uPruned i) → (∀ i, M ≤ i → uFull i = B.top) →
       (∀ i, i < M → applyNet B net uFull i = applyNet B (pruneTopPosInf M net) uPruned i) ∧
-      (∀ i, M ≤ i → applyNet B net uFull i = B.top) by
-    exact this (padTop B M v) v
-      (fun i hi => by simp [padTop, hi])
-      (fun i hi => by
-        have hnot : ¬ (i < M) := by omega
-        simp [padTop, hnot])
+      (∀ i, M ≤ i → applyNet B net uFull i = B.top) from
+    this (padTop B M v) v (fun i hi => by simp [padTop, hi])
+      (fun i hi => by simp [padTop, show ¬(i < M) by omega])
+  have hmin := B.min_top; have hmax := B.max_top
   induction net with
-  | nil =>
-    intro uFull uPruned hagree htop
-    exact ⟨hagree, htop⟩
+  | nil => intro _ _ hagree htop; exact ⟨hagree, htop⟩
   | cons c cs ih =>
     intro uFull uPruned hagree htop
-    have ⟨hcab, _⟩ := hstd c (List.mem_cons.mpr (Or.inl rfl))
-    have hcs_std : StandardNet N cs := fun x hx => hstd x (List.mem_cons.mpr (Or.inr hx))
+    have ⟨hcab, _⟩ := hstd c (List.mem_cons_self ..)
+    have hcs : StandardNet N cs := fun x hx => hstd x (List.mem_cons_of_mem c hx)
     by_cases hkeep : c.2 < M
-    · -- Comparator `(c.1, c.2)` lies strictly inside `[0, M)`: kept in `pruneTopPosInf M`!
-      have hprune : pruneTopPosInf M (c :: cs) = c :: pruneTopPosInf M cs := by
-        simp [pruneTopPosInf, hkeep]
-      rw [hprune]
-      simp only [applyNet]
-      apply ih hcs_std (applyCE B c uFull) (applyCE B c uPruned)
-      · intro i hi
-        unfold applyCE
-        have h1 := hagree c.1 (by omega)
-        have h2 := hagree c.2 hkeep
-        by_cases hi1 : i = c.1
-        · simp [hi1, h1, h2]
-        · by_cases hi2 : i = c.2
-          · simp [hi2, h1, h2]
-          · simp [hi1, hi2, hagree i hi]
-      · intro i hi
-        unfold applyCE
-        have hne1 : i ≠ c.1 := by omega
-        have hne2 : i ≠ c.2 := by omega
-        simp [hne1, hne2, htop i hi]
-    · -- Comparator `(c.1, c.2)` has `c.2 ≥ M`: `uFull c.2 = top`, so `applyCE B c uFull = uFull`!
-      have hprune : pruneTopPosInf M (c :: cs) = pruneTopPosInf M cs := by
-        simp [pruneTopPosInf, hkeep]
-      rw [hprune]
-      simp only [applyNet]
-      have hnoop : applyCE B c uFull = uFull := by
-        funext i
-        unfold applyCE
-        have hc2_top : uFull c.2 = B.top := htop c.2 (by omega)
-        by_cases hi1 : i = c.1
-        · subst hi1; simp [hc2_top, B.min_top]
-        · by_cases hi2 : i = c.2
-          · subst hi2; simp [hi1, hc2_top, B.max_top]
-          · simp [hi1, hi2]
-      rw [hnoop]
-      exact ih hcs_std uFull uPruned hagree htop
+    · simp only [pruneTopPosInf, List.filter_cons, decide_eq_true hkeep, applyNet]
+      exact ih hcs (applyCE B c uFull) (applyCE B c uPruned)
+        (fun i hi => by unfold applyCE; grind) (fun i hi => by unfold applyCE; grind)
+    · have hnoop : applyCE B c uFull = uFull := by funext i; unfold applyCE; grind
+      simp only [pruneTopPosInf, List.filter_cons, decide_eq_false hkeep, applyNet, hnoop]
+      exact ih hcs uFull uPruned hagree htop
 
 theorem pruneTopPosInf_standard (M N : Nat) (net : List (Nat × Nat)) (hstd : StandardNet N net) :
-    StandardNet M (pruneTopPosInf M net) := by
-  intro c hc
-  unfold pruneTopPosInf at hc
-  have hmem := List.mem_filter.mp hc
-  have ⟨hcab, _⟩ := hstd c hmem.1
-  exact ⟨hcab, of_decide_eq_true hmem.2⟩
+    StandardNet M (pruneTopPosInf M net) := fun c hc =>
+  let ⟨hm, hk⟩ := List.mem_filter.mp hc
+  ⟨(hstd c hm).1, of_decide_eq_true hk⟩
 
 theorem pruneTopPosInf_length_le (M : Nat) (net : List (Nat × Nat)) :
-    (pruneTopPosInf M net).length ≤ net.length := by
-  unfold pruneTopPosInf
-  exact List.length_filter_le _ _
+    (pruneTopPosInf M net).length ≤ net.length := List.length_filter_le _ _
 
-/-- **LANDMARK THEOREM 2A (Exact `+∞` Boundary-Pruning Soundness — ALL `M ≤ N`):**
-    For ALL `M ≤ N`, ANY bounded totally ordered carrier `B : BoundedLinOrd α`
-    (covering BOTH `Bool` and bounded integers such as `int32_t` with `INT32_MAX`), and ANY
-    standard sorting network `net` on `N` wires:
-    1. `pruneTopPosInf M net` is a valid standard comparator network on `M` wires,
-    2. `(pruneTopPosInf M net).length ≤ net.length`,
-    3. `pruneTopPosInf M net` sorts EVERY `M`-element input! -/
+/-- **LANDMARK THEOREM 2A (Exact `+∞` Boundary-Pruning Soundness — ALL `M ≤ N`).** -/
 theorem pruneTopPosInf_sorts {α : Type} (B : BoundedLinOrd α) (M N : Nat) (hMN : M ≤ N)
     (net : List (Nat × Nat)) (hstd : StandardNet N net)
     (hsorts : ∀ v : Nat → α, IsSortedPrefix B N (applyNet B net v)) :
     StandardNet M (pruneTopPosInf M net) ∧
     (pruneTopPosInf M net).length ≤ net.length ∧
-    (∀ v : Nat → α, IsSortedPrefix B M (applyNet B (pruneTopPosInf M net) v)) := by
-  refine ⟨pruneTopPosInf_standard M N net hstd, pruneTopPosInf_length_le M net, ?_⟩
-  intro v i j hij hjM
-  have ⟨heq, _⟩ := applyNet_padTop_eq_prune B M N net hstd v
-  rw [← heq i (by omega), ← heq j hjM]
-  exact hsorts (padTop B M v) i j hij (by omega)
+    (∀ v : Nat → α, IsSortedPrefix B M (applyNet B (pruneTopPosInf M net) v)) :=
+  ⟨pruneTopPosInf_standard M N net hstd, pruneTopPosInf_length_le M net, fun v i j hij hjM => by
+    have ⟨heq, _⟩ := applyNet_padTop_eq_prune B M N net hstd v
+    rw [← heq i (by omega), ← heq j hjM]
+    exact hsorts (padTop B M v) i j hij (by omega)⟩
 
-/-- **LANDMARK THEOREM 2B (`Sort_768 → Sort_761` OpenSSH `sntrup761` Instantiation):**
-    Any standard sorting network on `768` wires restricts via `pruneTopPosInf 761` to a
-    verified standard sorting network on `761` wires over BOTH `Bool` (0-1 principle) AND
-    `Fin (2^32)` (`int32_t` with `INT32_MAX` top sentinel)! -/
+/-- **LANDMARK THEOREM 2B (`Sort_768 → Sort_761` OpenSSH `sntrup761` Instantiation).** -/
 theorem sort768_to_sort761_sound {α : Type} (B : BoundedLinOrd α)
     (net : List (Nat × Nat)) (hstd : StandardNet 768 net)
     (hsorts : ∀ v : Nat → α, IsSortedPrefix B 768 (applyNet B net v)) :
