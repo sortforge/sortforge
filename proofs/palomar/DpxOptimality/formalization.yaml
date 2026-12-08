@@ -1,0 +1,166 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathlib-initiative/formalization.yaml/main/schema/formalization.schema.json
+version: "v0.4"
+
+project:
+  name: "Hollow-Triangle-Free Circulant 3-Sorter Networks and Quadratic-Shift Byzantine Trimming"
+  description: >-
+    Pure core Lean 4 formalization (zero external dependencies, zero sorry) of 3-partite
+    circulant 3-sorter Byzantine trimming networks (ByzTrim3) over Boolean wire states
+    State3 m (3m wires partitioned into v0, v1, v2). Establishes: (1) the general
+    Hollow-Triangle-Free ByzTrim3 soundness theorems (byzTrim3_no_top_f_leak,
+    byzTrim3_no_bottom_f_leak, byzTrim3_correct): for any m, f : Nat and any shift schedule
+    shifts : Fin f -> Fin m x Fin m satisfying HollowTriangleFree (distinct a_t, distinct
+    b_t, distinct differences d_t = b_t - a_t mod m, and a_i + d_j != b_t mod m for all
+    t < i, t < j, i != j), running f circulant Sort3 layers forces every middle-part wire
+    v1 x to false whenever totalWeight st <= f and to true whenever totalZeros st <= f;
+    (2) the closed-form quadratic shift construction (quadShifts_hollowTriangleFree,
+    quadByzTrim3_correct): for all 1 <= f and f * (f + 1) / 2 <= m, the explicit schedule
+    a_j = j (mod m), b_j = j * (j + 3) / 2 (mod m) satisfies HollowTriangleFree and
+    therefore achieves Byzantine outlier purging on v1 in exact depth f independent of m;
+    and (3) the concrete instantiation byzTrim3_N96_F6_D6_sound at m = 32 (96 wires) and
+    f = 6 (depth 6). All formal statements are over Boolean wire states State3 m; lifting
+    to totally ordered domains via the zero-one principle is outside the Lean bundle.
+  authors:
+    - name: "Anton Totomanov"
+      github: "totomanov"
+      orcid: "0009-0006-9055-602X"
+  license: "MIT"
+  responsible_maintainers:
+    - name: "Anton Totomanov"
+      github: "totomanov"
+      orcid: "0009-0006-9055-602X"
+
+classification:
+  arxiv:
+    - "cs.DS"
+    - "math.CO"
+    - "cs.DC"
+  msc2020:
+    - "68P10"
+    - "68Q06"
+    - "68R05"
+    - "68W10"
+
+sources:
+  - title: "Depth-Optimal k-ary Merging and Constant-Depth Byzantine Trimming"
+    authors:
+      - name: "Anton Totomanov"
+        github: "totomanov"
+        orcid: "0009-0006-9055-602X"
+    id: "https://doi.org/10.5281/zenodo.24969641"
+    type: "original-proof"
+    location: "https://github.com/totomanov/sortforge"
+    relationship: "other"
+    license: "MIT"
+    note: >-
+      Original mathematical development (SortForge software
+      archive, Zenodo v0.1.0 DOI 10.5281/zenodo.24969641, concept DOI 10.5281/zenodo.24969640)
+      authored alongside this Lean 4 formalization. This bundle formalizes the general
+      Hollow-Triangle-Free and quadratic-shift ByzTrim3 circulant trimming theorems.
+  - title: "Constructing Sorting Networks from k-Sorters"
+    authors:
+      - "B. Parker"
+      - "I. Parberry"
+    type: "paper"
+    relationship: "background"
+    note: "Information Processing Letters 33(3):157-162 (1989); background on k-sorter networks."
+  - title: "Constant-Depth Sorting Networks"
+    authors:
+      - "N. Dobrokhotova-Maikova"
+      - "A. Kozachinskiy"
+      - "V. Podolskii"
+    type: "paper"
+    relationship: "background"
+    note: "ITCS 2023, LIPIcs 251, pp. 43:1-43:20; background on constant-depth k-sorter networks."
+  - title: "Byzantine-Robust Distributed Learning: Towards Optimal Statistical Rates"
+    authors:
+      - "D. Yin"
+      - "Y. Chen"
+      - "R. Kannan"
+      - "P. Bartlett"
+    type: "paper"
+    relationship: "background"
+    note: "ICML 2018, PMLR 80, pp. 5650-5659; background on coordinate-wise trimmed mean for Byzantine robustness."
+  - title: "The Art of Computer Programming, Volume 3: Sorting and Searching"
+    authors:
+      - "Donald E. Knuth"
+    type: "book"
+    relationship: "background"
+    note: "2nd edition, Section 5.3.4 (Networks for Sorting), zero-one principle and sorting networks."
+
+related_formalizations: []
+
+status:
+  scope: >-
+    Complete zero-sorry, zero-external-dependency formalization of the 6 Hollow-Triangle-Free
+    and quadratic-shift ByzTrim3 theorems in proofs/DpxOptimality.lean, matched against
+    proofs/palomar/DpxOptimality/Challenge.lean via proofs/palomar/DpxOptimality/comparator.json under
+    leanprover/lean4:v4.35.0 with standard axioms only.
+  sorry_count: 0
+  sorry_in_definitions: 0
+  axioms:
+    - "propext"
+    - "Quot.sound"
+    - "Classical.choice"
+
+automation:
+  methods:
+    - method: "agent"
+      framework: "Antigravity"
+      tool_setup: >-
+        Human-directed mathematical discovery and Lean 4 formalization using Antigravity
+        agents and Lean 4.35.0 compiler feedback (pure core Lean, zero external dependencies).
+      prompting_notes: >-
+        The human author conceived the Hollow-Triangle-Free combinatorial characterization for
+        3-partite circulant ByzTrim3 schedules and the closed-form quadratic shift family,
+        and directed the formalization workflow. AI agents assisted with drafting and
+        refactoring Lean 4 proofs under compiler feedback and preparing Challenge.lean
+        docstrings and formalization.yaml metadata. All general ByzTrim3 and quadratic-shift
+        theorems are proved algebraically for all m and f.
+
+review:
+  status: "self-assessed"
+  reviewers:
+    - "Anton Totomanov"
+  notes: >-
+    The author personally reviewed all definitions, hypotheses (including 1 <= f and
+    f * (f + 1) / 2 <= m for quadShifts_hollowTriangleFree and quadByzTrim3_correct, and the
+    exact HollowTriangleFree condition), and all 6 theorem statements in
+    proofs/palomar/DpxOptimality/Challenge.lean, verified verbatim correspondence with
+    proofs/DpxOptimality.lean, checked lake comparator --paranoid locally across all 6
+    kernels, and audited #print axioms output. No independent external human peer review has
+    been conducted yet.
+
+alignment:
+  namespace: "DpxOptimality"
+  statements:
+    - source: "Hollow-Triangle-Free ByzTrim3 Top-f Purge"
+      lean: "DpxOptimality.byzTrim3_no_top_f_leak"
+      module: "DpxOptimality"
+      status: "proved"
+      note: "For any m, f, any HollowTriangleFree schedule shifts, and any State3 m with totalWeight st <= f, all v1 wires are false after f layers."
+    - source: "Hollow-Triangle-Free ByzTrim3 Bottom-f Purge"
+      lean: "DpxOptimality.byzTrim3_no_bottom_f_leak"
+      module: "DpxOptimality"
+      status: "proved"
+      note: "For any m, f, any HollowTriangleFree schedule shifts, and any State3 m with totalZeros st <= f, all v1 wires are true after f layers."
+    - source: "Combined Hollow-Triangle-Free ByzTrim3 Theorem"
+      lean: "DpxOptimality.byzTrim3_correct"
+      module: "DpxOptimality"
+      status: "proved"
+      note: "Conjoins top-f and bottom-f outlier purging on v1 for any m, f and any HollowTriangleFree schedule."
+    - source: "Quadratic Shift Family Is Hollow-Triangle-Free"
+      lean: "DpxOptimality.quadShifts_hollowTriangleFree"
+      module: "DpxOptimality"
+      status: "proved"
+      note: "For all 1 <= f and f * (f + 1) / 2 <= m, quadShifts m f satisfies HollowTriangleFree."
+    - source: "Universal Quadratic ByzTrim3 Soundness"
+      lean: "DpxOptimality.quadByzTrim3_correct"
+      module: "DpxOptimality"
+      status: "proved"
+      note: "For all 1 <= f and f * (f + 1) / 2 <= m, f layers of quadShifts m f purge both totalWeight <= f and totalZeros <= f inputs from v1."
+    - source: "Concrete ByzTrim3(N = 96, f = 6, D = 6) Instantiation"
+      lean: "DpxOptimality.byzTrim3_N96_F6_D6_sound"
+      module: "DpxOptimality"
+      status: "proved"
+      note: "Instantiates quadByzTrim3_correct at m = 32 (96 wires) and f = 6."

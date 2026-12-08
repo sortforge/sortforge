@@ -1,0 +1,15 @@
+{
+  "challenge_module": "CkksSingerMapB.Challenge",
+  "solution_module": "CkksSingerMapB",
+  "theorem_names": [
+    "CkksSingerMapB.flipLastLayer_mapB_sound",
+    "CkksSingerMapB.decimated_median_exact",
+    "CkksSingerMapB.flipLastLayer_decimated_median_end_to_end"
+  ],
+  "definition_names": [],
+  "permitted_axioms": [
+    "propext",
+    "Quot.sound",
+    "Classical.choice"
+  ]
+}

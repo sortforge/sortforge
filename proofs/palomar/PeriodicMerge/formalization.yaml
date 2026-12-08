@@ -1,0 +1,227 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathlib-initiative/formalization.yaml/main/schema/formalization.schema.json
+version: "v0.4"
+
+project:
+  name: "Periodic Merge Cleanup Networks, Row-Stride Composition, and Diagonal-Clamp Young4 Bounds"
+  description: >-
+    Pure core Lean 4 formalization (zero external dependencies, zero sorry) of periodic
+    merge cleanup networks for comparator-based multiway merging. Establishes: (1) the
+    exact finite comparator count formula |I(g, R, P)| + sigma_g(P) = |P| * R for g > 0
+    and R >= max delta; (2) double-sided constant-padding soundness preserving exact zero
+    counts (Z <= W) for standard-oriented comparator networks in which every compare-exchange
+    gate sends its minimum output to the lower-index wire (a < b); (3) a shift-invariance reduction showing that for g > 0 and any
+    well-formed periodic template list (every template starting in row 0 with positive
+    stride, u < g and s > 0), verifying normalized monotone profiles at R = d certifies
+    ValidPeriodic g d net for all row counts R; (4) the Row-Stride Composition Theorem
+    for g > 0, positive multiplier d2, and well-formed first template list n1, composing
+    ValidPeriodic g d1 n1 with ValidPeriodic g d2 n2 into ValidPeriodic g (d1 * d2) with
+    exact shift sum sigma_g = d2 * sigma_g(n1) + sigma_g(n2); (5) the Column-Doubling
+    shift-sum identity sigma_{2g}(colDoubleLift g k net) = 2 * sigma_g(net) + (2^k - 1)
+    under 2^k <= 2g; (6) unconditional validity and closed-form boundary savings for three
+    infinite promoted families built from explicit base kernels f4_2 (4 templates,
+    sigma = 3), f4_4 (8 templates, sigma = 11), and f3_3 (4 templates, sigma = 5):
+    promotedF4Pow4 for F(4, 4^m) with 3 * sigma_4 = 11 * (4^m - 1), promotedF4Odd for
+    F(4, 2 * 4^m) with 3 * sigma_4 = 22 * 4^m - 13, and promotedF3Pow3 for F(3, 3^m) with
+    2 * sigma_3 = 5 * (3^m - 1); (7) 2D Young-diagram quarter-split skew and
+    coupled-corner bounds; and (8) the Diagonal-Clamp Periodic Young4 sorting theorem
+    showing that given d >= 1 and any valid 4-column periodic cleanup f4
+    (ValidPeriodic 4 d f4), prepending (3, 4d - 3) and (1, 1) sorts all 4R wires for every
+    Young4 profile of skew d, together with the strict boundary-savings inequalities
+    4d - 3 < sigma_4(diagClampNet d f4) for both promotedF4Pow4 (d = 4^m, m >= 1) and
+    promotedF4Odd (d = 2 * 4^m, m >= 1), covering every power-of-two skew d = 2^k (k >= 2).
+  authors:
+    - name: "Anton Totomanov"
+      github: "totomanov"
+      orcid: "0009-0006-9055-602X"
+  license: "MIT"
+  responsible_maintainers:
+    - name: "Anton Totomanov"
+      github: "totomanov"
+      orcid: "0009-0006-9055-602X"
+
+classification:
+  arxiv:
+    - "cs.DS"
+    - "math.CO"
+  msc2020:
+    - "68P10"
+    - "68Q06"
+    - "68R05"
+    - "05A17"
+
+sources:
+  - title: "Periodic Merge Cleanup Networks, Row-Stride Composition, and Diagonal-Clamp Young4 Bounds"
+    authors:
+      - name: "Anton Totomanov"
+        github: "totomanov"
+        orcid: "0009-0006-9055-602X"
+    id: "https://doi.org/10.5281/zenodo.24969641"
+    type: "original-proof"
+    location: "https://github.com/totomanov/sortforge"
+    relationship: "other"
+    license: "MIT"
+    note: >-
+      Original mathematical development (SortForge software
+      archive, Zenodo v0.1.0 DOI 10.5281/zenodo.24969641, concept DOI 10.5281/zenodo.24969640)
+      authored alongside this Lean 4 formalization.
+  - title: "Sorting Networks and Their Applications"
+    authors:
+      - "Kenneth E. Batcher"
+    id: "https://doi.org/10.1145/1468075.1468121"
+    type: "paper"
+    relationship: "background"
+    note: "AFIPS Spring Joint Computer Conference (1968), pp. 307-314; background on odd-even merge networks."
+  - title: "An Improved Lower Bound for Sorting Networks"
+    authors:
+      - "David C. Van Voorhis"
+    id: "https://doi.org/10.1109/T-C.1972.223502"
+    type: "paper"
+    relationship: "background"
+    note: "Background on multiway merging and comparator network constructions."
+  - title: "The Art of Computer Programming, Volume 3: Sorting and Searching"
+    authors:
+      - "Donald E. Knuth"
+    type: "book"
+    relationship: "background"
+    note: "Section 5.3.4 (Networks for Sorting), zero-one principle and multiway merge networks."
+
+related_formalizations: []
+
+status:
+  scope: >-
+    Complete zero-sorry, zero-external-dependency formalization of all 17 headline theorems
+    in proofs/PeriodicMerge.lean, exported through Solution.lean and matched against
+    Challenge.lean via comparator.json. The repository also contains 9 additional pure core
+    Lean 4 proof modules in proofs/ (AntipodalModK, CayleyTopL, CkksSingerMapB,
+    DpxOptimality, HalfMirrorMerge, MedianOptimality, TripleKraft, WindowOptimality,
+    ZeroConflictPeriodic), all compiling cleanly under leanprover/lean4:v4.35.0 with zero
+    sorry and standard axioms only.
+  sorry_count: 0
+  sorry_in_definitions: 0
+  axioms:
+    - "propext"
+    - "Quot.sound"
+    - "Classical.choice"
+
+automation:
+  methods:
+    - method: "agent"
+      framework: "Antigravity"
+      tool_setup: >-
+        Human-directed mathematical discovery and Lean 4 formalization using Antigravity
+        agents, local Rust comparator-network search/verification tools, Lean 4.35.0
+        compiler feedback (pure core Lean, zero external dependencies), and multi-kernel
+        checking via lake comparator --paranoid.
+      prompting_notes: >-
+        The human author conceived the periodic cleanup framework, row-stride and
+        column-doubling lift constructions, Young4 diagonal-clamp strategy, and theorem
+        targets, and directed the search and formalization workflow. AI agents assisted
+        with writing Rust search heuristics to discover the explicit finite base kernels
+        (f4_2, f4_4, f3_3), drafting and refactoring Lean 4 tactic proofs under compiler
+        feedback, and preparing Challenge.lean docstrings and formalization.yaml metadata.
+        Finite base kernels are certified inside the Lean kernel via decidable
+        monotone-profile checkers combined with the formalized shift-invariance reduction
+        theorem; general structural theorems are proved algebraically for all parameters.
+
+review:
+  status: "self-assessed"
+  reviewers:
+    - "Anton Totomanov"
+  notes: >-
+    The author personally reviewed all definitions, hypotheses, and 17 theorem statements
+    in Challenge.lean (including the Z <= W exact-zero-count condition in IsSortedWithZeros,
+    the standard gate-orientation premise p.1 < p.2 in doubleSidedPad_sorts,
+    template well-formedness premises, and the 2^k <= 2g bound in colDoubleLift_sigma),
+    verified correspondence with proofs/PeriodicMerge.lean and the SortForge archive,
+    audited #print axioms output, and verified the full submission with lake comparator
+    --paranoid and Palomar's sandboxed preflight workflow. No independent external human
+    peer review has been conducted yet.
+
+alignment:
+  namespace: "PeriodicMerge"
+  statements:
+    - source: "Exact Finite Comparator Count Formula"
+      lean: "PeriodicMerge.instantiate_length"
+      module: "Solution"
+      status: "proved"
+      note: "For 0 < g and every template having delta <= R, |I(g, R, P)| + sigma_g(P) = |P| * R."
+    - source: "Double-Sided Constant-Padding Soundness"
+      lean: "PeriodicMerge.doubleSidedPad_sorts"
+      module: "Solution"
+      status: "proved"
+      note: "Requires every compare-exchange gate (a, b) to be standard-oriented (a < b, sending its minimum output to the lower-index wire); under this gate-orientation assumption, pruning comparators touching kTop leading false wires or kBot trailing true wires preserves sortedness and exact zero count z <= N."
+    - source: "Shift-Invariance Reduction"
+      lean: "PeriodicMerge.validPeriodic_of_bounded"
+      module: "Solution"
+      status: "proved"
+      note: "For 0 < g and a well-formed template list (each template satisfying u < g and 0 < s), checking normalized monotone profiles with z(g - 1) = 0 at R = d certifies ValidPeriodic g d net for all R."
+    - source: "Row-Stride Composition Theorem (Validity)"
+      lean: "PeriodicMerge.rowStrideCompose_valid"
+      module: "Solution"
+      status: "proved"
+      note: "For 0 < g, positive multiplier 0 < d2, and well-formed first template list n1, lifting ValidPeriodic g d1 n1 by d2 followed by ValidPeriodic g d2 n2 yields ValidPeriodic g (d1 * d2)."
+    - source: "Row-Stride Composition Theorem (Shift Sum)"
+      lean: "PeriodicMerge.rowStrideCompose_sigma"
+      module: "Solution"
+      status: "proved"
+      note: "For 0 < g, positive multiplier 1 <= d2, and well-formed first template list n1, sigma_g(liftRowStride g d2 n1 ++ n2) = d2 * sigma_g(n1) + sigma_g(n2)."
+    - source: "Column-Doubling Shift-Sum Law"
+      lean: "PeriodicMerge.colDoubleLift_sigma"
+      module: "Solution"
+      status: "proved"
+      note: "Under 2^k <= 2 * g, sigma_{2g}(colDoubleLift g k net) = 2 * sigma_g(net) + (2^k - 1)."
+    - source: "Infinite Promoted F(4, 4^m) Validity"
+      lean: "PeriodicMerge.promotedF4Pow4_valid"
+      module: "Solution"
+      status: "proved"
+      note: "Unconditional validity of promotedF4Pow4 m (built from the 8-template, sigma = 11 kernel f4_4) for all m : Nat."
+    - source: "Infinite Promoted F(4, 4^m) Shift Sum"
+      lean: "PeriodicMerge.promotedF4Pow4_sigma"
+      module: "Solution"
+      status: "proved"
+      note: "Closed-form boundary savings 3 * sigma_4(promotedF4Pow4 m) = 11 * (4^m - 1) for all m : Nat."
+    - source: "Infinite Promoted F(4, 2 * 4^m) Validity"
+      lean: "PeriodicMerge.promotedF4Odd_valid"
+      module: "Solution"
+      status: "proved"
+      note: "Unconditional validity of promotedF4Odd m (composing promotedF4Pow4 m with the 4-template, sigma = 3 kernel f4_2) for all m : Nat."
+    - source: "Infinite Promoted F(4, 2 * 4^m) Shift Sum"
+      lean: "PeriodicMerge.promotedF4Odd_sigma"
+      module: "Solution"
+      status: "proved"
+      note: "Closed-form boundary savings 3 * sigma_4(promotedF4Odd m) = 22 * 4^m - 13 for all m : Nat."
+    - source: "Infinite Promoted F(3, 3^m) Validity"
+      lean: "PeriodicMerge.promotedF3Pow3_valid"
+      module: "Solution"
+      status: "proved"
+      note: "Unconditional validity of promotedF3Pow3 m (built from the 4-template, sigma = 5 kernel f3_3) for all m : Nat."
+    - source: "Infinite Promoted F(3, 3^m) Shift Sum"
+      lean: "PeriodicMerge.promotedF3Pow3_sigma"
+      module: "Solution"
+      status: "proved"
+      note: "Closed-form boundary savings 2 * sigma_3(promotedF3Pow3 m) = 5 * (3^m - 1) for all m : Nat."
+    - source: "2D Young-Diagram Quarter-Split Skew Bounds"
+      lean: "PeriodicMerge.youngQuarterSplit_skew"
+      module: "Solution"
+      status: "proved"
+      note: "Parity quarters of a 2r x 2c Young diagram are Young diagrams with exact row and column zero-count skew bounds."
+    - source: "2D Young-Diagram Coupled-Corner Lemma"
+      lean: "PeriodicMerge.youngQuarterSplit_coupledCorner"
+      module: "Solution"
+      status: "proved"
+      note: "Vanishing M01 zeros forces M11 zeros = 0 and bounds z00, z10 <= r."
+    - source: "Diagonal-Clamp Periodic Young4 Sorting Theorem"
+      lean: "PeriodicMerge.diagClampNet_sorts_young4"
+      module: "Solution"
+      status: "proved"
+      note: "Given d >= 1 and any ValidPeriodic 4 d f4, prepending (3, 4d - 3) and (1, 1) to f4 sorts all 4R wires for every Young4 profile of skew d."
+    - source: "Strict Boundary-Savings Inequality for d = 4^m"
+      lean: "PeriodicMerge.diagClampNet_strictlyBeats_even"
+      module: "Solution"
+      status: "proved"
+      note: "Proves 4 * (4^m) - 3 < sigma_4(diagClampNet (4^m) (promotedF4Pow4 m)) for every m >= 1."
+    - source: "Strict Boundary-Savings Inequality for d = 2 * 4^m"
+      lean: "PeriodicMerge.diagClampNet_strictlyBeats_odd"
+      module: "Solution"
+      status: "proved"
+      note: "Proves 4 * (4^m * 2) - 3 < sigma_4(diagClampNet (4^m * 2) (promotedF4Odd m)) for every m >= 1."

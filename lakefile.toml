@@ -1,0 +1,34 @@
+name = "sortforge"
+version = "0.1.0"
+defaultTargets = ["SortforgeProofs", "PalomarChallenges"]
+
+[[lean_lib]]
+name = "SortforgeProofs"
+srcDir = "proofs"
+roots = [
+  "AntipodalModK",
+  "CayleyTopL",
+  "CkksSingerMapB",
+  "DpxOptimality",
+  "HalfMirrorMerge",
+  "MedianOptimality",
+  "PeriodicMerge",
+  "TripleKraft",
+  "WindowOptimality",
+  "ZeroConflictPeriodic",
+]
+
+[[lean_lib]]
+name = "PalomarChallenges"
+srcDir = "proofs/palomar"
+roots = [
+  "AntipodalModK.Challenge",
+  "CayleyTopL.Challenge",
+  "CkksSingerMapB.Challenge",
+  "DpxOptimality.Challenge",
+  "HalfMirrorMerge.Challenge",
+  "MedianOptimality.Challenge",
+  "PeriodicMerge.Challenge",
+  "TripleKraft.Challenge",
+  "WindowOptimality.Challenge",
+]

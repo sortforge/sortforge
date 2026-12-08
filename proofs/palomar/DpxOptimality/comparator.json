@@ -1,0 +1,18 @@
+{
+  "challenge_module": "DpxOptimality.Challenge",
+  "solution_module": "DpxOptimality",
+  "theorem_names": [
+    "DpxOptimality.byzTrim3_no_top_f_leak",
+    "DpxOptimality.byzTrim3_no_bottom_f_leak",
+    "DpxOptimality.byzTrim3_correct",
+    "DpxOptimality.quadShifts_hollowTriangleFree",
+    "DpxOptimality.quadByzTrim3_correct",
+    "DpxOptimality.byzTrim3_N96_F6_D6_sound"
+  ],
+  "definition_names": [],
+  "permitted_axioms": [
+    "propext",
+    "Quot.sound",
+    "Classical.choice"
+  ]
+}

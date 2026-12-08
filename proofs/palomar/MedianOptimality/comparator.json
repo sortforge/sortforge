@@ -1,0 +1,25 @@
+{
+  "challenge_module": "MedianOptimality.Challenge",
+  "solution_module": "MedianOptimality",
+  "theorem_names": [
+    "MedianOptimality.stdTail_length",
+    "MedianOptimality.stdTail_isStandard",
+    "MedianOptimality.stdTail_perm_bijective",
+    "MedianOptimality.stdTail_equiv",
+    "MedianOptimality.stdLayered_sound",
+    "MedianOptimality.odd_median_canonical_reduction",
+    "MedianOptimality.even_median_canonical_reduction",
+    "MedianOptimality.even_median_drop_last_mid",
+    "MedianOptimality.even_median_drop_last_disjoint",
+    "MedianOptimality.odd_median_stdDual_preserves",
+    "MedianOptimality.even_median_stdDual_preserves",
+    "MedianOptimality.odd_median_double_deletion",
+    "MedianOptimality.even_median_double_deletion"
+  ],
+  "definition_names": [],
+  "permitted_axioms": [
+    "propext",
+    "Quot.sound",
+    "Classical.choice"
+  ]
+}
