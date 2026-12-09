@@ -9,12 +9,19 @@
 //!   - Strictly generalizes Bitonic Sort (`d = 2^j`), `Pow2Xor`, and Batcher Odd-Even Merge
 //!     to arbitrary strides `d in 1..(N - 1)` and arbitrary (even non-power-of-2) `N`.
 
-use crate::forge::xor::{check_task_bad_64, XorTask};
-use crate::network::BASIS_64;
+use crate::forge::common::{low_mask_u64, parallel_scan_schedules, scan_exhaustive_64, SatOutcome};
+use crate::forge::xor::{
+    check_task_bad_64, enum_block_sorted_vecs, solve_xor_task_tseitin, swar_random_prefilter_64,
+    MultiVerify, XorTask,
+};
+use crate::json::write_file_creating_parents;
+use crate::network::Rng;
 use crate::sat::{FLit, Sat};
 use std::collections::HashSet;
 use std::path::PathBuf;
-use std::time::Instant;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Debug)]
 struct StrideLayer {
@@ -38,8 +45,7 @@ fn eval_stride_u64(n: usize, mut x: u64, layers: &[StrideLayer]) -> u64 {
             debug_assert!(j < n);
             let bi = (x >> i) & 1;
             let bj = (x >> j) & 1;
-            let flip = ((ly.flip_lo >> i) & 1) != 0;
-            let (out_i, out_j) = if flip {
+            let (out_i, out_j) = if ((ly.flip_lo >> i) & 1) != 0 {
                 (bi | bj, bi & bj)
             } else {
                 (bi & bj, bi | bj)
@@ -51,8 +57,36 @@ fn eval_stride_u64(n: usize, mut x: u64, layers: &[StrideLayer]) -> u64 {
     x
 }
 
-fn verify_stride_exact(n: usize, task: XorTask, layers: &[StrideLayer]) -> Result<(), Vec<u64>> {
-    // Sanity check disjointness invariant on every layer
+fn eval_stride_64(n: usize, layers: &[StrideLayer], inp: &[u64], out: &mut [u64]) {
+    out[..n].copy_from_slice(&inp[..n]);
+    for ly in layers {
+        let d = ly.stride;
+        let mut m = ly.active_lo;
+        let flip = ly.flip_lo;
+        while m != 0 {
+            let i = m.trailing_zeros() as usize;
+            m &= m - 1;
+            let j = i + d;
+            let (a, b) = (out[i], out[j]);
+            let (mn, mx) = (a & b, a | b);
+            if ((flip >> i) & 1) != 0 {
+                out[i] = mx;
+                out[j] = mn;
+            } else {
+                out[i] = mn;
+                out[j] = mx;
+            }
+        }
+    }
+}
+
+fn verify_stride_exact(
+    n: usize,
+    task: XorTask,
+    layers: &[StrideLayer],
+    timeout_ms: u64,
+    stop: Option<&Arc<AtomicBool>>,
+) -> MultiVerify {
     for ly in layers {
         assert!(ly.stride >= 1 && ly.stride < n);
         assert_eq!(
@@ -62,74 +96,42 @@ fn verify_stride_exact(n: usize, task: XorTask, layers: &[StrideLayer]) -> Resul
             ly.stride
         );
         assert_eq!(ly.flip_lo & !ly.active_lo, 0);
-        assert!(ly.active_lo < (1u64 << (n - ly.stride)));
+        assert_eq!(ly.active_lo & !low_mask_u64(n - ly.stride), 0);
     }
 
-    // Fast path for N <= 16: 64-way bit-parallel SWAR exhaustive 2^N scan!
     if n <= 16 {
-        let mut bad = Vec::new();
-        let mut wires = [0u64; 64];
-        let eval_layers = |wires: &mut [u64; 64]| {
-            for ly in layers {
-                let d = ly.stride;
-                let mut m = ly.active_lo;
-                let flip = ly.flip_lo;
-                while m != 0 {
-                    let i = m.trailing_zeros() as usize;
-                    m &= m - 1;
-                    let j = i + d;
-                    let a = wires[i];
-                    let b = wires[j];
-                    let mn = a & b;
-                    let mx = a | b;
-                    if ((flip >> i) & 1) != 0 {
-                        wires[i] = mx;
-                        wires[j] = mn;
-                    } else {
-                        wires[i] = mn;
-                        wires[j] = mx;
-                    }
-                }
-            }
-        };
-        if n < 6 {
-            let valid = (1u64 << (1usize << n)) - 1;
-            for (w, slot) in wires.iter_mut().enumerate().take(n) {
-                *slot = BASIS_64[w] & valid;
-            }
-            eval_layers(&mut wires);
-            let mut bm = check_task_bad_64(n, task, &wires, 0, valid);
-            while bm != 0 && bad.len() < 16 {
-                let lane = bm.trailing_zeros() as u64;
-                bm &= bm - 1;
-                bad.push(lane);
-            }
+        let bad = scan_exhaustive_64(
+            n,
+            16,
+            |inp, out| eval_stride_64(n, layers, inp, out),
+            |inp, out| check_task_bad_64(n, task, inp, out),
+        );
+        return if bad.is_empty() {
+            MultiVerify::Valid
         } else {
-            let hi_count = 1u64 << (n - 6);
-            for hi in 0..hi_count {
-                wires[..6].copy_from_slice(&BASIS_64);
-                for (offset, slot) in wires[6..n].iter_mut().enumerate() {
-                    *slot = if ((hi >> offset) & 1) != 0 { !0u64 } else { 0 };
-                }
-                eval_layers(&mut wires);
-                let mut bm = check_task_bad_64(n, task, &wires, hi, !0u64);
-                while bm != 0 && bad.len() < 16 {
-                    let lane = bm.trailing_zeros() as u64;
-                    bm &= bm - 1;
-                    bad.push((hi << 6) | lane);
-                }
-                if bad.len() >= 16 {
-                    break;
-                }
-            }
-        }
-        return if bad.is_empty() { Ok(()) } else { Err(bad) };
+            MultiVerify::Cex(bad)
+        };
     }
 
-    let mut sat = Sat::new(30_000);
+    // Fast 64-way SWAR random pre-filter for N > 16 before calling CaDiCaL Tseitin!
+    let pre = swar_random_prefilter_64(
+        n,
+        task,
+        128,
+        0x517cc1b727220a95 ^ (layers.len() as u64),
+        16,
+        |inp, out| eval_stride_64(n, layers, inp, out),
+    );
+    if !pre.is_empty() {
+        return MultiVerify::Cex(pre);
+    }
+
+    let mut sat = Sat::new(timeout_ms.clamp(1, 30_000));
+    if let Some(s) = stop {
+        sat.set_stop_flag(Arc::clone(s));
+    }
     let x_vars: Vec<i32> = (0..n).map(|_| sat.new_var()).collect();
     let mut cur = x_vars.clone();
-
     for ly in layers {
         let d = ly.stride;
         let mut nxt = cur.clone();
@@ -138,15 +140,12 @@ fn verify_stride_exact(n: usize, task: XorTask, layers: &[StrideLayer]) -> Resul
             let i = m.trailing_zeros() as usize;
             m &= m - 1;
             let j = i + d;
-            let a = cur[i];
-            let b = cur[j];
+            let (a, b) = (cur[i], cur[j]);
             let lo = sat.new_var();
             let hi = sat.new_var();
-            // lo = a & b
             sat.add_clause(&[-lo, a]);
             sat.add_clause(&[-lo, b]);
             sat.add_clause(&[lo, -a, -b]);
-            // hi = a | b
             sat.add_clause(&[-hi, a, b]);
             sat.add_clause(&[hi, -a]);
             sat.add_clause(&[hi, -b]);
@@ -160,121 +159,14 @@ fn verify_stride_exact(n: usize, task: XorTask, layers: &[StrideLayer]) -> Resul
         }
         cur = nxt;
     }
-
-    match task {
-        XorTask::Sort => {
-            let mut inv = Vec::new();
-            for i in 0..(n - 1) {
-                let v = sat.new_var();
-                sat.add_clause(&[-v, cur[i]]);
-                sat.add_clause(&[-v, -cur[i + 1]]);
-                inv.push(v);
-            }
-            sat.add_clause(&inv);
-        }
-        XorTask::TopK(k) => {
-            let lo_one: Vec<i32> = cur[..(n - k)].to_vec();
-            let hi_zero: Vec<i32> = cur[(n - k)..n].iter().map(|&v| -v).collect();
-            sat.add_clause(&lo_one);
-            sat.add_clause(&hi_zero);
-        }
-        XorTask::SortedTopK(k) => {
-            let v_part = sat.new_var();
-            let lo_one = sat.new_var();
-            let hi_zero = sat.new_var();
-            let mut c_lo = vec![-lo_one];
-            c_lo.extend_from_slice(&cur[..(n - k)]);
-            sat.add_clause(&c_lo);
-            let mut c_hi = vec![-hi_zero];
-            c_hi.extend(cur[(n - k)..n].iter().map(|&v| -v));
-            sat.add_clause(&c_hi);
-            sat.add_clause(&[-v_part, lo_one]);
-            sat.add_clause(&[-v_part, hi_zero]);
-            let mut dis = vec![v_part];
-            for i in (n - k)..(n - 1) {
-                let v = sat.new_var();
-                sat.add_clause(&[-v, cur[i]]);
-                sat.add_clause(&[-v, -cur[i + 1]]);
-                dis.push(v);
-            }
-            sat.add_clause(&dis);
-        }
-        XorTask::Median => {
-            let mid = n >> 1;
-            let neg_x: Vec<i32> = x_vars.iter().map(|&v| -v).collect();
-            let col_pos = sat.build_sinz_counter(&x_vars, mid + 1);
-            let col_neg = sat.build_sinz_counter(&neg_x, mid + 1);
-            if (n & 1) == 1 {
-                let b1 = sat.new_var();
-                let b2 = sat.new_var();
-                sat.add_clause(&[-b1, -col_pos[mid]]);
-                sat.add_clause(&[-b1, cur[mid]]);
-                sat.add_clause(&[-b2, -col_neg[mid]]);
-                sat.add_clause(&[-b2, -cur[mid]]);
-                sat.add_clause(&[b1, b2]);
-            } else {
-                let b1 = sat.new_var();
-                let b2 = sat.new_var();
-                sat.add_clause(&[-b1, -col_pos[mid - 1]]);
-                sat.add_clause(&[-b1, cur[mid - 1], cur[mid]]);
-                sat.add_clause(&[-b2, -col_neg[mid - 1]]);
-                sat.add_clause(&[-b2, -cur[mid - 1], -cur[mid]]);
-                sat.add_clause(&[b1, b2]);
-            }
-        }
-        XorTask::Trimmed(t) => {
-            let b1 = sat.new_var();
-            let mut c1 = vec![-b1];
-            c1.extend_from_slice(&cur[..t]);
-            sat.add_clause(&c1);
-            let mut c2 = vec![-b1];
-            c2.extend(cur[t..n].iter().map(|&v| -v));
-            sat.add_clause(&c2);
-            let b2 = sat.new_var();
-            let mut c3 = vec![-b2];
-            c3.extend(cur[(n - t)..n].iter().map(|&v| -v));
-            sat.add_clause(&c3);
-            let mut c4 = vec![-b2];
-            c4.extend_from_slice(&cur[..(n - t)]);
-            sat.add_clause(&c4);
-            sat.add_clause(&[b1, b2]);
-        }
-    }
-
-    let mut bad = Vec::new();
-    for _ in 0..8 {
-        match sat.solve() {
-            20 => return if bad.is_empty() { Ok(()) } else { Err(bad) },
-            10 => {
-                let mut x = 0u64;
-                let mut block = Vec::with_capacity(n);
-                for (i, &xv) in x_vars.iter().enumerate() {
-                    if sat.val_true(xv) {
-                        x |= 1u64 << i;
-                        block.push(-xv);
-                    } else {
-                        block.push(xv);
-                    }
-                }
-                bad.push(x);
-                sat.add_clause(&block);
-            }
-            _ => break,
-        }
-    }
-    if bad.is_empty() {
-        panic!("stride verifier timed out");
-    }
-    Err(bad)
+    solve_xor_task_tseitin(n, task, &mut sat, &x_vars, &cur)
 }
 
-fn format_stride_json(n: usize, task: XorTask, std_only: bool, layers: &[StrideLayer]) -> String {
-    let total_ces: usize = layers
-        .iter()
-        .map(|l| l.active_lo.count_ones() as usize)
-        .sum();
+fn format_stride_json(n: usize, task: XorTask, layers: &[StrideLayer]) -> String {
+    let is_standard = layers.iter().all(|l| l.flip_lo == 0);
+    let total_ces: usize = layers.iter().map(|l| l.active_lo.count_ones() as usize).sum();
     let mut s = format!(
-        "{{\n  \"N\": {n},\n  \"task\": \"{}\",\n  \"D\": {},\n  \"L\": {total_ces},\n  \"ckks_rotations\": {},\n  \"standard\": {std_only},\n  \"layers\": [\n",
+        "{{\n  \"N\": {n},\n  \"task\": \"{}\",\n  \"D\": {},\n  \"L\": {total_ces},\n  \"ckks_rotations\": {},\n  \"standard\": {is_standard},\n  \"layers\": [\n",
         task.name(),
         layers.len(),
         layers.len() * 2
@@ -426,69 +318,6 @@ fn build_prefix(n: usize, pref: StridePrefix) -> Vec<StrideLayer> {
     }
 }
 
-fn enum_block_outputs(
-    n: usize,
-    bsz: usize,
-    alternating: bool,
-    weight_ok: impl Fn(usize) -> bool,
-    limit: usize,
-) -> Option<Vec<u64>> {
-    let nb = n / bsz;
-    let mut out = Vec::new();
-    let mut counts = vec![0usize; nb];
-    #[allow(clippy::too_many_arguments)]
-    fn rec(
-        idx: usize,
-        bsz: usize,
-        alt: bool,
-        counts: &mut [usize],
-        sum: usize,
-        weight_ok: &impl Fn(usize) -> bool,
-        limit: usize,
-        out: &mut Vec<u64>,
-    ) -> bool {
-        if idx == counts.len() {
-            if weight_ok(sum) {
-                let mut x = 0u64;
-                for (b, &c) in counts.iter().enumerate() {
-                    let base = b * bsz;
-                    let desc = alt && ((b & 1) == 1);
-                    for j in 0..c {
-                        let bit = if desc { base + j } else { base + bsz - 1 - j };
-                        x |= 1u64 << bit;
-                    }
-                }
-                out.push(x);
-                if out.len() > limit {
-                    return false;
-                }
-            }
-            return true;
-        }
-        for c in 0..=bsz {
-            counts[idx] = c;
-            if !rec(idx + 1, bsz, alt, counts, sum + c, weight_ok, limit, out) {
-                return false;
-            }
-        }
-        true
-    }
-    if rec(
-        0,
-        bsz,
-        alternating,
-        &mut counts,
-        0,
-        &weight_ok,
-        limit,
-        &mut out,
-    ) {
-        Some(out)
-    } else {
-        None
-    }
-}
-
 pub struct StrideForgeConfig {
     pub n: usize,
     pub task: XorTask,
@@ -501,37 +330,58 @@ pub struct StrideForgeConfig {
     pub out_dir: PathBuf,
 }
 
+fn validate_stride_cfg(cfg: &StrideForgeConfig, fixed_strides: Option<&[usize]>) -> Vec<StrideLayer> {
+    let n = cfg.n;
+    assert!((4..=64).contains(&n), "stride-forge requires 4 <= N <= 64, got {n}");
+    cfg.task.validate(n);
+    let prefix = build_prefix(n, cfg.prefix);
+    assert!(
+        cfg.depth >= prefix.len(),
+        "depth {} must be >= prefix depth {}",
+        cfg.depth,
+        prefix.len()
+    );
+    let d_rem = cfg.depth - prefix.len();
+    if let Some(fs) = fixed_strides {
+        assert_eq!(fs.len(), d_rem, "--strides length must match remaining depth {d_rem}");
+        for &d in fs {
+            assert!(d >= 1 && d < n, "invalid stride {d} for N={n} (requires 1 <= d < N)");
+        }
+    }
+    prefix
+}
+
 fn solve_stride_once(
     cfg: &StrideForgeConfig,
     fixed_strides: Option<&[usize]>,
+    deadline: Instant,
+    stop: Option<Arc<AtomicBool>>,
     quiet: bool,
-) -> Option<bool> {
-    let n = cfg.n;
-    let task = cfg.task;
-    let depth = cfg.depth;
-    let std_only = cfg.std_only;
-    assert!((4..=64).contains(&n));
-    let _ = std::fs::create_dir_all(&cfg.out_dir);
-    let t0 = Instant::now();
-
-    let prefix: Vec<StrideLayer> = build_prefix(n, cfg.prefix);
-    assert!(
-        depth > prefix.len(),
-        "depth {depth} must exceed prefix depth {}",
-        prefix.len()
-    );
+) -> (SatOutcome<Vec<StrideLayer>>, usize, usize) {
+    let prefix = validate_stride_cfg(cfg, fixed_strides);
+    let (n, task, depth, std_only) = (cfg.n, cfg.task, cfg.depth, cfg.std_only);
+    if !quiet && std_only && prefix.iter().any(|l| l.flip_lo != 0) {
+        eprintln!(
+            "warning: --std with alternating prefix '{}' includes descending prefix gates; output will be labeled standard=false",
+            cfg.prefix.tag()
+        );
+    }
     let d_rem = depth - prefix.len();
 
+    // Fast path: depth == prefix.len() -> just verify the prefix directly!
+    if d_rem == 0 {
+        let ver_ms = deadline.saturating_duration_since(Instant::now()).as_millis().max(1) as u64;
+        return match verify_stride_exact(n, task, &prefix, ver_ms, stop.as_ref()) {
+            MultiVerify::Valid => (SatOutcome::Sat(prefix), 1, 0),
+            MultiVerify::Cex(_) => (SatOutcome::Unsat, 1, 0),
+            MultiVerify::Timeout => (SatOutcome::Timeout, 1, 0),
+        };
+    }
+
     let per_layer_strides: Vec<Vec<usize>> = if let Some(fs) = fixed_strides {
-        assert_eq!(
-            fs.len(),
-            d_rem,
-            "--strides length must match remaining depth {d_rem}"
-        );
         fs.iter().map(|&d| vec![d]).collect()
     } else {
-        let all: Vec<usize> = (1..n).collect();
-        vec![all; d_rem]
+        vec![(1..n).collect(); d_rem]
     };
 
     if !quiet {
@@ -542,46 +392,25 @@ fn solve_stride_once(
         );
     }
 
-    let mut sat = Sat::new((cfg.timeout_sec * 1000.0) as u64);
+    let rem0 = deadline.saturating_duration_since(Instant::now()).as_millis().max(1) as u64;
+    let mut sat = Sat::new(rem0);
+    if let Some(ref s) = stop {
+        sat.set_stop_flag(Arc::clone(s));
+    }
 
-    // Per-layer stride selector `sel[k][si]` and pair variables `g_asc[k][i][j]`, `g_desc[k][i][j]`.
     let mut sel: Vec<Vec<FLit>> = Vec::with_capacity(d_rem);
     let mut g_asc = vec![vec![vec![FLit::False; n]; n]; d_rem];
     let mut g_desc = vec![vec![vec![FLit::False; n]; n]; d_rem];
 
     for (k, ss) in per_layer_strides.iter().enumerate() {
-        let mut srow = Vec::with_capacity(ss.len());
-        if ss.len() == 1 {
-            srow.push(FLit::True);
+        let srow = if ss.len() == 1 {
+            vec![FLit::True]
         } else {
-            let mut raw = Vec::with_capacity(ss.len());
-            for _ in ss {
-                let v = sat.new_var();
-                srow.push(FLit::Lit(v));
-                raw.push(v);
-            }
-            sat.add_clause(&raw);
-            if raw.len() <= 8 {
-                for a in 0..raw.len() {
-                    for b in (a + 1)..raw.len() {
-                        sat.add_clause(&[-raw[a], -raw[b]]);
-                    }
-                }
-            } else {
-                let mut sp = sat.new_var();
-                sat.add_clause(&[-raw[0], sp]);
-                for &vk in &raw[1..(raw.len() - 1)] {
-                    let sc = sat.new_var();
-                    sat.add_clause(&[-vk, sc]);
-                    sat.add_clause(&[-sp, sc]);
-                    sat.add_clause(&[-vk, -sp]);
-                    sp = sc;
-                }
-                sat.add_clause(&[-raw[raw.len() - 1], -sp]);
-            }
-        }
+            let raw: Vec<i32> = (0..ss.len()).map(|_| sat.new_var()).collect();
+            sat.encode_exactly_one(&raw);
+            raw.into_iter().map(FLit::Lit).collect()
+        };
 
-        // Allocate pair variables only for strides in `ss`, tying each to its stride selector
         for (si, &d) in ss.iter().enumerate() {
             let s = srow[si];
             for i in 0..(n - d) {
@@ -600,17 +429,14 @@ fn solve_stride_once(
                     sat.add_clause(&[-va, -vd]);
                 }
             }
-            // Same-stride disjointness: wire `i` cannot pair both `(i - d, i)` and `(i, i + d)`.
             for i in d..(n - d) {
-                let prev_a = g_asc[k][i - d][i];
-                let prev_d = g_desc[k][i - d][i];
-                let next_a = g_asc[k][i][i + d];
-                let next_d = g_desc[k][i][i + d];
-                for &p in &[prev_a, prev_d] {
+                let prev = [g_asc[k][i - d][i], g_desc[k][i - d][i]];
+                let next = [g_asc[k][i][i + d], g_desc[k][i][i + d]];
+                for &p in &prev {
                     if p == FLit::False {
                         continue;
                     }
-                    for &q in &[next_a, next_d] {
+                    for &q in &next {
                         if q != FLit::False {
                             sat.add_fclause(&[p.neg(), q.neg()]);
                         }
@@ -621,8 +447,6 @@ fn solve_stride_once(
         sel.push(srow);
     }
 
-    // Helper: `busy[k][w]` = OR of all incident `g_asc`/`g_desc` on wire `w` in layer `k`.
-    // Also pre-record sparse incident neighbor lists so `add_vec` avoids scanning all `n` wires!
     let mut busy = vec![vec![FLit::False; n]; d_rem];
     let mut inc_hi: Vec<Vec<Vec<(usize, FLit, FLit)>>> = vec![vec![Vec::new(); n]; d_rem];
     let mut inc_lo: Vec<Vec<Vec<(usize, FLit, FLit)>>> = vec![vec![Vec::new(); n]; d_rem];
@@ -630,8 +454,7 @@ fn solve_stride_once(
         for w in 0..n {
             let mut inc = Vec::new();
             for j in (w + 1)..n {
-                let ga = g_asc[k][w][j];
-                let gd = g_desc[k][w][j];
+                let (ga, gd) = (g_asc[k][w][j], g_desc[k][w][j]);
                 if ga != FLit::False || gd != FLit::False {
                     inc_hi[k][w].push((j, ga, gd));
                     if ga != FLit::False {
@@ -643,8 +466,7 @@ fn solve_stride_once(
                 }
             }
             for i in 0..w {
-                let ga = g_asc[k][i][w];
-                let gd = g_desc[k][i][w];
+                let (ga, gd) = (g_asc[k][i][w], g_desc[k][i][w]);
                 if ga != FLit::False || gd != FLit::False {
                     inc_lo[k][w].push((i, ga, gd));
                     if ga != FLit::False {
@@ -672,203 +494,93 @@ fn solve_stride_once(
         }
     }
 
-    let add_vec = |sat: &mut Sat, x_in: u64| {
-        let x = if prefix.is_empty() {
-            x_in
-        } else {
-            eval_stride_u64(n, x_in, &prefix)
-        };
-        let w = x.count_ones() as usize;
+    // Takes an ALREADY post-prefix vector `x` (avoids redundant prefix evaluation!).
+    let add_vec_post = |sat: &mut Sat, x: u64| {
+        let w = (x & low_mask_u64(n)).count_ones() as usize;
         let mut cur: Vec<FLit> = (0..n)
-            .map(|i| {
-                if ((x >> i) & 1) != 0 {
-                    FLit::True
-                } else {
-                    FLit::False
-                }
-            })
+            .map(|i| if ((x >> i) & 1) != 0 { FLit::True } else { FLit::False })
             .collect();
 
         for k in 0..d_rem {
             let mut nxt: Vec<FLit> = Vec::with_capacity(n);
             for i in 0..n {
-                let vi = cur[i];
-                let b = busy[k][i];
+                let (vi, b) = (cur[i], busy[k][i]);
                 if b == FLit::False {
                     nxt.push(vi);
                     continue;
                 }
                 let vn = FLit::Lit(sat.new_var());
-                // If idle (!busy[k][i]): vn == vi
-                sat.add_fclause(&[b, vi.neg(), vn]);
-                sat.add_fclause(&[b, vi, vn.neg()]);
-
-                // Pairs (i, j) with j > i:
-                // - asc (i -> min): vn = vi & vj
-                // - desc (i -> max): vn = vi | vj
+                sat.encode_imp_eq(b.neg(), vn, vi);
                 for &(j, ga, gd) in &inc_hi[k][i] {
                     let vj = cur[j];
                     if ga != FLit::False {
-                        sat.add_fclause(&[ga.neg(), vi, vn.neg()]);
-                        sat.add_fclause(&[ga.neg(), vj, vn.neg()]);
-                        sat.add_fclause(&[ga.neg(), vi.neg(), vj.neg(), vn]);
+                        sat.encode_imp_and(ga, vn, vi, vj);
                     }
                     if gd != FLit::False {
-                        sat.add_fclause(&[gd.neg(), vi.neg(), vn]);
-                        sat.add_fclause(&[gd.neg(), vj.neg(), vn]);
-                        sat.add_fclause(&[gd.neg(), vi, vj, vn.neg()]);
+                        sat.encode_imp_or(gd, vn, vi, vj);
                     }
                 }
-                // Pairs (j, i) with j < i:
-                // - asc (i -> max): vn = vj | vi
-                // - desc (i -> min): vn = vj & vi
                 for &(j, ga, gd) in &inc_lo[k][i] {
                     let vj = cur[j];
                     if ga != FLit::False {
-                        sat.add_fclause(&[ga.neg(), vj.neg(), vn]);
-                        sat.add_fclause(&[ga.neg(), vi.neg(), vn]);
-                        sat.add_fclause(&[ga.neg(), vj, vi, vn.neg()]);
+                        sat.encode_imp_or(ga, vn, vj, vi);
                     }
                     if gd != FLit::False {
-                        sat.add_fclause(&[gd.neg(), vj, vn.neg()]);
-                        sat.add_fclause(&[gd.neg(), vi, vn.neg()]);
-                        sat.add_fclause(&[gd.neg(), vj.neg(), vi.neg(), vn]);
+                        sat.encode_imp_and(gd, vn, vj, vi);
                     }
                 }
                 nxt.push(vn);
             }
             cur = nxt;
         }
-
-        // Enforce exact output specification on `cur`
-        match task {
-            XorTask::Sort => {
-                for (i, &c) in cur.iter().enumerate() {
-                    sat.add_fclause(&[if i < n - w { c.neg() } else { c }]);
-                }
-            }
-            XorTask::TopK(k) => {
-                if w <= k {
-                    for &c in &cur[..(n - k)] {
-                        sat.add_fclause(&[c.neg()]);
-                    }
-                }
-                if w >= k {
-                    for &c in &cur[(n - k)..n] {
-                        sat.add_fclause(&[c]);
-                    }
-                }
-            }
-            XorTask::SortedTopK(k) => {
-                if w <= k {
-                    for &c in &cur[..(n - k)] {
-                        sat.add_fclause(&[c.neg()]);
-                    }
-                    for (i, &c) in cur.iter().enumerate().skip(n - k) {
-                        sat.add_fclause(&[if i < n - w { c.neg() } else { c }]);
-                    }
-                } else {
-                    for &c in &cur[(n - k)..n] {
-                        sat.add_fclause(&[c]);
-                    }
-                }
-            }
-            XorTask::Median => {
-                let mid = n >> 1;
-                if (n & 1) == 1 {
-                    sat.add_fclause(&[if w <= mid { cur[mid].neg() } else { cur[mid] }]);
-                } else if w < mid {
-                    sat.add_fclause(&[cur[mid - 1].neg()]);
-                    sat.add_fclause(&[cur[mid].neg()]);
-                } else if w > mid {
-                    sat.add_fclause(&[cur[mid - 1]]);
-                    sat.add_fclause(&[cur[mid]]);
-                }
-            }
-            XorTask::Trimmed(t) => {
-                if w <= n - t {
-                    for &c in &cur[..t] {
-                        sat.add_fclause(&[c.neg()]);
-                    }
-                }
-                if w >= t {
-                    for &c in &cur[(n - t)..n] {
-                        sat.add_fclause(&[c]);
-                    }
-                }
-            }
-        }
+        task.encode_postcond(n, sat, w, &cur);
     };
 
-    // Seed initial CEGIS vectors (deduplicated after hypercube prefix!)
     let mut seen: HashSet<u64> = HashSet::new();
-    let mut seed_vec = |sat: &mut Sat, x: u64| {
-        let key = if prefix.is_empty() {
-            x
-        } else {
-            eval_stride_u64(n, x, &prefix)
-        };
-        if seen.insert(key) {
-            add_vec(sat, x);
-        }
-    };
-
-    let weight_relevant = |w: usize| -> bool {
-        let mid = n >> 1;
-        match task {
-            XorTask::Sort => w >= 1 && w < n,
-            XorTask::TopK(k) => w == k,
-            XorTask::SortedTopK(k) => w >= 1 && w <= k,
-            XorTask::Median => {
-                if (n & 1) == 1 {
-                    w == mid || w == mid + 1
-                } else {
-                    w == mid - 1 || w == mid + 1
-                }
-            }
-            XorTask::Trimmed(t) => w == t || w == n - t,
-        }
-    };
-
     let mut seeded_any = false;
     if let Some((bsz, alt)) = cfg.prefix.block_info() {
-        // Exact O(#distinct states) enumeration of ALL block-sorted outputs (works up to N=64!)
-        if let Some(all_vecs) = enum_block_outputs(n, bsz, alt, weight_relevant, 800) {
-            for x in all_vecs {
-                seed_vec(&mut sat, x);
+        // enum_block_sorted_vecs already yields post-prefix outputs — zero prefix re-evaluation!
+        if let Some(all_vecs) =
+            enum_block_sorted_vecs(n, bsz, alt, |w| task.weight_ok(n, w), 800)
+        {
+            for post_x in all_vecs {
+                if seen.insert(post_x) {
+                    add_vec_post(&mut sat, post_x);
+                }
                 seeded_any = true;
             }
         }
-    } else if n <= 16 && cfg.prefix == StridePrefix::Hypercube {
-        // After the 4-layer hypercube on N=16, there are ONLY <= 167 distinct vectors total!
-        for x in 1u64..((1u64 << n) - 1) {
-            if weight_relevant(x.count_ones() as usize) {
-                seed_vec(&mut sat, x);
+    }
+
+    let mut seed_raw = |sat: &mut Sat, x_in: u64| {
+        let post_x = if prefix.is_empty() {
+            x_in
+        } else {
+            eval_stride_u64(n, x_in, &prefix)
+        };
+        if seen.insert(post_x) {
+            add_vec_post(sat, post_x);
+        }
+    };
+
+    if !seeded_any && n <= 16 && cfg.prefix == StridePrefix::Hypercube {
+        for x in 1u64..low_mask_u64(n) {
+            if task.weight_ok(n, x.count_ones() as usize) {
+                seed_raw(&mut sat, x);
                 seeded_any = true;
             }
         }
     }
 
     if !seeded_any {
-        // Smart diverse initial seeds for CEGIS
-        let mut rng: u64 = 0x517cc1b727220a95 ^ (n as u64);
-        let mut next_u64 = || {
-            rng ^= rng << 13;
-            rng ^= rng >> 7;
-            rng ^= rng << 17;
-            rng
-        };
+        let mut rng = Rng::new(0x517cc1b727220a95 ^ (n as u64));
         let target_ws: Vec<usize> = match task {
             XorTask::Sort => (1..n).collect(),
             XorTask::TopK(k) => vec![k],
             XorTask::SortedTopK(k) => (1..=k).collect(),
             XorTask::Median => {
                 let m = n >> 1;
-                if (n & 1) == 1 {
-                    vec![m, m + 1]
-                } else {
-                    vec![m - 1, m + 1]
-                }
+                if (n & 1) == 1 { vec![m, m + 1] } else { vec![m - 1, m + 1] }
             }
             XorTask::Trimmed(t) => vec![t, n - t],
         };
@@ -877,43 +589,29 @@ fn solve_stride_once(
                 let mut x = 0u64;
                 let mut cnt = 0;
                 while cnt < tw {
-                    let b = (next_u64() as usize) % n;
+                    let b = rng.usize(n);
                     if ((x >> b) & 1) == 0 {
                         x |= 1u64 << b;
                         cnt += 1;
                     }
                 }
-                seed_vec(&mut sat, x);
+                seed_raw(&mut sat, x);
             }
         }
     }
 
     let mut round = 0usize;
     loop {
+        if stop.as_ref().is_some_and(|s| s.load(Ordering::Relaxed)) || Instant::now() >= deadline {
+            return (SatOutcome::Timeout, round, seen.len());
+        }
+        let rem_ms = deadline.saturating_duration_since(Instant::now()).as_millis().max(1) as u64;
+        sat.set_timeout_ms(rem_ms);
         round += 1;
         match sat.solve() {
-            20 => {
-                if !quiet {
-                    println!(
-                        "=== RESULT ({:.2}s, {round} rounds, {} vecs): *** PROVEN UNSAT *** NO {} StrideNet at N={n}, D={depth}! ===",
-                        t0.elapsed().as_secs_f64(),
-                        seen.len(),
-                        task.name()
-                    );
-                }
-                return Some(false);
-            }
+            20 => return (SatOutcome::Unsat, round, seen.len()),
             10 => {}
-            _ => {
-                if !quiet {
-                    println!(
-                        "=== RESULT ({:.2}s, {round} rounds, {} vecs): TIMEOUT ===",
-                        t0.elapsed().as_secs_f64(),
-                        seen.len()
-                    );
-                }
-                return None;
-            }
+            _ => return (SatOutcome::Timeout, round, seen.len()),
         }
 
         let mut layers = prefix.clone();
@@ -952,61 +650,95 @@ fn solve_stride_once(
             });
         }
 
-        match verify_stride_exact(n, task, &layers) {
-            Ok(()) => {
-                let elapsed = t0.elapsed().as_secs_f64();
-                let json = format_stride_json(n, task, std_only, &layers);
-                let kind = if std_only { "std" } else { "dir" };
-                let fname = format!("{}_stride_{kind}_N{n}_D{depth}.json", task.name());
-                let path = cfg.out_dir.join(&fname);
-                let _ = std::fs::write(&path, &json);
-                let stride_seq: Vec<usize> = layers.iter().map(|l| l.stride).collect();
-                let ces: usize = layers
-                    .iter()
-                    .map(|l| l.active_lo.count_ones() as usize)
-                    .sum();
-                println!(
-                    "=== RESULT ({elapsed:.2}s, {round} rounds, {} vecs): *** VERIFIED 2^{n} SAT! *** {} StrideNet N={n} D={depth} L={ces} CKKS_rots={} strides={stride_seq:?} -> {} ===",
-                    seen.len(),
-                    task.name(),
-                    depth * 2,
-                    path.display()
-                );
-                return Some(true);
-            }
-            Err(bad) => {
+        let ver_ms = deadline.saturating_duration_since(Instant::now()).as_millis().max(1) as u64;
+        match verify_stride_exact(n, task, &layers, ver_ms, stop.as_ref()) {
+            MultiVerify::Valid => return (SatOutcome::Sat(layers), round, seen.len()),
+            MultiVerify::Timeout => return (SatOutcome::Timeout, round, seen.len()),
+            MultiVerify::Cex(bad) => {
                 for bx in bad {
-                    seed_vec(&mut sat, bx);
+                    seed_raw(&mut sat, bx);
                 }
             }
         }
     }
 }
 
+fn save_stride_winner(
+    cfg: &StrideForgeConfig,
+    layers: &[StrideLayer],
+    elapsed: f64,
+    round: usize,
+    vecs: usize,
+) {
+    let is_standard = layers.iter().all(|l| l.flip_lo == 0);
+    let json = format_stride_json(cfg.n, cfg.task, layers);
+    let kind = if is_standard { "std" } else { "dir" };
+    let fname = format!("{}_stride_{kind}_N{}_D{}.json", cfg.task.name(), cfg.n, cfg.depth);
+    let path = cfg.out_dir.join(&fname);
+    write_file_creating_parents(&path, &json).expect("write stride json");
+    let stride_seq: Vec<usize> = layers.iter().map(|l| l.stride).collect();
+    let ces: usize = layers.iter().map(|l| l.active_lo.count_ones() as usize).sum();
+    println!(
+        "=== RESULT ({elapsed:.2}s, {round} rounds, {vecs} vecs): *** VERIFIED 2^{} SAT! *** {} StrideNet N={} D={} L={ces} CKKS_rots={} strides={stride_seq:?} -> {} ===",
+        cfg.n,
+        cfg.task.name(),
+        cfg.n,
+        cfg.depth,
+        cfg.depth * 2,
+        path.display()
+    );
+}
+
 pub fn run_stride_forge(cfg: StrideForgeConfig) {
+    let t0 = Instant::now();
     if cfg.fixed_strides.is_some() || cfg.scan_trials == 0 {
-        solve_stride_once(&cfg, cfg.fixed_strides.as_deref(), false);
+        let deadline = Instant::now() + Duration::from_secs_f64(cfg.timeout_sec.max(0.001));
+        let (out, round, vecs) =
+            solve_stride_once(&cfg, cfg.fixed_strides.as_deref(), deadline, None, false);
+        match out {
+            SatOutcome::Sat(layers) => {
+                save_stride_winner(&cfg, &layers, t0.elapsed().as_secs_f64(), round, vecs);
+            }
+            SatOutcome::Unsat => {
+                println!(
+                    "=== RESULT ({:.2}s, {round} rounds, {vecs} vecs): *** PROVEN UNSAT *** NO {} StrideNet at N={}, D={}! ===",
+                    t0.elapsed().as_secs_f64(),
+                    cfg.task.name(),
+                    cfg.n,
+                    cfg.depth
+                );
+            }
+            SatOutcome::Timeout => {
+                println!(
+                    "=== RESULT ({:.2}s, {round} rounds, {vecs} vecs): TIMEOUT ===",
+                    t0.elapsed().as_secs_f64()
+                );
+            }
+        }
         return;
     }
 
+    let prefix = validate_stride_cfg(&cfg, None);
     let n = cfg.n;
-    let pref_len = build_prefix(n, cfg.prefix).len();
-    let d_rem = cfg.depth - pref_len;
-    let mut schedules: Vec<Vec<usize>> = Vec::new();
-    let mut rng: u64 = 0xabcdef1234567891 ^ (n as u64) ^ ((cfg.depth as u64) << 16);
-    let mut next_u64 = || {
-        rng ^= rng << 13;
-        rng ^= rng >> 7;
-        rng ^= rng << 17;
-        rng
-    };
+    let d_rem = cfg.depth - prefix.len();
+    if d_rem == 0 {
+        let deadline = Instant::now() + Duration::from_secs_f64(cfg.timeout_sec.max(0.001));
+        let (out, round, vecs) = solve_stride_once(&cfg, Some(&[]), deadline, None, false);
+        if let SatOutcome::Sat(layers) = out {
+            save_stride_winner(&cfg, &layers, t0.elapsed().as_secs_f64(), round, vecs);
+        }
+        return;
+    }
+
+    let mut schedules: Vec<Vec<usize>> = Vec::with_capacity(cfg.scan_trials);
+    let mut rng = Rng::new(0xabcdef1234567891 ^ (n as u64) ^ ((cfg.depth as u64) << 16));
     while schedules.len() < cfg.scan_trials {
         let mut sched = Vec::with_capacity(d_rem);
         let mut prev = 0usize;
         for _ in 0..d_rem {
             loop {
-                let d = 1 + ((next_u64() as usize) % (n - 1));
-                if d != prev {
+                let d = 1 + rng.usize(n - 1);
+                if d != prev || n == 2 {
                     sched.push(d);
                     prev = d;
                     break;
@@ -1021,58 +753,123 @@ pub fn run_stride_forge(cfg: StrideForgeConfig) {
         .unwrap_or(4)
         .min(schedules.len().max(1));
     println!(
-        "=== stride-forge SCAN {} (N={n}, D={}, d_rem={d_rem}, {} schedules, {:.1}s each, {threads} threads) ===",
+        "=== stride-forge SCAN {} (N={n}, D={}, d_rem={d_rem}, {} schedules, {:.1}s budget, {threads} threads) ===",
         cfg.task.name(),
         cfg.depth,
         schedules.len(),
         cfg.timeout_sec
     );
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-    let next_idx = AtomicUsize::new(0);
-    let found = AtomicBool::new(false);
     let unsat = AtomicUsize::new(0);
     let to = AtomicUsize::new(0);
-    let sched_ref = &schedules;
-    let cfg_ref = &cfg;
-    std::thread::scope(|s| {
-        for _ in 0..threads {
-            s.spawn(|| loop {
-                if found.load(Ordering::Relaxed) {
-                    break;
-                }
-                let idx = next_idx.fetch_add(1, Ordering::Relaxed);
-                if idx >= sched_ref.len() {
-                    break;
-                }
-                let sched = &sched_ref[idx];
-                match solve_stride_once(cfg_ref, Some(sched), true) {
-                    Some(true) => {
-                        if !found.swap(true, Ordering::SeqCst) {
-                            println!(
-                                "  [SCAN {}/{}] FOUND VERIFIED StrideNet on strides={sched:?}!",
-                                idx + 1,
-                                sched_ref.len()
-                            );
-                        }
-                        break;
-                    }
-                    Some(false) => {
-                        unsat.fetch_add(1, Ordering::Relaxed);
-                    }
-                    None => {
-                        to.fetch_add(1, Ordering::Relaxed);
-                    }
-                }
-            });
+    let total_timeout = (cfg.timeout_sec.ceil() as u64).max(1);
+    let winner = parallel_scan_schedules(schedules.len(), threads, total_timeout, |idx, stop, deadline| {
+        let sched = &schedules[idx];
+        let (out, round, vecs) =
+            solve_stride_once(&cfg, Some(sched), deadline, Some(Arc::clone(stop)), true);
+        match out {
+            SatOutcome::Sat(layers) => Some((idx, layers, round, vecs)),
+            SatOutcome::Unsat => {
+                unsat.fetch_add(1, Ordering::Relaxed);
+                None
+            }
+            SatOutcome::Timeout => {
+                to.fetch_add(1, Ordering::Relaxed);
+                None
+            }
         }
     });
-    if !found.load(Ordering::Relaxed) {
+
+    if let Some((idx, layers, round, vecs)) = winner {
+        println!(
+            "  [SCAN {}/{}] FOUND VERIFIED StrideNet on strides={:?}!",
+            idx + 1,
+            schedules.len(),
+            schedules[idx]
+        );
+        save_stride_winner(&cfg, &layers, t0.elapsed().as_secs_f64(), round, vecs);
+    } else {
         println!(
             "=== SCAN DONE {} (N={n}, D={}): 0 SAT ({} UNSAT, {} timeout) ===",
             cfg.task.name(),
             cfg.depth,
             unsat.load(Ordering::Relaxed),
             to.load(Ordering::Relaxed)
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_stride_trimmed_terminates_and_verifies() {
+        // Previously caused infinite CEGIS loop because w <= t and w >= n-t clauses were missing!
+        let cfg = StrideForgeConfig {
+            n: 6,
+            task: XorTask::Trimmed(2),
+            depth: 4,
+            std_only: true,
+            prefix: StridePrefix::None,
+            fixed_strides: None,
+            scan_trials: 0,
+            timeout_sec: 15.0,
+            out_dir: PathBuf::from("/tmp/sf_stride_test_unused"),
+        };
+        let deadline = Instant::now() + Duration::from_secs(15);
+        let (out, rounds, _) = solve_stride_once(&cfg, None, deadline, None, true);
+        let layers = match out {
+            SatOutcome::Sat(l) => l,
+            other => panic!("expected SAT for Trimmed(2) N=6 D=4, got {:?}", other.is_unsat()),
+        };
+        assert!(rounds < 50, "CEGIS took too many rounds ({rounds})");
+        assert!(matches!(
+            verify_stride_exact(6, XorTask::Trimmed(2), &layers, 5_000, None),
+            MultiVerify::Valid
+        ));
+    }
+
+    #[test]
+    fn test_stride_std_alternating_prefix_truthful_label() {
+        // Alternating Sorted2 prefix has flip_lo != 0, so even with std_only=true JSON MUST say standard: false.
+        let cfg_alt = StrideForgeConfig {
+            n: 4,
+            task: XorTask::Sort,
+            depth: 3,
+            std_only: true,
+            prefix: StridePrefix::Sorted2,
+            fixed_strides: None,
+            scan_trials: 0,
+            timeout_sec: 10.0,
+            out_dir: PathBuf::from("/tmp/sf_stride_test_unused"),
+        };
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let (out, _, _) = solve_stride_once(&cfg_alt, None, deadline, None, true);
+        let layers = out.into_option().expect("Sort N=4 D=3 with Sorted2 prefix should be SAT");
+        let json = format_stride_json(4, XorTask::Sort, &layers);
+        assert!(
+            json.contains("\"standard\": false"),
+            "alternating prefix must not be labeled standard=true:\n{json}"
+        );
+
+        // Pure standard (no alternating prefix) MUST say standard: true.
+        let cfg_std = StrideForgeConfig {
+            n: 4,
+            task: XorTask::Sort,
+            depth: 3,
+            std_only: true,
+            prefix: StridePrefix::None,
+            fixed_strides: None,
+            scan_trials: 0,
+            timeout_sec: 10.0,
+            out_dir: PathBuf::from("/tmp/sf_stride_test_unused"),
+        };
+        let (out2, _, _) = solve_stride_once(&cfg_std, None, deadline, None, true);
+        let layers2 = out2.into_option().expect("Sort N=4 D=3 std should be SAT");
+        let json2 = format_stride_json(4, XorTask::Sort, &layers2);
+        assert!(
+            json2.contains("\"standard\": true"),
+            "pure standard net must be labeled standard=true:\n{json2}"
         );
     }
 }

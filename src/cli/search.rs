@@ -1,6 +1,6 @@
 //! Search, SAT synthesis, proving, cross-pollination, export, and verification subcommands.
 
-use super::{load_layered, parse_mode, thread_count, verify_exact_cg64, ArgCursor};
+use super::{load_layered, parse_mode, thread_count, ArgCursor};
 use crate::forge::dpx::{load_dpx_json, verify_dpx_exhaustive};
 use crate::network::{compute_depth, load_json, nw_to_ops, save_json, write_gpu_bin, Mode, CE};
 #[cfg(feature = "sat")]
@@ -9,7 +9,7 @@ use crate::sat::verify_cadical_exact;
 use crate::search::cegis_surf::{run_cegis_surf, CegisSurfConfig};
 use crate::search::super_sat::{synthesize_from_prefix, SuperSatConfig};
 use crate::search::xpollinate::{best_wire_fix_reduction, sat_prune_redundant};
-use crate::verify::cluster::compute_prefix_outputs_u64;
+use crate::verify::cluster::{compute_prefix_outputs_u64, verify_selection_cg64};
 use crate::verify::surf64::{run_surf64, Surf64Config};
 use std::path::PathBuf;
 
@@ -54,10 +54,24 @@ pub fn cmd_surf(args: &[String]) {
 
     let (prefix, seed_ops) = if !seeds.is_empty() {
         let plen = prefix_len.unwrap_or(0);
-        let pref = load_layered(&seeds[0], n)[..plen].to_vec();
+        let first = load_layered(&seeds[0], n);
+        assert!(
+            plen <= first.len(),
+            "--prefix-len {plen} exceeds seed length {}",
+            first.len()
+        );
+        let pref = first[..plen].to_vec();
         let sops = seeds
             .iter()
-            .map(|sf| nw_to_ops(n, &load_layered(sf, n)[plen..], sym))
+            .map(|sf| {
+                let flat = load_layered(sf, n);
+                assert!(
+                    plen <= flat.len(),
+                    "--prefix-len {plen} exceeds seed `{sf}` length {}",
+                    flat.len()
+                );
+                nw_to_ops(n, &flat[plen..], sym)
+            })
             .collect();
         (pref, sops)
     } else {
@@ -135,6 +149,11 @@ pub fn cmd_cegis_surf(args: &[String]) {
     );
 
     let flat = load_layered(&seed_file, n);
+    assert!(
+        prefix_len <= flat.len(),
+        "--prefix-len {prefix_len} exceeds seed length {}",
+        flat.len()
+    );
     let prefix = flat[..prefix_len].to_vec();
     let seed_ops = nw_to_ops(n, &flat[prefix_len..], sym);
 
@@ -188,7 +207,13 @@ pub fn cmd_super_sat(args: &[String]) {
         sym = false;
     }
 
+    assert!(!seed_file.is_empty(), "super-sat requires --seed <file.json>");
     let flat = load_layered(&seed_file, n);
+    assert!(
+        plen <= flat.len(),
+        "--prefix-len {plen} exceeds seed length {}",
+        flat.len()
+    );
     let pref = &flat[..plen];
     let (s1, s2) =
         compute_prefix_outputs_u64(n, mode, sym, pref, 500_000).expect("prefix image too large");
@@ -311,9 +336,20 @@ pub fn cmd_xpollinate(args: &[String]) {
         save_json(out_dir.join(fname), net.n, &pruned);
     }
 
-    if mode == Mode::Sort || net.n.is_multiple_of(2) {
+    let can_wire_fix = match mode {
+        Mode::Sort => net.n >= 2,
+        Mode::Median => net.n >= 2 && net.n.is_multiple_of(2),
+        Mode::TopK(k) => k + 1 < net.n,
+        Mode::Trimmed(_) => false,
+    };
+    if can_wire_fix {
         let (rl, rd, red) = best_wire_fix_reduction(net.n, mode, &pruned, true);
-        let ok_r = verify_cadical_exact(net.n - 1, mode, &red, 10_000);
+        let ok_r = if mode != Mode::Sort {
+            verify_selection_cg64(net.n - 1, mode, &red)
+                .or_else(|| verify_cadical_exact(net.n - 1, mode, &red, 10_000))
+        } else {
+            verify_cadical_exact(net.n - 1, mode, &red, 10_000)
+        };
         println!(
             "  [2] wire-fix N={} -> N={}: ({}, {}) verified={:?}",
             net.n,
@@ -327,7 +363,7 @@ pub fn cmd_xpollinate(args: &[String]) {
             save_json(out_dir.join(fname), net.n - 1, &red);
         }
     } else {
-        println!("  [2] wire-fix skipped (odd-N median pins 1 wire; even N-1 requires 2)");
+        println!("  [2] wire-fix skipped (not sound for {mode:?} at N={})", net.n);
     }
 
     if mode == Mode::Sort {
@@ -374,8 +410,14 @@ pub fn cmd_export(args: &[String]) {
         sym = false;
     }
 
+    assert!(!seed_file.is_empty(), "export requires --seed <file.json>");
     let flat = load_layered(&seed_file, n);
     let plen = plen_opt.unwrap_or(0);
+    assert!(
+        plen <= flat.len(),
+        "--prefix-len {plen} exceeds seed length {}",
+        flat.len()
+    );
     let pref = &flat[..plen];
     let seed_ops = nw_to_ops(n, &flat[plen..], sym);
     let (s1, s2) =
@@ -391,8 +433,11 @@ pub fn cmd_export(args: &[String]) {
 }
 
 pub fn cmd_verify(args: &[String]) {
-    if args[2] == "dpx" {
-        let net = load_dpx_json(&args[3]);
+    let mut cur = ArgCursor::new(args, 2);
+    let mode_str = cur.next_str();
+    let path = cur.next_str();
+    if mode_str == "dpx" {
+        let net = load_dpx_json(path);
         match verify_dpx_exhaustive(&net) {
             Ok((d, insns, s3, s2)) => {
                 println!(
@@ -412,13 +457,13 @@ pub fn cmd_verify(args: &[String]) {
         }
         return;
     }
-    let mode = parse_mode(&args[2]);
-    let net = load_json(&args[3]);
+    let mode = parse_mode(mode_str);
+    let net = load_json(path);
     let l = net.nw.len();
     let d = compute_depth(&net.nw);
 
     if matches!(mode, Mode::Median | Mode::TopK(_) | Mode::Trimmed(_)) {
-        if let Some(ok) = verify_exact_cg64(net.n, mode, &net.nw) {
+        if let Some(ok) = verify_selection_cg64(net.n, mode, &net.nw) {
             if ok {
                 println!("EXACT_CG64_PASS: {:?} N={} L={} D={}", mode, net.n, l, d);
                 return;
@@ -437,9 +482,12 @@ pub fn cmd_verify(args: &[String]) {
             eprintln!("FAIL (SAT counterexample): invalid {:?} network", mode);
             std::process::exit(1);
         }
-        None => println!(
-            "SKIP (timeout or sat disabled): {:?} N={} L={} D={}",
-            mode, net.n, l, d
-        ),
+        None => {
+            eprintln!(
+                "FAIL (SAT timeout or sat feature disabled): {:?} N={} L={} D={}",
+                mode, net.n, l, d
+            );
+            std::process::exit(1);
+        }
     }
 }

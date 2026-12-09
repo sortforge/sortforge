@@ -1,16 +1,15 @@
-//! Exact `u64` connected-component output enumerator (`N <= 64`, Sort & Median)
-//! with Hamming weight-window reachability pruning during every cluster merge.
+//! Exact `u64` connected-component output enumerator (`N <= 64`, Sort, Median, TopK, Trimmed)
+//! with cached Hamming-weight histograms (`O(64)` merge estimation) and reachability pruning.
 
-use crate::network::{rev_comp_u64, sorted_target_u64, Mode, CE};
+use crate::network::{rev_comp_u64, sorted_target_u64, split_layers, Mode, CE};
 
-/// Linear-time comparator application on a sorted, deduplicated slice of `u64` bitvectors
-/// reusing caller-provided scratch buffers to eliminate per-CE heap allocations.
-pub fn apply_ce_sorted_bufs(
+fn apply_ce_sorted_core(
     patterns: &mut Vec<u64>,
     ce: CE,
     swapped: &mut Vec<u64>,
     kept: &mut Vec<u64>,
     res: &mut Vec<u64>,
+    mut wt_counts: Option<&mut [u32; 65]>,
 ) {
     let p = 1u64 << ce.i;
     let q = 1u64 << ce.j;
@@ -33,6 +32,15 @@ pub fn apply_ce_sorted_bufs(
     let (mut i, mut j) = (0usize, 0usize);
     let mut last = u64::MAX;
     let mut has_last = false;
+    let mut push_or_dec = |v: u64| {
+        if !has_last || v != last {
+            res.push(v);
+            last = v;
+            has_last = true;
+        } else if let Some(ref mut wc) = wt_counts {
+            wc[v.count_ones() as usize] -= 1;
+        }
+    };
     while i < kept.len() && j < swapped.len() {
         let v = if kept[i] < swapped[j] {
             let x = kept[i];
@@ -43,27 +51,28 @@ pub fn apply_ce_sorted_bufs(
             j += 1;
             x
         };
-        if !has_last || v != last {
-            res.push(v);
-            last = v;
-            has_last = true;
-        }
+        push_or_dec(v);
     }
     for &v in &kept[i..] {
-        if !has_last || v != last {
-            res.push(v);
-            last = v;
-            has_last = true;
-        }
+        push_or_dec(v);
     }
     for &v in &swapped[j..] {
-        if !has_last || v != last {
-            res.push(v);
-            last = v;
-            has_last = true;
-        }
+        push_or_dec(v);
     }
     std::mem::swap(patterns, res);
+}
+
+/// Linear-time comparator application on a sorted, deduplicated slice of `u64` bitvectors
+/// reusing caller-provided scratch buffers to eliminate per-CE heap allocations.
+#[cfg(feature = "sat")]
+pub fn apply_ce_sorted_bufs(
+    patterns: &mut Vec<u64>,
+    ce: CE,
+    swapped: &mut Vec<u64>,
+    kept: &mut Vec<u64>,
+    res: &mut Vec<u64>,
+) {
+    apply_ce_sorted_core(patterns, ce, swapped, kept, res, None);
 }
 
 /// Exact connected-component output tracker (`N <= 64`).
@@ -72,6 +81,7 @@ pub fn apply_ce_sorted_bufs(
 struct ClusterGroup64 {
     n: usize,
     clusters: Vec<Vec<u64>>,
+    wt_counts: Vec<[u32; 65]>,
     masks: Vec<u64>,
     owner: Vec<usize>,
     wt_range: Option<(usize, usize)>,
@@ -84,9 +94,13 @@ struct ClusterGroup64 {
 
 impl ClusterGroup64 {
     pub fn new(n: usize) -> Self {
+        let mut init_wc = [0u32; 65];
+        init_wc[0] = 1;
+        init_wc[1] = 1;
         Self {
             n,
             clusters: (0..n).map(|k| vec![0u64, 1u64 << k]).collect(),
+            wt_counts: vec![init_wc; n],
             masks: (0..n).map(|k| 1u64 << k).collect(),
             owner: (0..n).collect(),
             wt_range: None,
@@ -117,6 +131,8 @@ impl ClusterGroup64 {
         Some((w_lo, w_hi, rem, w_lo.saturating_sub(rem), w_hi.min(cw)))
     }
 
+    /// `O(64)` exact post-merge cluster size estimate using cached Hamming-weight histograms.
+    #[inline]
     fn est_merge_size(&self, ci: usize, cj: usize) -> u128 {
         let cw1 = self.masks[ci].count_ones() as usize;
         let cw2 = self.masks[cj].count_ones() as usize;
@@ -124,13 +140,8 @@ impl ClusterGroup64 {
             return (self.clusters[ci].len() as u128)
                 .saturating_mul(self.clusters[cj].len() as u128);
         };
-        let (mut h1, mut h2) = ([0u128; 65], [0u128; 65]);
-        for &x in &self.clusters[ci] {
-            h1[x.count_ones() as usize] += 1;
-        }
-        for &x in &self.clusters[cj] {
-            h2[x.count_ones() as usize] += 1;
-        }
+        let h1 = &self.wt_counts[ci];
+        let h2 = &self.wt_counts[cj];
         let mut tot = 0u128;
         for (w1, &c1) in h1[..=cw1].iter().enumerate() {
             if c1 == 0 {
@@ -138,10 +149,14 @@ impl ClusterGroup64 {
             }
             let lo2 = min_w.saturating_sub(w1);
             let hi2 = max_w.saturating_sub(w1).min(cw2);
+            if lo2 > hi2 {
+                continue;
+            }
+            let c1 = c1 as u128;
             for (off, &c2) in h2[lo2..=hi2].iter().enumerate() {
                 let w = w1 + lo2 + off;
                 if w >= min_w && w <= max_w {
-                    tot = tot.saturating_add(c1.saturating_mul(c2));
+                    tot = tot.saturating_add(c1.saturating_mul(c2 as u128));
                 }
             }
         }
@@ -171,6 +186,7 @@ impl ClusterGroup64 {
             let p1 = std::mem::take(&mut self.clusters[ci]);
             let p2 = std::mem::take(&mut self.clusters[cj]);
             let mut merged = Vec::with_capacity(est as usize);
+            let mut new_wc = [0u32; 65];
 
             if let Some((w_lo, w_hi, rem, min_w, max_w)) = self.window_bounds(cw1 + cw2) {
                 let mut b1 = vec![Vec::new(); cw1 + 1];
@@ -187,6 +203,9 @@ impl ClusterGroup64 {
                     }
                     let lo2 = min_w.saturating_sub(w1);
                     let hi2 = max_w.saturating_sub(w1).min(cw2);
+                    if lo2 > hi2 {
+                        continue;
+                    }
                     for (off, s2) in b2[lo2..=hi2].iter().enumerate() {
                         let w = w1 + lo2 + off;
                         if w < min_w || w > max_w || s2.is_empty() {
@@ -196,6 +215,7 @@ impl ClusterGroup64 {
                         if rem == 0 && w_hi == w_lo + 2 && w == w_lo + 1 {
                             continue;
                         }
+                        new_wc[w] += (s1.len() * s2.len()) as u32;
                         for &a in s1 {
                             for &b in s2 {
                                 merged.push(a | b);
@@ -204,6 +224,18 @@ impl ClusterGroup64 {
                     }
                 }
             } else {
+                for w1 in 0..=cw1 {
+                    let c1 = self.wt_counts[ci][w1];
+                    if c1 == 0 {
+                        continue;
+                    }
+                    for w2 in 0..=cw2 {
+                        let c2 = self.wt_counts[cj][w2];
+                        if c2 != 0 {
+                            new_wc[w1 + w2] += c1 * c2;
+                        }
+                    }
+                }
                 for &a in &p1 {
                     for &b in &p2 {
                         merged.push(a | b);
@@ -212,13 +244,16 @@ impl ClusterGroup64 {
             }
             merged.sort_unstable();
             self.clusters[ci] = merged;
+            self.wt_counts[ci] = new_wc;
+            self.wt_counts[cj] = [0u32; 65];
         }
-        apply_ce_sorted_bufs(
+        apply_ce_sorted_core(
             &mut self.clusters[ci],
             ce,
             &mut self.scratch_swapped,
             &mut self.scratch_kept,
             &mut self.scratch_res,
+            Some(&mut self.wt_counts[ci]),
         );
     }
 
@@ -346,7 +381,17 @@ impl ClusterGroup64 {
     }
 }
 
-/// Compute exact filtered prefix output states for `N <= 64` (Sort or Median).
+/// True iff every parallel layer of `prefix` is closed under antipodal mirror `(i,j) <-> (n-1-j,n-1-i)`.
+fn is_prefix_mirror_sym(n: usize, prefix: &[CE]) -> bool {
+    split_layers(prefix).iter().all(|layer| {
+        layer.iter().all(|&c| {
+            let mirror = CE::new(n - 1 - c.j as usize, n - 1 - c.i as usize);
+            layer.contains(&mirror)
+        })
+    })
+}
+
+/// Compute exact filtered prefix output states for `N <= 64` (Sort, Median, TopK, Trimmed).
 pub fn compute_prefix_outputs_u64(
     n: usize,
     mode: Mode,
@@ -354,6 +399,7 @@ pub fn compute_prefix_outputs_u64(
     prefix: &[CE],
     max_states: usize,
 ) -> Option<(Vec<u64>, Vec<u64>)> {
+    assert!((2..=64).contains(&n), "compute_prefix_outputs_u64 requires 2 <= N <= 64, got {n}");
     match mode {
         Mode::Sort => {
             let mut cg = ClusterGroup64::new(n);
@@ -363,7 +409,7 @@ pub fn compute_prefix_outputs_u64(
             }
             let states = cg.materialize_all(max_states)?;
             let is_sym = sym
-                && n % 2 == 0
+                && n.is_multiple_of(2)
                 && states
                     .iter()
                     .all(|&x| states.binary_search(&rev_comp_u64(n, x)).is_ok());
@@ -381,10 +427,11 @@ pub fn compute_prefix_outputs_u64(
         }
         Mode::Median => {
             let m = n / 2;
-            let (w_lo, w_hi, need_hi) = if n % 2 == 1 {
+            let (w_lo, w_hi, need_hi) = if !n.is_multiple_of(2) {
                 (m, m + 1, true)
             } else {
-                (m - 1, m + 1, !sym)
+                // Only omit `w_hi` when `prefix` is provably mirror-symmetric!
+                (m - 1, m + 1, !(sym && is_prefix_mirror_sym(n, prefix)))
             };
             let cap = max_states.saturating_mul(20).max(40_000_000);
             let mut cg = ClusterGroup64::new_weight_windowed(
@@ -420,7 +467,7 @@ pub fn compute_prefix_outputs_u64(
             assert!(t > 0 && 2 * t < n, "Trimmed requires 0 < 2*t < n");
             let w_lo = t;
             let w_hi = n - t;
-            let need_hi = !sym;
+            let need_hi = !(sym && is_prefix_mirror_sym(n, prefix));
             let cap = max_states.saturating_mul(20).max(40_000_000);
             let mut cg_lo = ClusterGroup64::new_weight_windowed(n, w_lo, w_lo, cap);
             cg_lo.apply_prefix(prefix);
@@ -440,5 +487,92 @@ pub fn compute_prefix_outputs_u64(
             };
             Some((s1, s2))
         }
+    }
+}
+
+/// Exact connected-component verification for selection networks (`Median`, `TopK`, `Trimmed`, `N <= 64`).
+/// Returns `Some(true)` on exact pass, `Some(false)` on counterexample, or `None` on overflow/`Sort`.
+pub fn verify_selection_cg64(n: usize, mode: Mode, nw: &[CE]) -> Option<bool> {
+    if n > 64 || mode == Mode::Sort {
+        return None;
+    }
+    let (s1, s2) = compute_prefix_outputs_u64(n, mode, false, nw, 2_000_000)?;
+    match mode {
+        Mode::Median => {
+            if s1.is_empty() || s2.is_empty() {
+                return Some(false);
+            }
+            let m = n / 2;
+            let ok = if !n.is_multiple_of(2) {
+                s1.iter().all(|&x| ((x >> m) & 1) == 0) && s2.iter().all(|&x| ((x >> m) & 1) == 1)
+            } else {
+                s1.iter()
+                    .all(|&x| ((x >> (m - 1)) & 1) == 0 && ((x >> m) & 1) == 0)
+                    && s2
+                        .iter()
+                        .all(|&x| ((x >> (m - 1)) & 1) == 1 && ((x >> m) & 1) == 1)
+            };
+            Some(ok)
+        }
+        Mode::TopK(k) => {
+            if s1.is_empty() {
+                return Some(false);
+            }
+            let target = (((1u128 << k) - 1) << (n - k)) as u64;
+            Some(s1.iter().all(|&x| x == target))
+        }
+        Mode::Trimmed(t) => {
+            if s1.is_empty() || s2.is_empty() {
+                return Some(false);
+            }
+            let top_target = (((1u128 << t) - 1) << (n - t)) as u64;
+            let bot_mask = ((1u128 << t) - 1) as u64;
+            let mid_hi = (((1u128 << (n - t)) - 1) << t) as u64;
+            let ok1 = s1.iter().all(|&x| x == top_target);
+            let ok2 = s2
+                .iter()
+                .all(|&x| (x & bot_mask) == 0 && (x & mid_hi) == mid_hi);
+            Some(ok1 && ok2)
+        }
+        Mode::Sort => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_cached_wt_counts_exact_and_asymmetric_prefix_sym() {
+        let n = 8;
+        // Asymmetric prefix: (0, 2) without its mirror (5, 7)
+        let asym_pref = vec![CE::new(0, 1), CE::new(0, 2), CE::new(3, 5)];
+        let mut cg = ClusterGroup64::new_weight_windowed(n, 3, 5, 1_000_000);
+        cg.apply_prefix(&asym_pref);
+        for k in 0..n {
+            if cg.masks[k] == 0 {
+                continue;
+            }
+            let mut ref_wc = [0u32; 65];
+            for &x in &cg.clusters[k] {
+                ref_wc[x.count_ones() as usize] += 1;
+            }
+            assert_eq!(cg.wt_counts[k], ref_wc, "wt_counts mismatch on cluster {k}");
+        }
+
+        // Even-N Median and Trimmed with sym=true MUST keep s2 for an asymmetric prefix!
+        let (s1_m, s2_m) =
+            compute_prefix_outputs_u64(n, Mode::Median, true, &asym_pref, 100_000).unwrap();
+        assert!(!s1_m.is_empty() && !s2_m.is_empty());
+
+        let (s1_t, s2_t) =
+            compute_prefix_outputs_u64(n, Mode::Trimmed(2), true, &asym_pref, 100_000).unwrap();
+        assert!(!s1_t.is_empty() && !s2_t.is_empty());
+
+        // Symmetric prefix CAN omit s2 when sym=true!
+        let sym_pref = vec![CE::new(0, 1), CE::new(6, 7), CE::new(2, 3), CE::new(4, 5)];
+        let (s1_ms, s2_ms) =
+            compute_prefix_outputs_u64(n, Mode::Median, true, &sym_pref, 100_000).unwrap();
+        assert!(!s1_ms.is_empty() && s2_ms.is_empty());
     }
 }

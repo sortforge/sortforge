@@ -9,9 +9,14 @@
 //!
 //! Supports `Sort`, `Median`, `TopK(k)` (unordered MoE routing), `SortedTopK(k)`, and `Trimmed(t)`.
 
-use crate::network::BASIS_64;
+use crate::forge::common::{low_mask_u64, parallel_scan_schedules, scan_exhaustive_64, SatOutcome};
+use crate::json::write_file_creating_parents;
+use crate::network::Rng;
 use crate::sat::{FLit, Sat};
-use std::time::Instant;
+use std::collections::HashSet;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum XorTask {
@@ -51,6 +56,107 @@ impl XorTask {
             XorTask::Trimmed(t) => format!("Trimmed{t}"),
         }
     }
+
+    pub(crate) fn validate(self, n: usize) {
+        assert!((2..=64).contains(&n), "XorTask requires 2 <= N <= 64, got {n}");
+        match self {
+            XorTask::Sort | XorTask::Median => {}
+            XorTask::TopK(k) | XorTask::SortedTopK(k) => {
+                assert!(k > 0 && k < n, "TopK({k}) requires 1 <= k < N={n}");
+            }
+            XorTask::Trimmed(t) => {
+                assert!(t > 0 && 2 * t <= n, "Trimmed({t}) requires 1 <= t and 2*t <= N={n}");
+            }
+        }
+    }
+
+    pub(crate) fn weight_ok(self, n: usize, w: usize) -> bool {
+        let mid = n >> 1;
+        match self {
+            XorTask::Sort => w >= 1 && w < n,
+            XorTask::TopK(k) => w == k,
+            XorTask::SortedTopK(k) => w >= 1 && w <= k,
+            XorTask::Median => {
+                if (n & 1) == 1 {
+                    w == mid || w == mid + 1
+                } else {
+                    w == mid - 1 || w == mid + 1
+                }
+            }
+            XorTask::Trimmed(t) => w == t || w == n - t,
+        }
+    }
+
+    /// Encode exact output postcondition on `out[0..n]` for an input of Hamming weight `w`.
+    pub(crate) fn encode_postcond(self, n: usize, sat: &mut Sat, w: usize, out: &[FLit]) {
+        match self {
+            XorTask::Sort => {
+                for (i, &lit) in out.iter().enumerate().take(n) {
+                    sat.add_fclause(&[if i < n - w { lit.neg() } else { lit }]);
+                }
+            }
+            XorTask::Median => {
+                let mid = n >> 1;
+                if (n & 1) == 1 {
+                    sat.add_fclause(&[if w <= mid { out[mid].neg() } else { out[mid] }]);
+                } else if w < mid {
+                    sat.add_fclause(&[out[mid - 1].neg()]);
+                    sat.add_fclause(&[out[mid].neg()]);
+                } else if w > mid {
+                    sat.add_fclause(&[out[mid - 1]]);
+                    sat.add_fclause(&[out[mid]]);
+                }
+            }
+            XorTask::TopK(k) => {
+                if w <= k {
+                    for &lit in out.iter().take(n - k) {
+                        sat.add_fclause(&[lit.neg()]);
+                    }
+                }
+                if w >= k {
+                    for &lit in out.iter().take(n).skip(n - k) {
+                        sat.add_fclause(&[lit]);
+                    }
+                }
+            }
+            XorTask::SortedTopK(k) => {
+                if w <= k {
+                    for &lit in out.iter().take(n - k) {
+                        sat.add_fclause(&[lit.neg()]);
+                    }
+                    for (i, &lit) in out.iter().enumerate().take(n).skip(n - k) {
+                        sat.add_fclause(&[if i < n - w { lit.neg() } else { lit }]);
+                    }
+                } else {
+                    for &lit in out.iter().take(n).skip(n - k) {
+                        sat.add_fclause(&[lit]);
+                    }
+                }
+            }
+            XorTask::Trimmed(t) => {
+                if w <= n - t {
+                    for &lit in out.iter().take(t) {
+                        sat.add_fclause(&[lit.neg()]);
+                    }
+                }
+                if w >= n - t {
+                    for &lit in out.iter().take(n).skip(t) {
+                        sat.add_fclause(&[lit]);
+                    }
+                }
+                if w >= t {
+                    for &lit in out.iter().take(n).skip(n - t) {
+                        sat.add_fclause(&[lit]);
+                    }
+                }
+                if w <= t {
+                    for &lit in out.iter().take(n - t) {
+                        sat.add_fclause(&[lit.neg()]);
+                    }
+                }
+            }
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -60,139 +166,48 @@ struct XorLayer {
     dir_mask: u64,
 }
 
+/// Bit-parallel 64-lane validity mask for `sorted_blocks` and `stream_k` input preconditions.
 #[inline]
-fn eval_xor_u64(n: usize, mut x: u64, layers: &[XorLayer]) -> u64 {
-    for ly in layers {
-        let mut y = 0u64;
-        for i in 0..n {
-            let j = i ^ ly.mask;
-            let bi = (x >> i) & 1;
-            let bj = (x >> j) & 1;
-            let out = if ((ly.dir_mask >> i) & 1) != 0 {
-                bi | bj
-            } else {
-                bi & bj
-            };
-            y |= out << i;
-        }
-        x = y;
-    }
-    x
-}
-
-/// Check if a single Boolean input `x` produces a valid output for `task`.
-#[inline]
-fn check_output_ok(n: usize, task: XorTask, x: u64, y: u64) -> bool {
-    let w = x.count_ones() as usize;
-    match task {
-        XorTask::Sort => {
-            // Expected sorted: 0^(n-w) 1^w
-            let expected = if w == 0 {
-                0u64
-            } else if w == 64 {
-                u64::MAX
-            } else {
-                ((1u64 << w) - 1) << (n - w)
-            };
-            y == expected
-        }
-        XorTask::Median => {
-            let mid = n >> 1;
-            if (n & 1) == 1 {
-                let want = if w > mid { 1 } else { 0 };
-                ((y >> mid) & 1) == want
-            } else if w < mid {
-                (((y >> (mid - 1)) | (y >> mid)) & 1) == 0
-            } else if w > mid {
-                (((y >> (mid - 1)) & (y >> mid)) & 1) == 1
-            } else {
-                true
-            }
-        }
-        XorTask::TopK(k) => {
-            // Unordered top-k land in lanes (n-k)..n:
-            // if w <= k: all lanes 0..(n-k) must be 0
-            // if w >= k: all lanes (n-k)..n must be 1
-            let lo_mask = (1u64 << (n - k)) - 1;
-            let hi_mask = if n == 64 {
-                u64::MAX ^ lo_mask
-            } else {
-                ((1u64 << n) - 1) ^ lo_mask
-            };
-            if w <= k && (y & lo_mask) != 0 {
-                return false;
-            }
-            if w >= k && (y & hi_mask) != hi_mask {
-                return false;
-            }
-            true
-        }
-        XorTask::SortedTopK(k) => {
-            // Top-k lanes (n-k)..n are sorted: lane i (i >= n-k) must equal 1 iff i >= n - w
-            for i in (n - k)..n {
-                let want = if i >= n - w { 1u64 } else { 0u64 };
-                if ((y >> i) & 1) != want {
-                    return false;
-                }
-            }
-            true
-        }
-        XorTask::Trimmed(t) => {
-            // Bottom t in 0..t, top t in (n-t)..n
-            let bot_mask = (1u64 << t) - 1;
-            let top_mask = ((1u64 << t) - 1) << (n - t);
-            if w <= n - t && (y & bot_mask) != 0 {
-                return false;
-            }
-            if w >= t && (y & top_mask) != top_mask {
-                return false;
-            }
-            true
-        }
-    }
-}
-
-/// Check whether binary input `x` satisfies the input precondition (`sorted_blocks` or `stream_k`).
-fn input_satisfies_precond(n: usize, x: u64, sorted_blocks: usize, stream_k: usize) -> bool {
+fn precond_valid_64(n: usize, inp: &[u64], sorted_blocks: usize, stream_k: usize) -> u64 {
+    let mut bad = 0u64;
     if sorted_blocks > 1 {
-        let nb = n / sorted_blocks;
-        for b in 0..nb {
-            let base = b * sorted_blocks;
-            let desc = (b & 1) == 1;
+        for b in 0..(n / sorted_blocks) {
+            let (base, desc) = (b * sorted_blocks, (b & 1) == 1);
             for i in 0..(sorted_blocks - 1) {
-                let a = (x >> (base + i)) & 1;
-                let c = (x >> (base + i + 1)) & 1;
-                if (!desc && a > c) || (desc && a < c) {
-                    return false;
-                }
+                bad |= if desc {
+                    !inp[base + i] & inp[base + i + 1]
+                } else {
+                    inp[base + i] & !inp[base + i + 1]
+                };
             }
         }
     }
     if stream_k > 1 {
         for i in 0..(stream_k - 1) {
-            if ((x >> i) & 1) > ((x >> (i + 1)) & 1) {
-                return false;
-            }
+            bad |= inp[i] & !inp[i + 1];
         }
     }
-    true
+    !bad
 }
 
-/// Enumerate all binary vectors with `n / bsz` alternating sorted blocks whose total weight
-/// passes `weight_ok`, up to `limit` vectors.
-fn enum_block_sorted_vecs(
+/// Enumerate all binary vectors with `n / bsz` sorted blocks (alternating asc/desc if `alternating`,
+/// else all ascending) whose total Hamming weight passes `weight_ok`, up to `limit` vectors.
+pub(crate) fn enum_block_sorted_vecs(
     n: usize,
     bsz: usize,
+    alternating: bool,
     weight_ok: impl Fn(usize) -> bool,
     limit: usize,
 ) -> Option<Vec<u64>> {
+    assert!(bsz > 0 && n.is_multiple_of(bsz), "N={n} must be divisible by block size {bsz}");
     let nb = n / bsz;
-    assert_eq!(nb * bsz, n);
     let mut out = Vec::new();
     let mut counts = vec![0usize; nb];
+    #[allow(clippy::too_many_arguments)]
     fn rec(
         idx: usize,
         bsz: usize,
+        alt: bool,
         counts: &mut [usize],
         sum: usize,
         weight_ok: &impl Fn(usize) -> bool,
@@ -204,7 +219,7 @@ fn enum_block_sorted_vecs(
                 let mut x = 0u64;
                 for (b, &c) in counts.iter().enumerate() {
                     let base = b * bsz;
-                    let desc = (b & 1) == 1;
+                    let desc = alt && ((b & 1) == 1);
                     for j in 0..c {
                         let bit = if desc { base + j } else { base + bsz - 1 - j };
                         x |= 1u64 << bit;
@@ -219,289 +234,156 @@ fn enum_block_sorted_vecs(
         }
         for c in 0..=bsz {
             counts[idx] = c;
-            if !rec(idx + 1, bsz, counts, sum + c, weight_ok, limit, out) {
+            if !rec(idx + 1, bsz, alt, counts, sum + c, weight_ok, limit, out) {
                 return false;
             }
         }
         true
     }
-    if rec(0, bsz, &mut counts, 0, &weight_ok, limit, &mut out) {
+    if rec(0, bsz, alternating, &mut counts, 0, &weight_ok, limit, &mut out) {
         Some(out)
     } else {
         None
     }
 }
 
-/// Bit-parallel 64-lane bad-lane mask for `XorTask` on `wires[0..n]` after evaluating `layers`.
-/// For `Median`, uses `hi` (upper bits `6..n`) to inspect only the 1 or 2 median wire(s).
+/// Bit-parallel 64-lane bad-lane mask for `XorTask` given 64-lane input `inp[0..n]` and output `out[0..n]`.
 #[inline]
-pub(crate) fn check_task_bad_64(
-    n: usize,
-    task: XorTask,
-    wires: &[u64; 64],
-    hi: u64,
-    valid: u64,
-) -> u64 {
-    let bad = match task {
+pub(crate) fn check_task_bad_64(n: usize, task: XorTask, inp: &[u64], out: &[u64]) -> u64 {
+    match task {
         XorTask::Sort => {
             let mut acc = 0u64;
-            for i in 0..(n - 1) {
-                acc |= wires[i] & !wires[i + 1];
+            for i in 0..n.saturating_sub(1) {
+                acc |= out[i] & !out[i + 1];
             }
             acc
         }
         XorTask::TopK(k) => {
-            let mut any_lo_one = 0u64;
-            for &w in &wires[..(n - k)] {
-                any_lo_one |= w;
-            }
-            let mut all_hi_one = !0u64;
-            for &w in &wires[(n - k)..n] {
-                all_hi_one &= w;
-            }
+            let any_lo_one = out[..(n - k)].iter().fold(0u64, |a, &w| a | w);
+            let all_hi_one = out[(n - k)..n].iter().fold(!0u64, |a, &w| a & w);
             any_lo_one & !all_hi_one
         }
         XorTask::SortedTopK(k) => {
-            let mut any_lo_one = 0u64;
-            for &w in &wires[..(n - k)] {
-                any_lo_one |= w;
-            }
-            let mut all_hi_one = !0u64;
-            for &w in &wires[(n - k)..n] {
-                all_hi_one &= w;
-            }
+            let any_lo_one = out[..(n - k)].iter().fold(0u64, |a, &w| a | w);
+            let all_hi_one = out[(n - k)..n].iter().fold(!0u64, |a, &w| a & w);
             let mut acc = any_lo_one & !all_hi_one;
-            for i in (n - k)..(n - 1) {
-                acc |= wires[i] & !wires[i + 1];
+            for i in (n - k)..n.saturating_sub(1) {
+                acc |= out[i] & !out[i + 1];
             }
             acc
         }
         XorTask::Trimmed(t) => {
-            let mut any_bot_one = 0u64;
-            for &w in &wires[..t] {
-                any_bot_one |= w;
-            }
-            let mut all_rest_one = !0u64;
-            for &w in &wires[t..n] {
-                all_rest_one &= w;
-            }
-            let mut any_pre_one = 0u64;
-            for &w in &wires[..(n - t)] {
-                any_pre_one |= w;
-            }
-            let mut all_top_one = !0u64;
-            for &w in &wires[(n - t)..n] {
-                all_top_one &= w;
-            }
+            let any_bot_one = out[..t].iter().fold(0u64, |a, &w| a | w);
+            let all_rest_one = out[t..n].iter().fold(!0u64, |a, &w| a & w);
+            let any_pre_one = out[..(n - t)].iter().fold(0u64, |a, &w| a | w);
+            let all_top_one = out[(n - t)..n].iter().fold(!0u64, |a, &w| a & w);
             (any_bot_one & !all_rest_one) | (any_pre_one & !all_top_one)
         }
         XorTask::Median => {
-            let mid = n >> 1;
-            let hi_w = hi.count_ones() as usize;
-            let mut acc = 0u64;
-            let lanes = if valid == !0u64 {
-                64
-            } else {
-                valid.count_ones() as usize
-            };
-            if (n & 1) == 1 {
-                let wm = wires[mid];
-                for lane in 0..lanes {
-                    let w = hi_w + (lane as u32).count_ones() as usize;
-                    let want = u64::from(w > mid);
-                    if ((wm >> lane) & 1) != want {
-                        acc |= 1u64 << lane;
-                    }
-                }
-            } else {
-                let w0 = wires[mid - 1];
-                let w1 = wires[mid];
-                let or_m = w0 | w1;
-                let and_m = w0 & w1;
-                for lane in 0..lanes {
-                    let w = hi_w + (lane as u32).count_ones() as usize;
-                    if w < mid {
-                        if ((or_m >> lane) & 1) != 0 {
-                            acc |= 1u64 << lane;
-                        }
-                    } else if w > mid && ((and_m >> lane) & 1) == 0 {
-                        acc |= 1u64 << lane;
-                    }
+            let mut s = [0u64; 7];
+            for &x in &inp[..n] {
+                let mut c = x;
+                for bit in &mut s {
+                    let nc = *bit & c;
+                    *bit ^= c;
+                    c = nc;
                 }
             }
-            acc
+            let mid = n >> 1;
+            let mut gt_m = 0u64;
+            let mut eq = !0u64;
+            let mut lt_m = 0u64;
+            for b in (0..7).rev() {
+                let cb = ((mid >> b) & 1) != 0;
+                if cb {
+                    lt_m |= eq & !s[b];
+                    eq &= s[b];
+                } else {
+                    gt_m |= eq & s[b];
+                    eq &= !s[b];
+                }
+            }
+            if (n & 1) == 1 {
+                out[mid] ^ gt_m
+            } else {
+                let b0 = out[mid - 1];
+                let b1 = out[mid];
+                (lt_m & (b0 | b1)) | (gt_m & (!b0 | !b1))
+            }
         }
-    };
-    bad & valid
+    }
 }
 
-/// Exact `2^N` CaDiCaL Tseitin verifier for a Pure-XOR network.
-/// Returns `Ok(())` if PROVEN 100% valid on ALL valid inputs, or `Err(counterexample_x)` if buggy!
-fn verify_xor_exact_ce(
+/// Fast 64-way random SWAR pre-filter for unconstrained `N > 16` networks (0 bit-matrix transpose!).
+pub(crate) fn swar_random_prefilter_64(
     n: usize,
     task: XorTask,
-    sorted_blocks: usize,
-    stream_k: usize,
-    layers: &[XorLayer],
-) -> Result<(), Vec<u64>> {
-    // Fast path for N <= 16: 64-way bit-parallel SWAR exhaustive 2^N scan!
-    if n <= 16 && sorted_blocks <= 1 && stream_k <= 1 {
-        let mut bad = Vec::new();
-        let mut wires = [0u64; 64];
-        let eval_layers = |wires: &mut [u64; 64]| {
-            for ly in layers {
-                let m = ly.mask;
-                let dm = ly.dir_mask;
-                for i in 0..n {
-                    let j = i ^ m;
-                    if i < j {
-                        let a = wires[i];
-                        let b = wires[j];
-                        let mn = a & b;
-                        let mx = a | b;
-                        if ((dm >> i) & 1) != 0 {
-                            wires[i] = mx;
-                            wires[j] = mn;
-                        } else {
-                            wires[i] = mn;
-                            wires[j] = mx;
-                        }
-                    }
+    chunks: usize,
+    seed: u64,
+    max_cex: usize,
+    mut eval: impl FnMut(&[u64], &mut [u64]),
+) -> Vec<u64> {
+    let mut rng = Rng::new(seed);
+    let mut inp = vec![0u64; n];
+    let mut out = vec![0u64; n];
+    let mut bad = Vec::new();
+    for _ in 0..chunks {
+        for slot in &mut inp {
+            *slot = rng.next();
+        }
+        eval(&inp, &mut out);
+        let mut bm = check_task_bad_64(n, task, &inp, &out);
+        while bm != 0 {
+            let lane = bm.trailing_zeros() as usize;
+            bm &= bm - 1;
+            let mut x = 0u64;
+            for (w, &plane) in inp.iter().enumerate() {
+                if ((plane >> lane) & 1) != 0 {
+                    x |= 1u64 << w;
                 }
             }
-        };
-        if n < 6 {
-            let valid = (1u64 << (1usize << n)) - 1;
-            for (w, slot) in wires.iter_mut().enumerate().take(n) {
-                *slot = BASIS_64[w] & valid;
-            }
-            eval_layers(&mut wires);
-            let mut bm = check_task_bad_64(n, task, &wires, 0, valid);
-            while bm != 0 && bad.len() < 16 {
-                let lane = bm.trailing_zeros() as u64;
-                bm &= bm - 1;
-                bad.push(lane);
-            }
-        } else {
-            let hi_count = 1u64 << (n - 6);
-            for hi in 0..hi_count {
-                wires[..6].copy_from_slice(&BASIS_64);
-                for (offset, slot) in wires[6..n].iter_mut().enumerate() {
-                    *slot = if ((hi >> offset) & 1) != 0 { !0u64 } else { 0 };
-                }
-                eval_layers(&mut wires);
-                let mut bm = check_task_bad_64(n, task, &wires, hi, !0u64);
-                while bm != 0 && bad.len() < 16 {
-                    let lane = bm.trailing_zeros() as u64;
-                    bm &= bm - 1;
-                    bad.push((hi << 6) | lane);
-                }
-                if bad.len() >= 16 {
-                    break;
-                }
+            bad.push(x);
+            if bad.len() >= max_cex {
+                return bad;
             }
         }
-        return if bad.is_empty() { Ok(()) } else { Err(bad) };
     }
-    if n <= 16 {
-        let mut bad = Vec::new();
-        for x in 0u64..(1u64 << n) {
-            if !input_satisfies_precond(n, x, sorted_blocks, stream_k) {
-                continue;
-            }
-            let y = eval_xor_u64(n, x, layers);
-            if !check_output_ok(n, task, x, y) {
-                bad.push(x);
-                if bad.len() >= 16 {
-                    break;
-                }
-            }
-        }
-        return if bad.is_empty() { Ok(()) } else { Err(bad) };
-    }
+    bad
+}
 
-    // Exact Tseitin SAT verification for N > 16 (handles N = 32, 64 in milliseconds!)
-    let mut sat = Sat::new(30_000);
-    let mut x_vars = Vec::with_capacity(n);
-    for _ in 0..n {
-        x_vars.push(sat.new_var());
-    }
-    if sorted_blocks > 1 {
-        let nb = n / sorted_blocks;
-        for b in 0..nb {
-            let base = b * sorted_blocks;
-            let desc = (b & 1) == 1;
-            for i in 0..(sorted_blocks - 1) {
-                if desc {
-                    // x[base+i] >= x[base+i+1]  <=>  !x[base+i+1] | x[base+i]
-                    sat.add_clause(&[-x_vars[base + i + 1], x_vars[base + i]]);
-                } else {
-                    // x[base+i] <= x[base+i+1]  <=>  !x[base+i] | x[base+i+1]
-                    sat.add_clause(&[-x_vars[base + i], x_vars[base + i + 1]]);
-                }
-            }
-        }
-    }
-    if stream_k > 1 {
-        for i in 0..(stream_k - 1) {
-            sat.add_clause(&[-x_vars[i], x_vars[i + 1]]);
-        }
-    }
-    let mut cur: Vec<i32> = x_vars.clone();
-    for ly in layers {
-        let mut nxt = vec![0i32; n];
-        for i in 0..n {
-            let j = i ^ ly.mask;
-            if i < j {
-                let a = cur[i];
-                let b = cur[j];
-                let mn = sat.new_var();
-                let mx = sat.new_var();
-                // mn = a AND b
-                sat.add_clause(&[-mn, a]);
-                sat.add_clause(&[-mn, b]);
-                sat.add_clause(&[mn, -a, -b]);
-                // mx = a OR b
-                sat.add_clause(&[mx, -a]);
-                sat.add_clause(&[mx, -b]);
-                sat.add_clause(&[-mx, a, b]);
-                if ((ly.dir_mask >> i) & 1) != 0 {
-                    nxt[i] = mx;
-                    nxt[j] = mn;
-                } else {
-                    nxt[i] = mn;
-                    nxt[j] = mx;
-                }
-            }
-        }
-        cur = nxt;
-    }
+/// Multi-counterexample Tseitin verification outcome (never panics on timeout).
+pub(crate) enum MultiVerify {
+    Valid,
+    Cex(Vec<u64>),
+    Timeout,
+}
 
-    // Encode "output is INVALID" (exists a pair or weight violation)
+/// Shared Tseitin invalid-output assertion + multi-CE extraction for `XorTask` (used by `xor` and `stride`).
+pub(crate) fn solve_xor_task_tseitin(
+    n: usize,
+    task: XorTask,
+    sat: &mut Sat,
+    x_vars: &[i32],
+    cur: &[i32],
+) -> MultiVerify {
     match task {
         XorTask::Sort => {
-            // Invalid iff exists i < n-1 with cur[i]=1 and cur[i+1]=0
-            let mut inv_lits = Vec::with_capacity(n - 1);
+            let mut inv = Vec::with_capacity(n - 1);
             for i in 0..(n - 1) {
                 let v = sat.new_var();
                 sat.add_clause(&[-v, cur[i]]);
                 sat.add_clause(&[-v, -cur[i + 1]]);
-                sat.add_clause(&[v, -cur[i], cur[i + 1]]);
-                inv_lits.push(v);
+                inv.push(v);
             }
-            sat.add_clause(&inv_lits);
+            sat.add_clause(&inv);
         }
         XorTask::TopK(k) => {
-            // Invalid iff exists lo in 0..(n-k) and hi in (n-k)..n with cur[lo]=1 and cur[hi]=0!
-            // (Equivalently: some 1 is in bottom (n-k) while some 0 is in top k!)
-            let any_lo_one: Vec<i32> = cur[..(n - k)].to_vec();
-            let any_hi_zero: Vec<i32> = cur[(n - k)..n].iter().map(|&v| -v).collect();
-            sat.add_clause(&any_lo_one);
-            sat.add_clause(&any_hi_zero);
+            let lo_one: Vec<i32> = cur[..(n - k)].to_vec();
+            let hi_zero: Vec<i32> = cur[(n - k)..n].iter().map(|&v| -v).collect();
+            sat.add_clause(&lo_one);
+            sat.add_clause(&hi_zero);
         }
         XorTask::SortedTopK(k) => {
-            // Invalid iff (exists lo < n-k with cur[lo]=1 AND hi >= n-k with cur[hi]=0)
-            // OR (exists i in (n-k)..(n-1) with cur[i]=1 and cur[i+1]=0)
             let v_part = sat.new_var();
             let lo_one = sat.new_var();
             let hi_zero = sat.new_var();
@@ -513,7 +395,6 @@ fn verify_xor_exact_ce(
             sat.add_clause(&c_hi);
             sat.add_clause(&[-v_part, lo_one]);
             sat.add_clause(&[-v_part, hi_zero]);
-
             let mut dis = vec![v_part];
             for i in (n - k)..(n - 1) {
                 let v = sat.new_var();
@@ -525,33 +406,23 @@ fn verify_xor_exact_ce(
         }
         XorTask::Median => {
             let mid = n >> 1;
-            // Sound bidirectional weight bounds using TWO one-sided Sinz counters:
-            //   -col_pos[K] => sum(x) <= K
-            //   -col_neg[K] => sum(!x) <= K <=> sum(x) >= n - K
             let neg_x: Vec<i32> = x_vars.iter().map(|&v| -v).collect();
-            let col_pos = sat.build_sinz_counter(&x_vars, mid + 1);
+            let col_pos = sat.build_sinz_counter(x_vars, mid + 1);
             let col_neg = sat.build_sinz_counter(&neg_x, mid + 1);
+            let b1 = sat.new_var();
+            let b2 = sat.new_var();
             if (n & 1) == 1 {
-                let b1 = sat.new_var();
-                let b2 = sat.new_var();
-                // b1 => w <= mid AND cur[mid] == 1
                 sat.add_clause(&[-b1, -col_pos[mid]]);
                 sat.add_clause(&[-b1, cur[mid]]);
-                // b2 => w >= mid + 1 (sum(!x) <= mid) AND cur[mid] == 0
                 sat.add_clause(&[-b2, -col_neg[mid]]);
                 sat.add_clause(&[-b2, -cur[mid]]);
-                sat.add_clause(&[b1, b2]);
             } else {
-                let b1 = sat.new_var();
-                let b2 = sat.new_var();
-                // b1 => w <= mid - 1 AND (cur[mid-1] OR cur[mid])
                 sat.add_clause(&[-b1, -col_pos[mid - 1]]);
                 sat.add_clause(&[-b1, cur[mid - 1], cur[mid]]);
-                // b2 => w >= mid + 1 (sum(!x) <= mid - 1) AND (!cur[mid-1] OR !cur[mid])
                 sat.add_clause(&[-b2, -col_neg[mid - 1]]);
                 sat.add_clause(&[-b2, -cur[mid - 1], -cur[mid]]);
-                sat.add_clause(&[b1, b2]);
             }
+            sat.add_clause(&[b1, b2]);
         }
         XorTask::Trimmed(t) => {
             let b1 = sat.new_var();
@@ -561,7 +432,6 @@ fn verify_xor_exact_ce(
             let mut c2 = vec![-b1];
             c2.extend(cur[t..n].iter().map(|&v| -v));
             sat.add_clause(&c2);
-
             let b2 = sat.new_var();
             let mut c3 = vec![-b2];
             c3.extend(cur[(n - t)..n].iter().map(|&v| -v));
@@ -577,7 +447,11 @@ fn verify_xor_exact_ce(
     for _ in 0..8 {
         match sat.solve() {
             20 => {
-                return if bad.is_empty() { Ok(()) } else { Err(bad) };
+                return if bad.is_empty() {
+                    MultiVerify::Valid
+                } else {
+                    MultiVerify::Cex(bad)
+                };
             }
             10 => {
                 let mut x = 0u64;
@@ -590,18 +464,128 @@ fn verify_xor_exact_ce(
                         block.push(xv);
                     }
                 }
-                if !check_output_ok(n, task, x, eval_xor_u64(n, x, layers)) {
-                    bad.push(x);
-                }
+                bad.push(x);
                 sat.add_clause(&block);
             }
             _ => break,
         }
     }
     if bad.is_empty() {
-        panic!("verifier timed out before proving UNSAT");
+        MultiVerify::Timeout
+    } else {
+        MultiVerify::Cex(bad)
     }
-    Err(bad)
+}
+
+fn eval_xor_64(n: usize, layers: &[XorLayer], inp: &[u64], out: &mut [u64]) {
+    out[..n].copy_from_slice(&inp[..n]);
+    for ly in layers {
+        let m = ly.mask;
+        let dm = ly.dir_mask;
+        for i in 0..n {
+            let j = i ^ m;
+            if i < j {
+                let (a, b) = (out[i], out[j]);
+                let (mn, mx) = (a & b, a | b);
+                if ((dm >> i) & 1) != 0 {
+                    out[i] = mx;
+                    out[j] = mn;
+                } else {
+                    out[i] = mn;
+                    out[j] = mx;
+                }
+            }
+        }
+    }
+}
+
+/// Exact `2^N` verifier for a Pure-XOR network (64-way SWAR for `N <= 16`, SWAR pre-filter + CaDiCaL Tseitin for `N > 16`).
+fn verify_xor_exact_ce(
+    n: usize,
+    task: XorTask,
+    sorted_blocks: usize,
+    stream_k: usize,
+    layers: &[XorLayer],
+    timeout_ms: u64,
+    stop: Option<&Arc<AtomicBool>>,
+) -> MultiVerify {
+    if n <= 16 {
+        let bad = scan_exhaustive_64(
+            n,
+            16,
+            |inp, out| eval_xor_64(n, layers, inp, out),
+            |inp, out| {
+                check_task_bad_64(n, task, inp, out)
+                    & precond_valid_64(n, inp, sorted_blocks, stream_k)
+            },
+        );
+        return if bad.is_empty() {
+            MultiVerify::Valid
+        } else {
+            MultiVerify::Cex(bad)
+        };
+    }
+
+    if sorted_blocks <= 1 && stream_k <= 1 {
+        let pre = swar_random_prefilter_64(n, task, 128, 0x9e3779b97f4a7c15 ^ (layers.len() as u64), 16, |inp, out| {
+            eval_xor_64(n, layers, inp, out);
+        });
+        if !pre.is_empty() {
+            return MultiVerify::Cex(pre);
+        }
+    }
+
+    let mut sat = Sat::new(timeout_ms.clamp(1, 30_000));
+    if let Some(s) = stop {
+        sat.set_stop_flag(Arc::clone(s));
+    }
+    let x_vars: Vec<i32> = (0..n).map(|_| sat.new_var()).collect();
+    if sorted_blocks > 1 {
+        let nb = n / sorted_blocks;
+        for b in 0..nb {
+            let base = b * sorted_blocks;
+            let desc = (b & 1) == 1;
+            for i in 0..(sorted_blocks - 1) {
+                if desc {
+                    sat.add_clause(&[-x_vars[base + i + 1], x_vars[base + i]]);
+                } else {
+                    sat.add_clause(&[-x_vars[base + i], x_vars[base + i + 1]]);
+                }
+            }
+        }
+    }
+    if stream_k > 1 {
+        for i in 0..(stream_k - 1) {
+            sat.add_clause(&[-x_vars[i], x_vars[i + 1]]);
+        }
+    }
+    let mut cur = x_vars.clone();
+    for ly in layers {
+        let mut nxt = vec![0i32; n];
+        for i in 0..n {
+            let j = i ^ ly.mask;
+            if i < j {
+                let (a, b) = (cur[i], cur[j]);
+                let mn = sat.new_var();
+                let mx = sat.new_var();
+                sat.add_clause(&[-mn, a]);
+                sat.add_clause(&[-mn, b]);
+                sat.add_clause(&[mn, -a, -b]);
+                sat.add_clause(&[mx, -a]);
+                sat.add_clause(&[mx, -b]);
+                sat.add_clause(&[-mx, a, b]);
+                if ((ly.dir_mask >> i) & 1) != 0 {
+                    nxt[i] = mx;
+                    nxt[j] = mn;
+                } else {
+                    nxt[i] = mn;
+                    nxt[j] = mx;
+                }
+            }
+        }
+        cur = nxt;
+    }
+    solve_xor_task_tseitin(n, task, &mut sat, &x_vars, &cur)
 }
 
 fn format_xor_json(n: usize, task: XorTask, layers: &[XorLayer]) -> String {
@@ -634,29 +618,49 @@ pub struct XorForgeConfig {
     pub out_dir: std::path::PathBuf,
 }
 
+fn validate_xor_cfg(cfg: &XorForgeConfig, fixed_masks: Option<&[usize]>) {
+    let n = cfg.n;
+    assert!(
+        n.is_power_of_two() && (4..=64).contains(&n),
+        "N must be power of 2 in 4..=64, got {n}"
+    );
+    cfg.task.validate(n);
+    assert!(cfg.depth >= 1, "xor-forge requires depth >= 1");
+    assert!(
+        cfg.sorted_blocks <= 1 || (cfg.sorted_blocks <= n && n.is_multiple_of(cfg.sorted_blocks)),
+        "--sorted-blocks {} must divide N={n}",
+        cfg.sorted_blocks
+    );
+    assert!(
+        cfg.stream_k < n,
+        "--stream-k {} must be < N={n}",
+        cfg.stream_k
+    );
+    if let Some(fm) = fixed_masks {
+        assert_eq!(fm.len(), cfg.depth, "--masks length must match depth {}", cfg.depth);
+        for &m in fm {
+            assert!(m >= 1 && m < n, "invalid XOR mask {m} for N={n} (requires 1 <= m < N)");
+        }
+    }
+}
+
 /// Synthesize a Pure-XOR network of exact depth `depth` using CEGIS + CaDiCaL.
 fn solve_xor_once(
     cfg: &XorForgeConfig,
     fixed_masks: Option<&[usize]>,
+    deadline: Instant,
+    stop: Option<Arc<AtomicBool>>,
     quiet: bool,
-) -> Option<bool> {
+) -> (SatOutcome<Vec<XorLayer>>, usize, usize) {
+    validate_xor_cfg(cfg, fixed_masks);
     let n = cfg.n;
     let task = cfg.task;
     let depth = cfg.depth;
-    let pow2_only = cfg.pow2_only;
-    let timeout_sec = cfg.timeout_sec;
-    let out_dir = cfg.out_dir.as_path();
-    assert!(
-        n.is_power_of_two() && (4..=64).contains(&n),
-        "N must be power of 2 in 4..=64"
-    );
     let t0 = Instant::now();
-    let _ = std::fs::create_dir_all(out_dir);
 
     let per_layer_masks: Vec<Vec<usize>> = if let Some(fm) = fixed_masks {
-        assert_eq!(fm.len(), depth);
         fm.iter().map(|&m| vec![m]).collect()
-    } else if pow2_only {
+    } else if cfg.pow2_only {
         let base: Vec<usize> = (0..n.trailing_zeros()).map(|b| 1usize << b).collect();
         vec![base; depth]
     } else {
@@ -670,20 +674,20 @@ fn solve_xor_once(
             task.name(),
             if let Some(fm) = fixed_masks {
                 format!("fixed masks={fm:?}")
-            } else if pow2_only {
+            } else if cfg.pow2_only {
                 format!("masks={} [Pow2Xor: GPU+CKKS]", per_layer_masks[0].len())
             } else {
-                format!(
-                    "masks={} [FullXor: CUDA __shfl_xor_sync]",
-                    per_layer_masks[0].len()
-                )
+                format!("masks={} [FullXor: CUDA __shfl_xor_sync]", per_layer_masks[0].len())
             }
         );
     }
 
-    let mut sat = Sat::new((timeout_sec * 1000.0) as u64);
+    let rem0 = deadline.saturating_duration_since(Instant::now()).as_millis().max(1) as u64;
+    let mut sat = Sat::new(rem0);
+    if let Some(ref s) = stop {
+        sat.set_stop_flag(Arc::clone(s));
+    }
 
-    // sel[k][mi] = FLit::True if fixed mask, else SAT var
     let mut sel: Vec<Vec<FLit>> = Vec::with_capacity(depth);
     let mut dir: Vec<Vec<FLit>> = vec![vec![FLit::False; n]; depth];
 
@@ -696,7 +700,6 @@ fn solve_xor_once(
                 let j = i ^ m;
                 if i < j {
                     if k == depth - 1 && task == XorTask::Sort {
-                        // 100%-sound last-layer Sort orientation: min on smaller lane, max on larger!
                         dir[k][i] = FLit::False;
                         dir[k][j] = FLit::True;
                     } else {
@@ -707,32 +710,9 @@ fn solve_xor_once(
                 }
             }
         } else {
-            let mut srow = Vec::with_capacity(ms.len());
-            let mut raw = Vec::with_capacity(ms.len());
-            for _ in 0..ms.len() {
-                let v = sat.new_var();
-                srow.push(FLit::Lit(v));
-                raw.push(v);
-            }
-            sat.add_clause(&raw);
-            if raw.len() <= 8 {
-                for a in 0..raw.len() {
-                    for b in (a + 1)..raw.len() {
-                        sat.add_clause(&[-raw[a], -raw[b]]);
-                    }
-                }
-            } else {
-                let mut sp = sat.new_var();
-                sat.add_clause(&[-raw[0], sp]);
-                for &vk in &raw[1..(raw.len() - 1)] {
-                    let sc = sat.new_var();
-                    sat.add_clause(&[-vk, sc]);
-                    sat.add_clause(&[-sp, sc]);
-                    sat.add_clause(&[-vk, -sp]);
-                    sp = sc;
-                }
-                sat.add_clause(&[-raw[raw.len() - 1], -sp]);
-            }
+            let raw: Vec<i32> = (0..ms.len()).map(|_| sat.new_var()).collect();
+            let srow: Vec<FLit> = raw.iter().map(|&v| FLit::Lit(v)).collect();
+            sat.encode_exactly_one(&raw);
             for slot in dir[k].iter_mut().take(n) {
                 *slot = FLit::Lit(sat.new_var());
             }
@@ -761,8 +741,7 @@ fn solve_xor_once(
     }
 
     let add_ce_vector = |sat: &mut Sat, x: u64| {
-        let w = x.count_ones() as usize;
-        // One-sided monotonicity optimization for Median (2x fewer clauses, 100% equisatisfiable!)
+        let w = (x & low_mask_u64(n)).count_ones() as usize;
         let one_sided: u8 = match task {
             XorTask::Median => {
                 let mid = n >> 1;
@@ -776,168 +755,118 @@ fn solve_xor_once(
             }
             _ => 0,
         };
-        let mut v = vec![vec![FLit::False; n]; depth + 1];
-        for (i, slot) in v[0].iter_mut().enumerate().take(n) {
-            *slot = if ((x >> i) & 1) != 0 {
-                FLit::True
-            } else {
-                FLit::False
-            };
-        }
-        for row in v.iter_mut().skip(1) {
-            for slot in row.iter_mut().take(n) {
-                *slot = FLit::Lit(sat.new_var());
+        let mut cur: Vec<FLit> = (0..n)
+            .map(|i| if ((x >> i) & 1) != 0 { FLit::True } else { FLit::False })
+            .collect();
+
+        let emit_dir = |sat: &mut Sat, guard: FLit, d: FLit, vi: FLit, vj: FLit, vn: FLit| {
+            let gn = guard.neg();
+            if one_sided != 2 {
+                sat.add_fclause(&[gn, d, vi.neg(), vj.neg(), vn]);
+                sat.add_fclause(&[gn, d.neg(), vi.neg(), vn]);
+                sat.add_fclause(&[gn, d.neg(), vj.neg(), vn]);
             }
-        }
+            if one_sided != 1 {
+                sat.add_fclause(&[gn, d, vi, vn.neg()]);
+                sat.add_fclause(&[gn, d, vj, vn.neg()]);
+                sat.add_fclause(&[gn, d.neg(), vi, vj, vn.neg()]);
+            }
+        };
+
         for k in 0..depth {
-            for (mi, &m) in per_layer_masks[k].iter().enumerate() {
-                let s = sel[k][mi];
+            let ms = &per_layer_masks[k];
+            let mut nxt = vec![FLit::False; n];
+            if ms.len() == 1 {
+                let m = ms[0];
                 for i in 0..n {
                     let j = i ^ m;
-                    let d = dir[k][i];
-                    let vi = v[k][i];
-                    let vj = v[k][j];
-                    let vn = v[k + 1][i];
-                    if one_sided != 2 {
-                        // 1-propagation (required for exact AND for ck==1 upper-bound)
-                        sat.add_fclause(&[s.neg(), d, vi.neg(), vj.neg(), vn]);
-                        sat.add_fclause(&[s.neg(), d.neg(), vi.neg(), vn]);
-                        sat.add_fclause(&[s.neg(), d.neg(), vj.neg(), vn]);
+                    if i >= j {
+                        continue;
                     }
-                    if one_sided != 1 {
-                        // 0-propagation (required for exact AND for ck==2 lower-bound)
-                        sat.add_fclause(&[s.neg(), d, vi, vn.neg()]);
-                        sat.add_fclause(&[s.neg(), d, vj, vn.neg()]);
-                        sat.add_fclause(&[s.neg(), d.neg(), vi, vj, vn.neg()]);
-                    }
-                }
-            }
-        }
-        let out = &v[depth];
-        match task {
-            XorTask::Sort => {
-                for (i, &lit) in out.iter().enumerate().take(n) {
-                    if i < n - w {
-                        sat.add_fclause(&[lit.neg()]);
+                    let (vi, vj) = (cur[i], cur[j]);
+                    if vi == vj {
+                        nxt[i] = vi;
+                        nxt[j] = vj;
+                    } else if matches!((vi, vj), (FLit::False, FLit::True) | (FLit::True, FLit::False)) {
+                        nxt[i] = dir[k][i];
+                        nxt[j] = dir[k][j];
+                    } else if dir[k][i] == FLit::False {
+                        nxt[i] = sat.mk_and(vi, vj);
+                        nxt[j] = sat.mk_or(vi, vj);
                     } else {
-                        sat.add_fclause(&[lit]);
+                        let (ni, nj) = (FLit::Lit(sat.new_var()), FLit::Lit(sat.new_var()));
+                        emit_dir(sat, FLit::True, dir[k][i], vi, vj, ni);
+                        emit_dir(sat, FLit::True, dir[k][j], vi, vj, nj);
+                        nxt[i] = ni;
+                        nxt[j] = nj;
+                    }
+                }
+            } else {
+                for slot in &mut nxt {
+                    *slot = FLit::Lit(sat.new_var());
+                }
+                for (mi, &m) in ms.iter().enumerate() {
+                    let s = sel[k][mi];
+                    for i in 0..n {
+                        emit_dir(sat, s, dir[k][i], cur[i], cur[i ^ m], nxt[i]);
                     }
                 }
             }
-            XorTask::Median => {
-                let mid = n >> 1;
-                if w < mid {
-                    sat.add_fclause(&[out[mid - 1].neg()]);
-                    sat.add_fclause(&[out[mid].neg()]);
-                } else if w > mid {
-                    sat.add_fclause(&[out[mid - 1]]);
-                    sat.add_fclause(&[out[mid]]);
-                }
-            }
-            XorTask::TopK(k) => {
-                if w <= k {
-                    for &lit in out.iter().take(n - k) {
-                        sat.add_fclause(&[lit.neg()]);
-                    }
-                }
-                if w >= k {
-                    for &lit in out.iter().take(n).skip(n - k) {
-                        sat.add_fclause(&[lit]);
-                    }
-                }
-            }
-            XorTask::SortedTopK(k) => {
-                for (i, &lit) in out.iter().enumerate().take(n).skip(n - k) {
-                    if i < n - w {
-                        sat.add_fclause(&[lit.neg()]);
-                    } else {
-                        sat.add_fclause(&[lit]);
-                    }
-                }
-            }
-            XorTask::Trimmed(t) => {
-                if w <= n - t {
-                    for &lit in out.iter().take(t) {
-                        sat.add_fclause(&[lit.neg()]);
-                    }
-                }
-                if w >= t {
-                    for &lit in out.iter().take(n).skip(n - t) {
-                        sat.add_fclause(&[lit]);
-                    }
-                }
-            }
+            cur = nxt;
         }
+        task.encode_postcond(n, sat, w, &cur);
     };
 
-    let mut seen = std::collections::HashSet::<u64>::new();
+    let mut seen = HashSet::<u64>::new();
     let mut seeds: Vec<u64> = Vec::new();
-    let mask_all = if n == 64 { u64::MAX } else { (1u64 << n) - 1 };
-
-    let weight_ok = |w: usize| -> bool {
-        match task {
-            XorTask::Sort => w >= 1 && w < n,
-            XorTask::TopK(k) => w == k,
-            XorTask::SortedTopK(k) => w >= 1 && w <= k,
-            XorTask::Median => {
-                let mid = n >> 1;
-                if (n & 1) == 1 {
-                    w == mid || w == mid + 1
-                } else {
-                    w == mid - 1 || w == mid + 1
-                }
-            }
-            XorTask::Trimmed(t) => w == t || w == n - t,
-        }
-    };
+    let mask_all = low_mask_u64(n);
 
     if cfg.sorted_blocks > 1 {
-        if let Some(all_vecs) = enum_block_sorted_vecs(n, cfg.sorted_blocks, weight_ok, 1000) {
+        if let Some(all_vecs) =
+            enum_block_sorted_vecs(n, cfg.sorted_blocks, true, |w| task.weight_ok(n, w), 1000)
+        {
             seeds.extend(all_vecs);
         }
     }
 
     if seeds.is_empty() {
-        let mut rng: u64 = 0x9e3779b97f4a7c15;
-        let mut next_u64 = || -> u64 {
-            rng ^= rng << 13;
-            rng ^= rng >> 7;
-            rng ^= rng << 17;
-            rng
+        let mut rng = Rng::new(0x9e3779b97f4a7c15);
+        let pick_w = |rng: &mut Rng| -> usize {
+            match task {
+                XorTask::Sort => rng.usize(n - 1) + 1,
+                XorTask::TopK(k) => k,
+                XorTask::SortedTopK(k) => rng.usize(k) + 1,
+                XorTask::Median => {
+                    if (rng.next() & 1) == 0 {
+                        n / 2 - 1
+                    } else {
+                        n / 2 + 1
+                    }
+                }
+                XorTask::Trimmed(t) => {
+                    if (rng.next() & 1) == 0 {
+                        t
+                    } else {
+                        n - t
+                    }
+                }
+            }
         };
         if cfg.stream_k > 1 {
             let sk = cfg.stream_k;
             for _ in 0..36 {
-                let w = match task {
-                    XorTask::Sort => (next_u64() as usize) % (n - 1) + 1,
-                    XorTask::TopK(k) => k,
-                    XorTask::SortedTopK(k) => (next_u64() as usize) % k + 1,
-                    XorTask::Median => {
-                        if (next_u64() & 1) == 0 {
-                            n / 2 - 1
-                        } else {
-                            n / 2 + 1
-                        }
-                    }
-                    XorTask::Trimmed(t) => {
-                        if (next_u64() & 1) == 0 {
-                            t
-                        } else {
-                            n - t
-                        }
-                    }
-                };
+                let w = pick_w(&mut rng);
                 let w_lo_max = w.min(sk);
                 let w_lo_min = w.saturating_sub(n - sk);
-                let w_lo = w_lo_min + ((next_u64() as usize) % (w_lo_max - w_lo_min + 1));
+                let w_lo = w_lo_min + rng.usize(w_lo_max - w_lo_min + 1);
                 let mut x = if w_lo == 0 {
                     0u64
                 } else {
-                    ((1u64 << w_lo) - 1) << (sk - w_lo)
+                    low_mask_u64(w_lo) << (sk - w_lo)
                 };
                 let mut rem = w - w_lo;
                 while rem > 0 {
-                    let b = sk + ((next_u64() as usize) % (n - sk));
+                    let b = sk + rng.usize(n - sk);
                     if ((x >> b) & 1) == 0 {
                         x |= 1u64 << b;
                         rem -= 1;
@@ -951,7 +880,7 @@ fn solve_xor_once(
             for _ in 0..48 {
                 let mut x = 0u64;
                 for b in 0..nb {
-                    let c = (next_u64() as usize) % (bsz + 1);
+                    let c = rng.usize(bsz + 1);
                     let base = b * bsz;
                     let desc = (b & 1) == 1;
                     for j in 0..c {
@@ -970,33 +899,14 @@ fn solve_xor_once(
                 XorTask::Trimmed(t) => t,
                 XorTask::Sort => n / 2,
             };
-            let base = ((1u64 << target_w) - 1) & mask_all;
+            let base = low_mask_u64(target_w) & mask_all;
             seeds.push(base);
             seeds.push(mask_all ^ base);
             for _ in 0..24 {
                 let mut x = 0u64;
-                let w = match task {
-                    XorTask::Sort => (next_u64() as usize) % (n - 1) + 1,
-                    XorTask::TopK(k) => k,
-                    XorTask::SortedTopK(k) => (next_u64() as usize) % k + 1,
-                    XorTask::Median => {
-                        if (next_u64() & 1) == 0 {
-                            n / 2 - 1
-                        } else {
-                            n / 2 + 1
-                        }
-                    }
-                    XorTask::Trimmed(t) => {
-                        if (next_u64() & 1) == 0 {
-                            t
-                        } else {
-                            n - t
-                        }
-                    }
-                };
-                let mut rem = w;
+                let mut rem = pick_w(&mut rng);
                 while rem > 0 {
-                    let b = (next_u64() as usize) % n;
+                    let b = rng.usize(n);
                     if ((x >> b) & 1) == 0 {
                         x |= 1u64 << b;
                         rem -= 1;
@@ -1014,32 +924,16 @@ fn solve_xor_once(
 
     let mut round = 0usize;
     loop {
+        if stop.as_ref().is_some_and(|s| s.load(Ordering::Relaxed)) || Instant::now() >= deadline {
+            return (SatOutcome::Timeout, round, seen.len());
+        }
+        let rem_ms = deadline.saturating_duration_since(Instant::now()).as_millis().max(1) as u64;
+        sat.set_timeout_ms(rem_ms);
         round += 1;
         match sat.solve() {
-            20 => {
-                if !quiet {
-                    println!(
-                        "=== RESULT ({:.2}s, {} CEGIS rounds, {} vectors): *** PROVEN UNSAT *** NO {} Pure-XOR at N={n}, D={depth}! ===",
-                        t0.elapsed().as_secs_f64(),
-                        round,
-                        seen.len(),
-                        task.name(),
-                    );
-                }
-                return Some(false);
-            }
+            20 => return (SatOutcome::Unsat, round, seen.len()),
             10 => {}
-            _ => {
-                if !quiet {
-                    println!(
-                        "=== RESULT ({:.2}s, {} CEGIS rounds, {} vectors): TIMEOUT ===",
-                        t0.elapsed().as_secs_f64(),
-                        round,
-                        seen.len()
-                    );
-                }
-                return None;
-            }
+            _ => return (SatOutcome::Timeout, round, seen.len()),
         }
 
         let mut layers = Vec::with_capacity(depth);
@@ -1084,31 +978,19 @@ fn solve_xor_once(
             });
         }
 
-        match verify_xor_exact_ce(n, task, cfg.sorted_blocks, cfg.stream_k, &layers) {
-            Ok(()) => {
-                let elapsed = t0.elapsed().as_secs_f64();
-                let json = format_xor_json(n, task, &layers);
-                let kind = if pow2_only { "pow2xor" } else { "fullxor" };
-                let ptag = if cfg.sorted_blocks > 1 {
-                    format!("_blk{}", cfg.sorted_blocks)
-                } else if cfg.stream_k > 1 {
-                    format!("_stream{}", cfg.stream_k)
-                } else {
-                    String::new()
-                };
-                let fname = format!("{}_{kind}{ptag}_N{n}_D{depth}.json", task.name());
-                let path = out_dir.join(&fname);
-                let _ = std::fs::write(&path, &json);
-                let mask_seq: Vec<usize> = layers.iter().map(|l| l.mask).collect();
-                println!(
-                    "=== RESULT ({elapsed:.2}s, {round} rounds, {} vectors): *** VERIFIED 2^{n} SAT! *** {} N={n} D={depth} masks={mask_seq:?} -> {} ===",
-                    seen.len(),
-                    task.name(),
-                    path.display()
-                );
-                return Some(true);
-            }
-            Err(bad) => {
+        let ver_ms = deadline.saturating_duration_since(Instant::now()).as_millis().max(1) as u64;
+        match verify_xor_exact_ce(
+            n,
+            task,
+            cfg.sorted_blocks,
+            cfg.stream_k,
+            &layers,
+            ver_ms,
+            stop.as_ref(),
+        ) {
+            MultiVerify::Valid => return (SatOutcome::Sat(layers), round, seen.len()),
+            MultiVerify::Timeout => return (SatOutcome::Timeout, round, seen.len()),
+            MultiVerify::Cex(bad) => {
                 let mut added = 0;
                 for bx in bad {
                     if seen.insert(bx) {
@@ -1129,21 +1011,62 @@ fn solve_xor_once(
     }
 }
 
+fn save_xor_winner(cfg: &XorForgeConfig, layers: &[XorLayer], elapsed: f64, round: usize, vecs: usize) {
+    let json = format_xor_json(cfg.n, cfg.task, layers);
+    let kind = if cfg.pow2_only { "pow2xor" } else { "fullxor" };
+    let ptag = if cfg.sorted_blocks > 1 {
+        format!("_blk{}", cfg.sorted_blocks)
+    } else if cfg.stream_k > 1 {
+        format!("_stream{}", cfg.stream_k)
+    } else {
+        String::new()
+    };
+    let fname = format!("{}_{kind}{ptag}_N{}_D{}.json", cfg.task.name(), cfg.n, cfg.depth);
+    let path = cfg.out_dir.join(&fname);
+    write_file_creating_parents(&path, &json).expect("write xor json");
+    let mask_seq: Vec<usize> = layers.iter().map(|l| l.mask).collect();
+    println!(
+        "=== RESULT ({elapsed:.2}s, {round} rounds, {vecs} vectors): *** VERIFIED 2^{} SAT! *** {} N={} D={} masks={mask_seq:?} -> {} ===",
+        cfg.n,
+        cfg.task.name(),
+        cfg.n,
+        cfg.depth,
+        path.display()
+    );
+}
+
 pub fn run_xor_forge(cfg: XorForgeConfig) {
+    let t0 = Instant::now();
     if cfg.fixed_masks.is_some() || cfg.scan_trials == 0 {
-        solve_xor_once(&cfg, cfg.fixed_masks.as_deref(), false);
+        let deadline = Instant::now() + Duration::from_secs_f64(cfg.timeout_sec.max(0.001));
+        let (outcome, round, vecs) =
+            solve_xor_once(&cfg, cfg.fixed_masks.as_deref(), deadline, None, false);
+        match outcome {
+            SatOutcome::Sat(layers) => {
+                save_xor_winner(&cfg, &layers, t0.elapsed().as_secs_f64(), round, vecs);
+            }
+            SatOutcome::Unsat => {
+                println!(
+                    "=== RESULT ({:.2}s, {round} CEGIS rounds, {vecs} vectors): *** PROVEN UNSAT *** NO {} Pure-XOR at N={}, D={}! ===",
+                    t0.elapsed().as_secs_f64(),
+                    cfg.task.name(),
+                    cfg.n,
+                    cfg.depth,
+                );
+            }
+            SatOutcome::Timeout => {
+                println!(
+                    "=== RESULT ({:.2}s, {round} CEGIS rounds, {vecs} vectors): TIMEOUT ===",
+                    t0.elapsed().as_secs_f64()
+                );
+            }
+        }
         return;
     }
 
-    let n = cfg.n;
-    let task = cfg.task;
-    let depth = cfg.depth;
-    let pow2_only = cfg.pow2_only;
-    let scan_trials = cfg.scan_trials;
-    let timeout_sec = cfg.timeout_sec;
-
-    // Smart fast mask-schedule scan: tries structured butterfly/bitonic-derived schedules + random schedules!
-    let pool: Vec<usize> = if pow2_only {
+    validate_xor_cfg(&cfg, None);
+    let (n, task, depth) = (cfg.n, cfg.task, cfg.depth);
+    let pool: Vec<usize> = if cfg.pow2_only {
         (0..n.trailing_zeros()).map(|b| 1usize << b).collect()
     } else {
         (1..n).collect()
@@ -1151,7 +1074,6 @@ pub fn run_xor_forge(cfg: XorForgeConfig) {
     let bits = n.trailing_zeros() as usize;
     let mut schedules: Vec<Vec<usize>> = Vec::new();
 
-    // Structured schedules: cyclic butterflies & bitonic-prefix/suffix variants
     let mut cyc_up = Vec::with_capacity(depth);
     let mut cyc_dn = Vec::with_capacity(depth);
     for k in 0..depth {
@@ -1161,7 +1083,6 @@ pub fn run_xor_forge(cfg: XorForgeConfig) {
     schedules.push(cyc_up);
     schedules.push(cyc_dn);
 
-    // Bitonic-style triangles truncated/pruned to exact `depth`
     let mut bitonic = Vec::new();
     for s in 0..bits {
         for j in (0..=s).rev() {
@@ -1169,43 +1090,31 @@ pub fn run_xor_forge(cfg: XorForgeConfig) {
         }
     }
     if bitonic.len() >= depth {
-        // Suffix of length `depth` and prefix of length `depth`
         schedules.push(bitonic[bitonic.len() - depth..].to_vec());
         schedules.push(bitonic[..depth].to_vec());
-        // If depth == bitonic.len() - 1, try EVERY single 1-layer deletion of Bitonic!
         if depth + 1 == bitonic.len() {
             for skip in 0..bitonic.len() {
-                let mut v: Vec<usize> = bitonic
+                let v: Vec<usize> = bitonic
                     .iter()
                     .enumerate()
                     .filter(|&(idx, _)| idx != skip)
                     .map(|(_, &m)| m)
                     .collect();
-                // Skip if consecutive duplicate
                 if v.windows(2).all(|w| w[0] != w[1]) {
                     schedules.push(v);
-                } else {
-                    v.clear();
                 }
             }
         }
     }
 
-    // Random non-repeating schedules covering every bit at least once
-    let mut rng: u64 = 0x123456789abcdef1 ^ (n as u64) ^ ((depth as u64) << 16);
-    let mut next_u64 = || -> u64 {
-        rng ^= rng << 13;
-        rng ^= rng >> 7;
-        rng ^= rng << 17;
-        rng
-    };
-    while schedules.len() < scan_trials {
+    let mut rng = Rng::new(0x123456789abcdef1 ^ (n as u64) ^ ((depth as u64) << 16));
+    while schedules.len() < cfg.scan_trials {
         let mut sched = Vec::with_capacity(depth);
         let mut prev = 0usize;
         for _ in 0..depth {
             loop {
-                let m = pool[(next_u64() as usize) % pool.len()];
-                if m != prev {
+                let m = pool[rng.usize(pool.len())];
+                if m != prev || pool.len() == 1 {
                     sched.push(m);
                     prev = m;
                     break;
@@ -1220,51 +1129,39 @@ pub fn run_xor_forge(cfg: XorForgeConfig) {
         .unwrap_or(4)
         .min(schedules.len().max(1));
     println!(
-        "=== xor-forge SCAN {} (N={n}, D={depth}, {} schedules, {:.1}s each, {threads} threads) ===",
+        "=== xor-forge SCAN {} (N={n}, D={depth}, {} schedules, {:.1}s budget, {threads} threads) ===",
         task.name(),
         schedules.len(),
-        timeout_sec
+        cfg.timeout_sec
     );
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-    let next_idx = AtomicUsize::new(0);
-    let found = AtomicBool::new(false);
     let unsat_cnt = AtomicUsize::new(0);
     let to_cnt = AtomicUsize::new(0);
-    let sched_ref = &schedules;
-    let cfg_ref = &cfg;
-    std::thread::scope(|s| {
-        for _ in 0..threads {
-            s.spawn(|| loop {
-                if found.load(Ordering::Relaxed) {
-                    break;
-                }
-                let idx = next_idx.fetch_add(1, Ordering::Relaxed);
-                if idx >= sched_ref.len() {
-                    break;
-                }
-                let sched = &sched_ref[idx];
-                match solve_xor_once(cfg_ref, Some(sched), true) {
-                    Some(true) => {
-                        if !found.swap(true, Ordering::SeqCst) {
-                            println!(
-                                "  [SCAN {}/{}] FOUND VERIFIED CIRCUIT on schedule {sched:?}!",
-                                idx + 1,
-                                sched_ref.len()
-                            );
-                        }
-                        break;
-                    }
-                    Some(false) => {
-                        unsat_cnt.fetch_add(1, Ordering::Relaxed);
-                    }
-                    None => {
-                        to_cnt.fetch_add(1, Ordering::Relaxed);
-                    }
-                }
-            });
+    let total_timeout = (cfg.timeout_sec.ceil() as u64).max(1);
+    let winner = parallel_scan_schedules(schedules.len(), threads, total_timeout, |idx, stop, deadline| {
+        let sched = &schedules[idx];
+        let (out, round, vecs) = solve_xor_once(&cfg, Some(sched), deadline, Some(Arc::clone(stop)), true);
+        match out {
+            SatOutcome::Sat(layers) => Some((idx, layers, round, vecs)),
+            SatOutcome::Unsat => {
+                unsat_cnt.fetch_add(1, Ordering::Relaxed);
+                None
+            }
+            SatOutcome::Timeout => {
+                to_cnt.fetch_add(1, Ordering::Relaxed);
+                None
+            }
         }
     });
-    if !found.load(Ordering::Relaxed) {
+
+    if let Some((idx, layers, round, vecs)) = winner {
+        println!(
+            "  [SCAN {}/{}] FOUND VERIFIED CIRCUIT on schedule {:?}!",
+            idx + 1,
+            schedules.len(),
+            schedules[idx]
+        );
+        save_xor_winner(&cfg, &layers, t0.elapsed().as_secs_f64(), round, vecs);
+    } else {
         println!(
             "=== SCAN DONE {} (N={n}, D={depth}): 0 SAT ({} UNSAT, {} timeout out of {}) ===",
             task.name(),

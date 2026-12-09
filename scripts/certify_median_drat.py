@@ -53,7 +53,12 @@ def verify_one_cube(
         capture_output=True,
         text=True,
     )
-    if r1.returncode != 0 or "s VERIFIED" not in r1.stdout:
+    drat_ok = (
+        r1.returncode == 0
+        and any(line.strip() == "s VERIFIED" for line in r1.stdout.splitlines())
+        and "NOT VERIFIED" not in r1.stdout
+    )
+    if not drat_ok:
         raise RuntimeError(
             f"drat-trim FAILED on {cnf.name} (rc={r1.returncode}):\n{r1.stdout}\n{r1.stderr}"
         )
@@ -66,7 +71,15 @@ def verify_one_cube(
         capture_output=True,
         text=True,
     )
-    if r2.returncode != 0 or "VERIFIED" not in r2.stdout:
+    lrat_ok = (
+        r2.returncode == 0
+        and any(
+            line.strip() in ("VERIFIED", "s VERIFIED", "c VERIFIED")
+            for line in r2.stdout.splitlines()
+        )
+        and "NOT VERIFIED" not in r2.stdout
+    )
+    if not lrat_ok:
         raise RuntimeError(
             f"lrat-check FAILED on {cnf.name} (rc={r2.returncode}):\n{r2.stdout}\n{r2.stderr}"
         )
@@ -135,7 +148,13 @@ def certify_case(
     t0 = time.monotonic()
     res = subprocess.run(cmd, capture_output=True, text=True)
     solve_sec = time.monotonic() - t0
-    if res.returncode != 0 or "PROVEN OPTIMAL LOWER BOUND" not in res.stdout:
+    is_sharded = shard is not None and shard[1] > 1
+    banner_ok = (
+        (f"SHARD {shard[0]}/{shard[1]} COMPLETE" in res.stdout)
+        if is_sharded
+        else ("PROVEN OPTIMAL LOWER BOUND" in res.stdout)
+    )
+    if res.returncode != 0 or not banner_ok:
         raise RuntimeError(
             f"Prover did not prove UNSAT for {tag} (rc={res.returncode}):\n"
             f"{res.stdout[-1500:]}\n{res.stderr[-1500:]}"
@@ -144,10 +163,17 @@ def certify_case(
     m_hash = re.search(r"frontier_hash=([0-9a-f]+)", res.stdout)
     frontier_hash = m_hash.group(1) if m_hash else ""
     m_cubes = re.search(r"ALL (\d+)/(\d+) exact prefixes/cubes PROVEN UNSAT", res.stdout)
-    expected_cubes = int(m_cubes.group(1)) if m_cubes else -1
+    if not m_cubes:
+        raise RuntimeError(f"{tag}: could not parse proven UNSAT cube count from prover stdout")
+    expected_cubes = int(m_cubes.group(1))
+    total_cubes = int(m_cubes.group(2))
+    if expected_cubes <= 0 or expected_cubes != total_cubes:
+        raise RuntimeError(
+            f"{tag}: invalid prover cube count {expected_cubes}/{total_cubes}"
+        )
 
     cnfs = sorted(dd.glob("*.cnf"))
-    if expected_cubes >= 0 and len(cnfs) != expected_cubes:
+    if len(cnfs) == 0 or len(cnfs) != expected_cubes:
         raise RuntimeError(
             f"{tag}: prover reported {expected_cubes} UNSAT cubes, found {len(cnfs)} .cnf files"
         )
@@ -193,14 +219,32 @@ def certify_case(
     }
 
 
+def parse_case_spec(spec: str) -> tuple[int, int, int | None, tuple[int, int] | None]:
+    parts = spec.split(":")
+    if len(parts) not in (2, 3, 5):
+        raise ValueError(
+            f"Malformed case spec '{spec}': expected N:D, N:D:MAX_CE, or N:D:MAX_CE:SHARD:NSHARDS"
+        )
+    n = int(parts[0])
+    d = int(parts[1])
+    max_ce = None if len(parts) < 3 or parts[2] in ("", "-") else int(parts[2])
+    shard: tuple[int, int] | None = None
+    if len(parts) == 5:
+        sh, nsh = int(parts[3]), int(parts[4])
+        if nsh < 1 or sh < 0 or sh >= nsh:
+            raise ValueError(f"Invalid shard {sh}/{nsh} in case spec '{spec}'")
+        shard = (sh, nsh)
+    return n, d, max_ce, shard
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--sortforge", default="./target/release/sortforge")
-    ap.add_argument("--drat-trim", default="/tmp/drat-trim/drat-trim")
-    ap.add_argument("--lrat-check", default="/tmp/drat-trim/lrat-check")
+    ap.add_argument("--drat-trim", default=shutil.which("drat-trim"))
+    ap.add_argument("--lrat-check", default=shutil.which("lrat-check"))
     ap.add_argument("--threads", type=int, default=os.cpu_count() or 8)
     ap.add_argument("--timeout", type=int, default=30)
-    ap.add_argument("--work-dir", default="/tmp/median_drat_cert")
+    ap.add_argument("--work-dir", default=None)
     ap.add_argument("--keep-files", action="store_true")
     ap.add_argument("--out", required=True)
     ap.add_argument(
@@ -210,36 +254,46 @@ def main() -> None:
     )
     args = ap.parse_args()
 
-    work_root = Path(args.work_dir)
+    if not args.drat_trim or not os.path.isfile(args.drat_trim):
+        sys.exit("drat-trim binary not found; install it on PATH or pass --drat-trim")
+    if not args.lrat_check or not os.path.isfile(args.lrat_check):
+        sys.exit("lrat-check binary not found; install it on PATH or pass --lrat-check")
+
+    parsed_cases = [parse_case_spec(spec) for spec in args.cases]
+    temp_ctx = (
+        tempfile.TemporaryDirectory(prefix="median_drat_cert_")
+        if args.work_dir is None
+        else None
+    )
+    work_root = Path(temp_ctx.name) if temp_ctx is not None else Path(args.work_dir)
     work_root.mkdir(parents=True, exist_ok=True)
     results = []
-    for spec in args.cases:
-        parts = spec.split(":")
-        n = int(parts[0])
-        d = int(parts[1])
-        max_ce = None if len(parts) < 3 or parts[2] in ("", "-") else int(parts[2])
-        shard = (int(parts[3]), int(parts[4])) if len(parts) == 5 else None
-        r = certify_case(
-            args.sortforge,
-            args.drat_trim,
-            args.lrat_check,
-            n,
-            d,
-            max_ce,
-            args.threads,
-            args.timeout,
-            work_root,
-            not args.keep_files,
-            shard,
-        )
-        results.append(r)
-        print(
-            f"CERTIFIED {r['tag']:14s}: cubes={r['cubes_verified']:4d} "
-            f"(DRAT+LRAT 100%) solve={r['solve_sec']:6.2f}s check={r['verify_wall_sec']:6.2f}s "
-            f"drat={r['total_drat_bytes']/1e6:7.2f}MB lrat={r['total_lrat_bytes']/1e6:7.2f}MB "
-            f"sha256={r['manifest_sha256'][:16]}",
-            flush=True,
-        )
+    try:
+        for n, d, max_ce, shard in parsed_cases:
+            r = certify_case(
+                args.sortforge,
+                args.drat_trim,
+                args.lrat_check,
+                n,
+                d,
+                max_ce,
+                args.threads,
+                args.timeout,
+                work_root,
+                not args.keep_files,
+                shard,
+            )
+            results.append(r)
+            print(
+                f"CERTIFIED {r['tag']:14s}: cubes={r['cubes_verified']:4d} "
+                f"(DRAT+LRAT 100%) solve={r['solve_sec']:6.2f}s check={r['verify_wall_sec']:6.2f}s "
+                f"drat={r['total_drat_bytes']/1e6:7.2f}MB lrat={r['total_lrat_bytes']/1e6:7.2f}MB "
+                f"sha256={r['manifest_sha256'][:16]}",
+                flush=True,
+            )
+    finally:
+        if temp_ctx is not None:
+            temp_ctx.cleanup()
 
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)

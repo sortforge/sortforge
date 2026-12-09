@@ -26,12 +26,12 @@
 //! - `F(32, 16)`: `C = 256`, `sigma =   565` (Method A: `465`, `+100`)
 
 use super::periodic_kernels::{
-    F16_4_55, M4_Q2_8_79_7, M8_C8_8_221_13, M8_Q3_4_97_9, SORT_10_29, SORT_10_31_7, SORT_11_35,
-    SORT_128_1410, SORT_128_1411_32, SORT_12_40_8, SORT_13_46_9, SORT_14_52_9, SORT_15_57_9,
-    SORT_160_1971_36, SORT_16_61_9, SORT_192_2529_37, SORT_32_185, SORT_3_3, SORT_48_361_19,
-    SORT_56_445_20, SORT_58_475_19, SORT_59_484_19, SORT_5_9, SORT_60_491_19, SORT_61_496_23,
-    SORT_64_521_20, SORT_6_12, SORT_7_16, SORT_96_959_28, SORT_9_25, Y5_8_111_13, Y6_8_145_13,
-    Y7_8_183_13, Y8_16_625_18, Y8_8_231_9, YOUNG4_16X16_OPT,
+    build_sort_128_1411_32, build_sort_58_475_19, build_sort_59_484_19, F16_4_55, M4_Q2_8_79_7,
+    M8_C8_8_221_13, M8_Q3_4_97_9, SORT_10_29, SORT_10_31_7, SORT_11_35, SORT_12_40_8, SORT_13_46_9,
+    SORT_14_52_9, SORT_15_57_9, SORT_16_61_9, SORT_24_120, SORT_32_185, SORT_3_3, SORT_40_265,
+    SORT_48_346, SORT_56_445_20, SORT_5_9, SORT_60_491_19, SORT_61_496_23, SORT_64_521_20,
+    SORT_6_12, SORT_7_16, SORT_9_25, Y5_8_111_13, Y6_8_145_13, Y7_8_183_13, Y8_16_625_18,
+    Y8_8_231_9, YOUNG4_16X16_OPT,
 };
 
 /// Periodic forward comparator template `(u, s)` on period `g`.
@@ -194,31 +194,6 @@ pub const M4_C4_15_184: &[(usize, usize)] = &[
     (3, 5), (7, 9), (11, 13), (15, 17), (19, 21), (23, 25), (27, 29), (31, 33), (35, 37), (39, 41), (43, 45), (47, 49),
     (51, 53), (55, 57), (3, 4), (7, 8), (11, 12), (15, 16), (19, 20), (23, 24), (27, 28), (31, 32), (35, 36), (39, 40),
     (43, 44), (47, 48), (51, 52), (55, 56),
-];
-
-/// Breakthrough 8-way Young-tableau merger `M_8^{C8}(8)` (`L = 221, D = 15`, -8 below `F(8,8)[59]`),
-/// giving `M_8^{none}(8) = 373` and lowering `Sort_128 -> 1,411`, `Sort_512 -> 9,397`, `Sort_1024 -> 23,275`.
-#[rustfmt::skip]
-pub const M8_C8_8_221: &[(usize, usize)] = &[
-    (20, 48), (1, 8), (30, 58), (10, 24), (12, 40), (26, 40), (3, 17), (21, 49), (23, 51), (15, 43), (23, 37), (6, 34),
-    (7, 35), (14, 42), (7, 21), (4, 32), (30, 44), (6, 20), (34, 48), (35, 49), (29, 57), (7, 19), (6, 32), (2, 16),
-    (31, 59), (18, 32), (22, 50), (23, 49), (22, 48), (14, 40), (37, 49), (9, 16), (39, 53), (15, 29), (11, 25), (38, 52),
-    (28, 56), (43, 57), (6, 18), (55, 62), (46, 60), (4, 16), (22, 36), (5, 33), (13, 41), (7, 33), (31, 45), (3, 10),
-    (15, 41), (45, 52), (39, 51), (47, 61), (19, 33), (27, 41), (20, 32), (30, 56), (38, 50), (46, 58), (30, 42), (2, 8),
-    (31, 57), (42, 56), (47, 54), (21, 33), (44, 56), (23, 35), (36, 48), (5, 17), (7, 17), (22, 34), (13, 25), (47, 59),
-    (28, 40), (31, 43), (15, 27), (29, 41), (14, 28), (6, 16), (22, 32), (15, 25), (25, 32), (14, 26), (11, 18), (46, 56),
-    (21, 28), (31, 41), (38, 48), (45, 57), (39, 49), (23, 33), (31, 38), (30, 40), (49, 56), (35, 42), (12, 24), (14, 24),
-    (17, 24), (51, 58), (23, 30), (37, 44), (39, 46), (13, 20), (41, 48), (21, 25), (53, 60), (38, 42), (33, 40), (43, 50),
-    (47, 57), (29, 36), (27, 34), (19, 26), (5, 12), (23, 27), (53, 57), (39, 43), (37, 41), (36, 40), (15, 22), (7, 14),
-    (5, 9), (44, 48), (15, 19), (30, 34), (13, 17), (29, 33), (14, 18), (55, 59), (13, 14), (28, 32), (47, 51), (45, 49),
-    (6, 10), (7, 11), (46, 50), (27, 32), (12, 16), (59, 61), (41, 42), (22, 26), (52, 56), (43, 48), (4, 8), (7, 10),
-    (25, 26), (29, 30), (31, 35), (39, 44), (33, 34), (3, 5), (11, 16), (31, 36), (31, 34), (47, 52), (21, 22), (54, 58),
-    (20, 24), (46, 48), (45, 48), (39, 42), (39, 41), (42, 44), (21, 24), (35, 40), (45, 46), (53, 56), (34, 36), (58, 60),
-    (55, 58), (19, 24), (37, 38), (23, 26), (51, 53), (17, 18), (15, 18), (11, 13), (54, 56), (7, 9), (29, 32), (22, 24),
-    (10, 12), (37, 40), (47, 49), (38, 40), (50, 52), (53, 54), (18, 20), (43, 45), (39, 40), (14, 16), (47, 50), (51, 52),
-    (30, 32), (26, 28), (5, 8), (6, 8), (27, 29), (19, 21), (23, 26), (35, 37), (3, 4), (55, 57), (9, 10), (15, 18),
-    (15, 17), (43, 44), (27, 28), (47, 48), (19, 20), (31, 33), (23, 25), (13, 14), (55, 56), (15, 16), (11, 12), (59, 60),
-    (7, 8), (49, 50), (23, 24), (31, 32), (35, 36),
 ];
 
 /// Optimal small sorting networks (`N = 12, 16, 20`) used as leaf sorters.
@@ -505,13 +480,17 @@ pub fn verify_periodic_exhaustive(g: usize, d: usize, net: &[PGate]) -> usize {
     fails
 }
 
-fn apply_on_wires(sub: &[(usize, usize)], wires: &[usize], out: &mut Vec<(usize, usize)>) {
+pub(super) fn apply_on_wires(
+    sub: &[(usize, usize)],
+    wires: &[usize],
+    out: &mut Vec<(usize, usize)>,
+) {
     for &(a, b) in sub {
         out.push((wires[a], wires[b]));
     }
 }
 
-fn q2_layer_on_wires(m: usize, wires: &[usize], out: &mut Vec<(usize, usize)>) {
+pub(super) fn q2_layer_on_wires(m: usize, wires: &[usize], out: &mut Vec<(usize, usize)>) {
     for r in 0..m {
         let b = 4 * r;
         out.push((wires[b], wires[b + 1]));
@@ -521,7 +500,7 @@ fn q2_layer_on_wires(m: usize, wires: &[usize], out: &mut Vec<(usize, usize)>) {
     }
 }
 
-fn row_sort_on_wires(
+pub(super) fn row_sort_on_wires(
     g: usize,
     m: usize,
     row_net: &[(usize, usize)],
@@ -533,9 +512,56 @@ fn row_sort_on_wires(
     }
 }
 
-type MgBuilt = (Vec<Vec<usize>>, Vec<(usize, usize)>);
+pub(super) fn map_cols(cols: &[Vec<usize>], wires: &[usize]) -> Vec<Vec<usize>> {
+    cols.iter()
+        .map(|col| col.iter().map(|&x| wires[x]).collect())
+        .collect()
+}
+
+pub(super) fn interleave_sub_cols(
+    g: usize,
+    m: usize,
+    sub_cols: &[Vec<Vec<usize>>],
+) -> Vec<Vec<usize>> {
+    let q = m / sub_cols.len();
+    (0..g)
+        .map(|c| {
+            let mut col_c = Vec::with_capacity(m);
+            for j in 0..q {
+                for sc_t in sub_cols {
+                    col_c.push(sc_t[c][j]);
+                }
+            }
+            col_c
+        })
+        .collect()
+}
+
+pub(super) fn stride_combine_mg(
+    g: usize,
+    m: usize,
+    d: usize,
+    wires: &[usize],
+    mut build_sub: impl FnMut(&[usize]) -> MgBuilt,
+) -> MgBuilt {
+    let r = (g * m) / d;
+    let mut sub_cols = Vec::with_capacity(d);
+    let mut gates = Vec::new();
+    for t in 0..d {
+        let sw: Vec<usize> = (0..r).map(|k| wires[k * d + t]).collect();
+        let (sc, sg) = build_sub(&sw);
+        sub_cols.push(sc);
+        gates.extend(sg);
+    }
+    let cols = interleave_sub_cols(g, m, &sub_cols);
+    let f_tmpl = build_promoted_f(d, g);
+    let f_gates = instantiate_f(d, r, &f_tmpl);
+    apply_on_wires(&f_gates, wires, &mut gates);
+    (cols, gates)
+}
+
+pub(super) type MgBuilt = (Vec<Vec<usize>>, Vec<(usize, usize)>);
 type MgMemo = std::collections::HashMap<(usize, usize), MgBuilt>;
-type ParetoLeaf = (usize, usize, &'static [(usize, usize)]);
 type ParetoEntry = (usize, usize, ParetoPlan);
 
 /// Exact comparator count of `instantiate_f(d, r, tmpl)`.
@@ -826,19 +852,22 @@ fn build_m16_young_quarter(half_m: usize) -> (Vec<Vec<usize>>, Vec<(usize, usize
     (cols, gates)
 }
 
-/// Build the raw `M_16(16)` base kernel (`16 * SORT_16_60 + 4 * M8_C8_8_221_13 + YOUNG4_16X16_OPT`).
-fn build_m16_16_base() -> (Vec<Vec<usize>>, Vec<(usize, usize)>) {
-    build_m16_young_quarter(8)
+/// Build any base `M_16(m)` kernel (`m ∈ 5..=16`): direct Young Quarter-Split or 1..3-row pruned.
+fn build_m16_base(m: usize) -> MgBuilt {
+    match m {
+        5..=7 => build_m16_row_pruned(8, 8 - m),
+        8 => build_m16_8_base(),
+        9 | 11 | 13 | 15 => build_m16_row_pruned(m + 1, 1),
+        10 | 12 | 14 | 16 => build_m16_young_quarter(m / 2),
+        _ => panic!("unsupported M_16 base m={m}"),
+    }
 }
 
 /// Row-prune `drop_rows` trailing rows of constant `1`s from a base `M_16(base_m)` merger.
-fn build_m16_row_pruned(base_m: usize, drop_rows: usize) -> (Vec<Vec<usize>>, Vec<(usize, usize)>) {
+fn build_m16_row_pruned(base_m: usize, drop_rows: usize) -> MgBuilt {
     let (base_cols, base_gates) = match base_m {
         8 => build_m16_8_base(),
-        10 => build_m16_young_quarter(5),
-        12 => build_m16_young_quarter(6),
-        14 => build_m16_young_quarter(7),
-        16 => build_m16_young_quarter(8),
+        10 | 12 | 14 | 16 => build_m16_young_quarter(base_m / 2),
         _ => panic!("unsupported base_m={base_m}"),
     };
     let w = 16 * base_m;
@@ -861,6 +890,79 @@ fn build_m16_row_pruned(base_m: usize, drop_rows: usize) -> (Vec<Vec<usize>>, Ve
     (cols, raw_r)
 }
 
+/// Unified base-kernel builder for `M_g(m)` on wires `0..g*m`. Returns `None` if `(g, m)` is not a base kernel.
+pub(super) fn build_mg_base_kernel(g: usize, m: usize) -> Option<MgBuilt> {
+    let wires: Vec<usize> = (0..(g * m)).collect();
+    match (g, m) {
+        (3, 16) => return Some(build_m3_16_base()),
+        (8, 16) => return Some(build_m8_16_base()),
+        (16, 5..=16) => return Some(build_m16_base(m)),
+        (4, 8) => {
+            const Q2: &[(usize, usize)] = &[(0, 1), (2, 3), (0, 2), (1, 3)];
+            let cols = (0..4)
+                .map(|c| (0..8).map(|r| 8 * (r / 2) + 2 * c + (r % 2)).collect())
+                .collect();
+            let mut gates = Vec::with_capacity(32 + M4_Q2_8_79_7.len());
+            for r in 0..8 {
+                let rw = [
+                    8 * (r / 2) + (r % 2),
+                    8 * (r / 2) + 2 + (r % 2),
+                    8 * (r / 2) + 4 + (r % 2),
+                    8 * (r / 2) + 6 + (r % 2),
+                ];
+                apply_on_wires(Q2, &rw, &mut gates);
+            }
+            gates.extend_from_slice(M4_Q2_8_79_7);
+            return Some((cols, gates));
+        }
+        (8, 4) => {
+            #[rustfmt::skip]
+            const Q3: &[(usize, usize)] = &[
+                (0, 1), (2, 3), (4, 5), (6, 7), (0, 2), (1, 3), (4, 6), (5, 7), (0, 4), (1, 5), (2, 6), (3, 7),
+            ];
+            let cols = (0..8)
+                .map(|c| (0..4).map(|r| 16 * (r / 2) + 2 * c + (r % 2)).collect())
+                .collect();
+            let mut gates = Vec::with_capacity(48 + M8_Q3_4_97_9.len());
+            for r in 0..4 {
+                let rw: Vec<usize> = (0..8).map(|c| 16 * (r / 2) + 2 * c + (r % 2)).collect();
+                apply_on_wires(Q3, &rw, &mut gates);
+            }
+            gates.extend_from_slice(M8_Q3_4_97_9);
+            return Some((cols, gates));
+        }
+        _ => {}
+    }
+    let cols: Vec<Vec<usize>> = (0..g)
+        .map(|c| (0..m).map(|r| r * g + c).collect())
+        .collect();
+    let mut gates = Vec::new();
+    match (g, m) {
+        (3, 1) => gates.extend_from_slice(SORT_3_3),
+        (4, 1) => gates.extend_from_slice(SORT_4_5),
+        (4, 3..=5) => {
+            let q2_net = [M4_Q2_3_15, M4_Q2_4_25, M4_Q2_5_37][m - 3];
+            q2_layer_on_wires(m, &wires, &mut gates);
+            gates.extend_from_slice(q2_net);
+        }
+        (4, 12..=15) => {
+            let c4_net = [M4_C4_12_133, M4_C4_13_150, M4_C4_14_167, M4_C4_15_184][m - 12];
+            row_sort_on_wires(4, m, SORT_4_5, &wires, &mut gates);
+            gates.extend_from_slice(c4_net);
+        }
+        (8, 1) => gates.extend_from_slice(SORT_8_19),
+        (8, 2) => gates.extend_from_slice(M8_NONE_2_52),
+        (8, 5..=8) => {
+            let y_net = [Y5_8_111_13, Y6_8_145_13, Y7_8_183_13, M8_C8_8_221_13][m - 5];
+            row_sort_on_wires(8, m, SORT_8_19, &wires, &mut gates);
+            gates.extend_from_slice(y_net);
+        }
+        (16, 1) => gates.extend_from_slice(SORT_16_60),
+        _ => return None,
+    }
+    Some((cols, gates))
+}
+
 /// Exact General-`m` Multi-Way Merger DP table (`g ∈ {3, 4, 8, 16}`, EVERY `m >= 1`).
 struct MgTable {
     /// Indexed by `g_idx` (`0 => 3, 1 => 4, 2 => 8, 3 => 16`).
@@ -868,6 +970,8 @@ struct MgTable {
     depth: [Vec<usize>; 4],
     /// `best_d == 0` means base kernel; `best_d > 0` means residue-split mod `best_d`.
     best_d: [Vec<usize>; 4],
+    /// True iff `build_mg_general_raw(g, m)` is strictly standard form (`a < b`) with increasing columns.
+    is_std: [Vec<bool>; 4],
     /// Conservative exact lower bound on gates deleted when `k_top` columns drop 1 top element.
     tdel: [Vec<Vec<usize>>; 4],
     /// Conservative exact lower bound on gates deleted when `k_bot` columns drop 1 bottom element.
@@ -891,201 +995,36 @@ impl MgTable {
         let mut cost: [Vec<usize>; 4] = Default::default();
         let mut depth: [Vec<usize>; 4] = Default::default();
         let mut best_d: [Vec<usize>; 4] = Default::default();
+        let mut is_std: [Vec<bool>; 4] = Default::default();
         let mut tdel: [Vec<Vec<usize>>; 4] = Default::default();
         let mut bdel: [Vec<Vec<usize>>; 4] = Default::default();
-
-        // Exact sizes & depths of ALL M_16(5..=16) base kernels (direct Young Quarter-Split + 1-row pruned!)
-        let m16_base_specs: [(usize, MgBuilt); 12] = [
-            (5, build_m16_row_pruned(8, 3)),
-            (6, build_m16_row_pruned(8, 2)),
-            (7, build_m16_row_pruned(8, 1)),
-            (8, build_m16_8_base()),
-            (9, build_m16_row_pruned(10, 1)),
-            (10, build_m16_young_quarter(5)),
-            (11, build_m16_row_pruned(12, 1)),
-            (12, build_m16_young_quarter(6)),
-            (13, build_m16_row_pruned(14, 1)),
-            (14, build_m16_young_quarter(7)),
-            (15, build_m16_row_pruned(16, 1)),
-            (16, build_m16_16_base()),
-        ];
 
         for (gi, &g) in gs.iter().enumerate() {
             let max_m = (limit / g) + 3;
             let mut c_arr = vec![usize::MAX / 4; max_m + 1];
             let mut d_arr = vec![usize::MAX / 4; max_m + 1];
             let mut bd_arr = vec![0usize; max_m + 1];
+            let mut std_arr = vec![false; max_m + 1];
             let mut td_arr = vec![vec![0usize; g]; max_m + 1];
             let mut bdl_arr = vec![vec![0usize; g]; max_m + 1];
             c_arr[0] = 0;
             d_arr[0] = 0;
 
-            let set_base = |m: usize,
-                            c: usize,
-                            dep: usize,
-                            ca: &mut [usize],
-                            da: &mut [usize],
-                            bda: &mut [usize]| {
-                if m <= max_m {
-                    ca[m] = c;
-                    da[m] = dep;
-                    bda[m] = 0;
-                }
-            };
-            match g {
-                3 => {
-                    set_base(1, SORT_3_3.len(), 3, &mut c_arr, &mut d_arr, &mut bd_arr);
-                    set_base(16, 48 + 129, 13, &mut c_arr, &mut d_arr, &mut bd_arr);
-                }
-                4 => {
-                    set_base(1, SORT_4_5.len(), 3, &mut c_arr, &mut d_arr, &mut bd_arr);
-                    set_base(
-                        3,
-                        12 + M4_Q2_3_15.len(),
-                        8,
-                        &mut c_arr,
-                        &mut d_arr,
-                        &mut bd_arr,
-                    );
-                    set_base(
-                        4,
-                        16 + M4_Q2_4_25.len(),
-                        9,
-                        &mut c_arr,
-                        &mut d_arr,
-                        &mut bd_arr,
-                    );
-                    set_base(
-                        5,
-                        20 + M4_Q2_5_37.len(),
-                        12,
-                        &mut c_arr,
-                        &mut d_arr,
-                        &mut bd_arr,
-                    );
-                    set_base(
-                        8,
-                        32 + M4_Q2_8_79_7.len(),
-                        9,
-                        &mut c_arr,
-                        &mut d_arr,
-                        &mut bd_arr,
-                    );
-                    set_base(
-                        12,
-                        60 + M4_C4_12_133.len(),
-                        13,
-                        &mut c_arr,
-                        &mut d_arr,
-                        &mut bd_arr,
-                    );
-                    set_base(
-                        13,
-                        65 + M4_C4_13_150.len(),
-                        13,
-                        &mut c_arr,
-                        &mut d_arr,
-                        &mut bd_arr,
-                    );
-                    set_base(
-                        14,
-                        70 + M4_C4_14_167.len(),
-                        13,
-                        &mut c_arr,
-                        &mut d_arr,
-                        &mut bd_arr,
-                    );
-                    set_base(
-                        15,
-                        75 + M4_C4_15_184.len(),
-                        13,
-                        &mut c_arr,
-                        &mut d_arr,
-                        &mut bd_arr,
-                    );
-                }
-                8 => {
-                    set_base(1, SORT_8_19.len(), 6, &mut c_arr, &mut d_arr, &mut bd_arr);
-                    set_base(
-                        2,
-                        M8_NONE_2_52.len(),
-                        9,
-                        &mut c_arr,
-                        &mut d_arr,
-                        &mut bd_arr,
-                    );
-                    set_base(
-                        4,
-                        48 + M8_Q3_4_97_9.len(),
-                        12,
-                        &mut c_arr,
-                        &mut d_arr,
-                        &mut bd_arr,
-                    );
-                    set_base(
-                        5,
-                        95 + Y5_8_111_13.len(),
-                        19,
-                        &mut c_arr,
-                        &mut d_arr,
-                        &mut bd_arr,
-                    );
-                    set_base(
-                        6,
-                        114 + Y6_8_145_13.len(),
-                        19,
-                        &mut c_arr,
-                        &mut d_arr,
-                        &mut bd_arr,
-                    );
-                    set_base(
-                        7,
-                        133 + Y7_8_183_13.len(),
-                        19,
-                        &mut c_arr,
-                        &mut d_arr,
-                        &mut bd_arr,
-                    );
-                    set_base(
-                        8,
-                        152 + M8_C8_8_221_13.len(),
-                        19,
-                        &mut c_arr,
-                        &mut d_arr,
-                        &mut bd_arr,
-                    );
-                    set_base(
-                        16,
-                        304 + Y8_16_625_18.len(),
-                        24,
-                        &mut c_arr,
-                        &mut d_arr,
-                        &mut bd_arr,
-                    );
-                }
-                16 => {
-                    set_base(1, SORT_16_60.len(), 10, &mut c_arr, &mut d_arr, &mut bd_arr);
-                    for (m, (_, gs)) in &m16_base_specs {
-                        let dep = compute_depth_pairs(16 * *m, gs);
-                        set_base(*m, gs.len(), dep, &mut c_arr, &mut d_arr, &mut bd_arr);
-                    }
-                }
-                _ => unreachable!(),
-            }
-
-            // Compute exact top/bot column-pruning deletions for every base kernel `(g, m)`!
+            // Populate exact base kernel costs, depths, standard-form flag, and top/bot pruning deltas.
             for m in 1..=max_m.min(16) {
-                if bd_arr[m] != 0 || c_arr[m] >= usize::MAX / 8 {
+                if g == 16 && m >= 5 && limit < 80 {
                     continue;
                 }
-                let (bcols, bgates) = if g == 16 && (5..=16).contains(&m) {
-                    m16_base_specs[m - 5].1.clone()
-                } else {
-                    let wires: Vec<usize> = (0..(g * m)).collect();
-                    build_mg_plan(g, m, &wires)
+                let Some((bcols, bgates)) = build_mg_base_kernel(g, m) else {
+                    continue;
                 };
                 let w = g * m;
                 let base_len = bgates.len();
+                c_arr[m] = base_len;
+                d_arr[m] = compute_depth_pairs(w, &bgates);
+                bd_arr[m] = 0;
+                std_arr[m] = bgates.iter().all(|&(a, b)| a < b)
+                    && bcols.iter().all(|c| c.windows(2).all(|p| p[0] < p[1]));
                 for k in 1..g {
                     let mut cv_top = vec![0i8; w];
                     for col in bcols.iter().take(k) {
@@ -1103,17 +1042,18 @@ impl MgTable {
                 }
             }
 
-            // Precompute F(d, g) templates, depths, and exact residue-split/top/bot deletion tables!
+            // Precompute F(d, g) templates, true asymptotic depths, and residue-split/top/bot deletion tables!
             let cand_ds: &[usize] = match g {
                 3 => &[3],
                 4 => &[2, 4, 8, 16],
                 8 | 16 => &[2, 3, 4, 8, 16],
                 _ => unreachable!(),
             };
+            let r_dep = (g + 4).max(20);
             let mut f_info = Vec::new();
             for &d in cand_ds {
                 let tmpl = build_promoted_f(d, g);
-                let f_dep = compute_depth_pairs(d * (g + 2), &instantiate_f(d, g + 2, &tmpl));
+                let f_dep = compute_depth_pairs(d * r_dep, &instantiate_f(d, r_dep, &tmpl));
                 let mut del_r = vec![0usize; d];
                 let mut f_top = vec![0usize; g];
                 let mut f_bot = vec![vec![0usize; g]; d];
@@ -1165,11 +1105,11 @@ impl MgTable {
                         c_arr[m] = total;
                         d_arr[m] = dep;
                         bd_arr[m] = d;
-                        let m_top = if r > 0 { q + 1 } else { q };
-                        let m_bot = if r > 0 { q + 1 } else { q };
+                        std_arr[m] = r == 0 && std_arr[q];
+                        let m_sub = if r > 0 { q + 1 } else { q };
                         for k in 0..g {
-                            td_arr[m][k] = td_arr[m_top][k] + f_top[k];
-                            bdl_arr[m][k] = bdl_arr[m_bot][k] + f_bot[r][k];
+                            td_arr[m][k] = td_arr[m_sub][k] + f_top[k];
+                            bdl_arr[m][k] = bdl_arr[m_sub][k] + f_bot[r][k];
                         }
                     }
                 }
@@ -1177,6 +1117,7 @@ impl MgTable {
             cost[gi] = c_arr;
             depth[gi] = d_arr;
             best_d[gi] = bd_arr;
+            is_std[gi] = std_arr;
             tdel[gi] = td_arr;
             bdel[gi] = bdl_arr;
         }
@@ -1184,6 +1125,7 @@ impl MgTable {
             cost,
             depth,
             best_d,
+            is_std,
             tdel,
             bdel,
         }
@@ -1201,33 +1143,14 @@ fn build_mg_general_raw(g: usize, m: usize, table: &MgTable, memo: &mut MgMemo) 
     let d = table.best_d[gi][m];
     let res = if let Some(q) = m.checked_div(d) {
         let r = m % d;
-        let f_tmpl = build_promoted_f(d, g);
         if r == 0 {
-            let rows = g * q;
-            let mut sub_cols = Vec::with_capacity(d);
-            let mut gates = Vec::new();
             let (sc0, sg0) = build_mg_general_raw(g, q, table, memo);
-            for t in 0..d {
-                let sw: Vec<usize> = (0..rows).map(|k| k * d + t).collect();
-                let mapped_cols: Vec<Vec<usize>> = sc0
-                    .iter()
-                    .map(|col| col.iter().map(|&x| sw[x]).collect())
-                    .collect();
-                sub_cols.push(mapped_cols);
-                apply_on_wires(&sg0, &sw, &mut gates);
-            }
-            let mut cols = Vec::with_capacity(g);
-            for c in 0..g {
-                let mut col_c = Vec::with_capacity(m);
-                for j in 0..q {
-                    for sc_t in &sub_cols {
-                        col_c.push(sc_t[c][j]);
-                    }
-                }
-                cols.push(col_c);
-            }
-            gates.extend(instantiate_f(d, rows, &f_tmpl));
-            (cols, gates)
+            let wires: Vec<usize> = (0..(g * m)).collect();
+            stride_combine_mg(g, m, d, &wires, |sw| {
+                let mut mapped_g = Vec::with_capacity(sg0.len());
+                apply_on_wires(&sg0, sw, &mut mapped_g);
+                (map_cols(&sc0, sw), mapped_g)
+            })
         } else {
             // General-m Residue Split: streams 0..r use M_g(q+1), streams r..d use M_g(q) + g trailing const 1s!
             let rows = g * (q + 1);
@@ -1238,27 +1161,19 @@ fn build_mg_general_raw(g: usize, m: usize, table: &MgTable, memo: &mut MgMemo) 
             let (sc_hi, sg_hi) = build_mg_general_raw(g, q + 1, table, memo);
             let (sc_lo, sg_lo) = build_mg_general_raw(g, q, table, memo);
             for t in 0..d {
-                if t < r {
-                    let sw: Vec<usize> = (0..rows).map(|k| k * d + t).collect();
-                    let mapped_cols: Vec<Vec<usize>> = sc_hi
-                        .iter()
-                        .map(|col| col.iter().map(|&x| sw[x]).collect())
-                        .collect();
-                    sub_cols.push(mapped_cols);
-                    apply_on_wires(&sg_hi, &sw, &mut gates);
+                let (sc, sg, len) = if t < r {
+                    (&sc_hi, &sg_hi, rows)
                 } else {
                     for row in (g * q)..rows {
                         const_vals[row * d + t] = 1;
                     }
-                    let sw: Vec<usize> = (0..(g * q)).map(|k| k * d + t).collect();
-                    let mapped_cols: Vec<Vec<usize>> = sc_lo
-                        .iter()
-                        .map(|col| col.iter().map(|&x| sw[x]).collect())
-                        .collect();
-                    sub_cols.push(mapped_cols);
-                    apply_on_wires(&sg_lo, &sw, &mut gates);
-                }
+                    (&sc_lo, &sg_lo, g * q)
+                };
+                let sw: Vec<usize> = (0..len).map(|k| k * d + t).collect();
+                sub_cols.push(map_cols(sc, &sw));
+                apply_on_wires(sg, &sw, &mut gates);
             }
+            let f_tmpl = build_promoted_f(d, g);
             gates.extend(instantiate_f(d, rows, &f_tmpl));
             let (real_in, raw_r, rank_of) = prune_multi_const_raw(w, &gates, &const_vals);
             let mut w2i = vec![usize::MAX; w];
@@ -1279,253 +1194,53 @@ fn build_mg_general_raw(g: usize, m: usize, table: &MgTable, memo: &mut MgMemo) 
             }
             (cols, raw_r)
         }
-    } else if g == 3 && m == 16 {
-        build_m3_16_base()
-    } else if g == 8 && m == 16 {
-        build_m8_16_base()
-    } else if g == 16 && (5..=16).contains(&m) {
-        match m {
-            5 => build_m16_row_pruned(8, 3),
-            6 => build_m16_row_pruned(8, 2),
-            7 => build_m16_row_pruned(8, 1),
-            8 => build_m16_8_base(),
-            9 => build_m16_row_pruned(10, 1),
-            10 => build_m16_young_quarter(5),
-            11 => build_m16_row_pruned(12, 1),
-            12 => build_m16_young_quarter(6),
-            13 => build_m16_row_pruned(14, 1),
-            14 => build_m16_young_quarter(7),
-            15 => build_m16_row_pruned(16, 1),
-            16 => build_m16_16_base(),
-            _ => unreachable!(),
-        }
     } else {
-        let wires: Vec<usize> = (0..(g * m)).collect();
-        build_mg_plan(g, m, &wires)
+        build_mg_base_kernel(g, m).unwrap_or_else(|| panic!("unsupported M_{g}({m})"))
     };
     memo.insert((g, m), res.clone());
     res
 }
 
-/// Check whether `build_mg_plan(g, m)` supports `(g, m)` and return `(cost, best_d)`.
-/// `best_d == 0` means a direct base kernel is used.
-fn mg_best_plan(g: usize, m: usize) -> Option<(usize, usize)> {
-    match (g, m) {
-        (3, 1) => return Some((SORT_3_3.len(), 0)),
-        (3, 16) => return Some((48 + 129, 0)),
-        (4, 1) => return Some((SORT_4_5.len(), 0)),
-        (4, 3) => return Some((4 * 3 + M4_Q2_3_15.len(), 0)),
-        (4, 4) => return Some((4 * 4 + M4_Q2_4_25.len(), 0)),
-        (4, 5) => return Some((4 * 5 + M4_Q2_5_37.len(), 0)),
-        (4, 8) => return Some((4 * 8 + M4_Q2_8_79_7.len(), 0)),
-        (4, 12) => return Some((5 * 12 + M4_C4_12_133.len(), 0)),
-        (4, 13) => return Some((5 * 13 + M4_C4_13_150.len(), 0)),
-        (4, 14) => return Some((5 * 14 + M4_C4_14_167.len(), 0)),
-        (4, 15) => return Some((5 * 15 + M4_C4_15_184.len(), 0)),
-        (8, 1) => return Some((SORT_8_19.len(), 0)),
-        (8, 2) => return Some((M8_NONE_2_52.len(), 0)),
-        (8, 4) => return Some((12 * 4 + M8_Q3_4_97_9.len(), 0)),
-        (8, 5) => return Some((19 * 5 + Y5_8_111_13.len(), 0)),
-        (8, 6) => return Some((19 * 6 + Y6_8_145_13.len(), 0)),
-        (8, 7) => return Some((19 * 7 + Y7_8_183_13.len(), 0)),
-        (8, 8) => return Some((19 * 8 + M8_C8_8_221_13.len(), 0)),
-        (8, 16) => return Some((304 + Y8_16_625_18.len(), 0)),
-        (16, 1) => return Some((SORT_16_60.len(), 0)),
-        (16, 8) => return Some((480 + Y8_16_625_18.len(), 0)),
-        (16, 10) => return Some((600 + 4 * Y5_8_111_13.len() + 499, 0)),
-        (16, 12) => return Some((720 + 4 * Y6_8_145_13.len() + 611, 0)),
-        (16, 14) => return Some((840 + 4 * Y7_8_183_13.len() + 723, 0)),
-        (16, 16) => return Some((960 + 4 * M8_C8_8_221_13.len() + YOUNG4_16X16_OPT.len(), 0)),
-        _ => {}
-    }
-    let cand_ds: &[usize] = match g {
-        3 => &[3],
-        4 => &[2, 4, 8, 16],
-        8 | 16 => &[2, 3, 4, 8, 16],
-        _ => unreachable!(),
-    };
-    let mut best: Option<(usize, usize)> = None;
-    for &d in cand_ds {
-        if !m.is_multiple_of(d) || d >= m * 2 {
-            continue;
-        }
-        if let Some((sub_cost, _)) = mg_best_plan(g, m / d) {
-            let r = (g * m) / d;
-            let f_tmpl = build_promoted_f(d, g);
-            let f_cost = inst_f_count(d, r, &f_tmpl);
-            let total = d * sub_cost + f_cost;
-            if best.is_none_or(|(bc, _)| total < bc) {
-                best = Some((total, d));
-            }
-        }
-    }
-    best
-}
-
-/// Top-down wire-tracked recursive `M_g^{none}(m)` planner.
-/// Returns `(cols[0..g], merge_gates)` where each `cols[c]` is strictly increasing of length `m`
-/// and `merge_gates` merges any `g` sorted columns on `cols[0..g]` onto `wires`.
-fn build_mg_plan(g: usize, m: usize, wires: &[usize]) -> (Vec<Vec<usize>>, Vec<(usize, usize)>) {
-    assert_eq!(wires.len(), g * m);
-    let (_, best_d) = mg_best_plan(g, m).unwrap_or_else(|| panic!("unsupported M_{g}({m})"));
-    if best_d == 0 {
-        // Interleaved wire layouts for depth-optimal M4_Q2_8_79_7 and M8_Q3_4_97_9:
-        if g == 4 && m == 8 {
-            const Q2: &[(usize, usize)] = &[(0, 1), (2, 3), (0, 2), (1, 3)];
-            let cols: Vec<Vec<usize>> = (0..4)
-                .map(|c| {
-                    (0..8)
-                        .map(|r| wires[8 * (r / 2) + 2 * c + (r % 2)])
-                        .collect()
-                })
-                .collect();
-            let mut gates = Vec::with_capacity(32 + M4_Q2_8_79_7.len());
-            for r in 0..8 {
-                let rw: [usize; 4] = [
-                    wires[8 * (r / 2) + (r % 2)],
-                    wires[8 * (r / 2) + 2 + (r % 2)],
-                    wires[8 * (r / 2) + 4 + (r % 2)],
-                    wires[8 * (r / 2) + 6 + (r % 2)],
-                ];
-                apply_on_wires(Q2, &rw, &mut gates);
-            }
-            apply_on_wires(M4_Q2_8_79_7, wires, &mut gates);
-            return (cols, gates);
-        }
-        if g == 8 && m == 4 {
-            #[rustfmt::skip]
-            const Q3: &[(usize, usize)] = &[
-                (0, 1), (2, 3), (4, 5), (6, 7), (0, 2), (1, 3), (4, 6), (5, 7), (0, 4), (1, 5), (2, 6), (3, 7),
-            ];
-            let cols: Vec<Vec<usize>> = (0..8)
-                .map(|c| {
-                    (0..4)
-                        .map(|r| wires[16 * (r / 2) + 2 * c + (r % 2)])
-                        .collect()
-                })
-                .collect();
-            let mut gates = Vec::with_capacity(48 + M8_Q3_4_97_9.len());
-            for r in 0..4 {
-                let rw: Vec<usize> = (0..8)
-                    .map(|c| wires[16 * (r / 2) + 2 * c + (r % 2)])
-                    .collect();
-                apply_on_wires(Q3, &rw, &mut gates);
-            }
-            apply_on_wires(M8_Q3_4_97_9, wires, &mut gates);
-            return (cols, gates);
-        }
-        // Non-row-major standard-form base kernels mapped onto `wires`:
-        if (g == 3 && m == 16)
-            || (g == 8 && m == 16)
-            || (g == 16 && matches!(m, 8 | 10 | 12 | 14 | 16))
-        {
-            let (bcols, bgates) = match (g, m) {
-                (3, 16) => build_m3_16_base(),
-                (8, 16) => build_m8_16_base(),
-                (16, 8) => build_m16_8_base(),
-                (16, 10) => build_m16_young_quarter(5),
-                (16, 12) => build_m16_young_quarter(6),
-                (16, 14) => build_m16_young_quarter(7),
-                (16, 16) => build_m16_16_base(),
-                _ => unreachable!(),
-            };
-            let cols: Vec<Vec<usize>> = bcols
-                .into_iter()
-                .map(|col| col.into_iter().map(|idx| wires[idx]).collect())
-                .collect();
-            let mut gates = Vec::with_capacity(bgates.len());
-            apply_on_wires(&bgates, wires, &mut gates);
-            return (cols, gates);
-        }
-        let cols: Vec<Vec<usize>> = (0..g)
-            .map(|c| (0..m).map(|r| wires[r * g + c]).collect())
-            .collect();
-        let mut gates = Vec::new();
-        match (g, m) {
-            (3, 1) => apply_on_wires(SORT_3_3, wires, &mut gates),
-            (4, 1) => apply_on_wires(SORT_4_5, wires, &mut gates),
-            (4, 3..=5) => {
-                let q2_net = match m {
-                    3 => M4_Q2_3_15,
-                    4 => M4_Q2_4_25,
-                    5 => M4_Q2_5_37,
-                    _ => unreachable!(),
-                };
-                q2_layer_on_wires(m, wires, &mut gates);
-                apply_on_wires(q2_net, wires, &mut gates);
-            }
-            (4, 12..=15) => {
-                let c4_net = match m {
-                    12 => M4_C4_12_133,
-                    13 => M4_C4_13_150,
-                    14 => M4_C4_14_167,
-                    15 => M4_C4_15_184,
-                    _ => unreachable!(),
-                };
-                row_sort_on_wires(4, m, SORT_4_5, wires, &mut gates);
-                apply_on_wires(c4_net, wires, &mut gates);
-            }
-            (8, 1) => apply_on_wires(SORT_8_19, wires, &mut gates),
-            (8, 2) => apply_on_wires(M8_NONE_2_52, wires, &mut gates),
-            (8, 5..=8) => {
-                let y_net = match m {
-                    5 => Y5_8_111_13,
-                    6 => Y6_8_145_13,
-                    7 => Y7_8_183_13,
-                    8 => M8_C8_8_221_13,
-                    _ => unreachable!(),
-                };
-                row_sort_on_wires(8, m, SORT_8_19, wires, &mut gates);
-                apply_on_wires(y_net, wires, &mut gates);
-            }
-            (16, 1) => apply_on_wires(SORT_16_60, wires, &mut gates),
-            _ => unreachable!(),
-        }
-        return (cols, gates);
-    }
-
-    let d = best_d;
-    let r = (g * m) / d;
-    let mut sub_cols = Vec::with_capacity(d);
-    let mut gates = Vec::new();
-    for t in 0..d {
-        let sw: Vec<usize> = (0..r).map(|k| wires[k * d + t]).collect();
-        let (sc, sg) = build_mg_plan(g, m / d, &sw);
-        sub_cols.push(sc);
-        gates.extend(sg);
-    }
-    let mut cols = Vec::with_capacity(g);
-    for c in 0..g {
-        let mut col_c = Vec::with_capacity(m);
-        for q in 0..(m / d) {
-            for sc_t in &sub_cols {
-                col_c.push(sc_t[c][q]);
-            }
-        }
-        debug_assert!(col_c.windows(2).all(|w| w[0] < w[1]));
-        cols.push(col_c);
-    }
-    let f_tmpl = build_promoted_f(d, g);
-    let f_gates = instantiate_f(d, r, &f_tmpl);
-    apply_on_wires(&f_gates, wires, &mut gates);
-    (cols, gates)
-}
-
-/// Exact comparator count of general unequal-length 2-way Odd-Even Merge `M(a, b)`.
+/// Exact comparator count of general unequal-length 2-way Odd-Even Merge `M(a, b)` in `O(log(a + b))`.
 pub fn oe_merge_size(a: usize, b: usize) -> usize {
     if a == 0 || b == 0 {
         return 0;
     }
-    if a == 1 && b == 1 {
-        return 1;
+    let mut cur = [(0usize, 0usize, 0usize); 4];
+    let mut len = 1usize;
+    cur[0] = (a, b, 1);
+    let mut total = 0usize;
+    while len > 0 {
+        let mut nxt = [(0usize, 0usize, 0usize); 4];
+        let mut nlen = 0usize;
+        let mut push = |x: usize, y: usize, mult: usize| {
+            if x == 0 || y == 0 {
+                return;
+            }
+            for item in &mut nxt[..nlen] {
+                if item.0 == x && item.1 == y {
+                    item.2 += mult;
+                    return;
+                }
+            }
+            nxt[nlen] = (x, y, mult);
+            nlen += 1;
+        };
+        for &(x, y, mult) in &cur[..len] {
+            if x == 1 && y == 1 {
+                total += mult;
+                continue;
+            }
+            let (xe, xo) = (x.div_ceil(2), x / 2);
+            let (ye, yo) = (y.div_ceil(2), y / 2);
+            total += mult * (xo + yo).min((xe + ye).saturating_sub(1));
+            push(xe, ye, mult);
+            push(xo, yo, mult);
+        }
+        cur = nxt;
+        len = nlen;
     }
-    let ae = a.div_ceil(2);
-    let ao = a / 2;
-    let be = b.div_ceil(2);
-    let bo = b / 2;
-    let e_len = ae + be;
-    let o_len = ao + bo;
-    oe_merge_size(ae, be) + oe_merge_size(ao, bo) + o_len.min(e_len.saturating_sub(1))
+    total
 }
 
 /// Exact general unequal-length 2-way Odd-Even Merge `M(a, b)` on arbitrary wire slices.
@@ -1570,7 +1285,7 @@ fn build_oe_merge_exact(a: &[usize], b: &[usize], out: &mut Vec<(usize, usize)>)
 
 /// Convert any comparator network whose gates `(u, v)` put `min` on `u` and `max` on `v`
 /// (possibly with `u > v`) into standard form (`a < b` everywhere) with identical size
-/// (Knuth TAOCP Vol. 3, Exercise 5.3.4.16).
+/// (Knuth TAOCP Vol. 3, Exercise 5.3.4.16) in `O(|raw|)`.
 fn to_standard_form(n: usize, raw: &[(usize, usize)]) -> Vec<(usize, usize)> {
     let mut perm: Vec<usize> = (0..n).collect();
     let mut out = Vec::with_capacity(raw.len());
@@ -1581,17 +1296,31 @@ fn to_standard_form(n: usize, raw: &[(usize, usize)]) -> Vec<(usize, usize)> {
             out.push((a, b));
         } else {
             out.push((b, a));
-            // Swap logical wires mapping to `a` and `b` in all subsequent gates!
-            for p in &mut perm {
-                if *p == a {
-                    *p = b;
-                } else if *p == b {
-                    *p = a;
-                }
-            }
+            perm.swap(u0, v0);
         }
     }
     out
+}
+
+/// Zero-allocation exact gate count of `prune_const_wire_standard(n, nw, fix_wire, fix_one)`.
+#[inline]
+fn count_pruned_const_wire(nw: &[(usize, usize)], fix_wire: usize, fix_one: bool) -> usize {
+    let mut pos = fix_wire;
+    let mut dropped = 0usize;
+    for &(a, b) in nw {
+        if a == pos {
+            dropped += 1;
+            if fix_one {
+                pos = b;
+            }
+        } else if b == pos {
+            dropped += 1;
+            if !fix_one {
+                pos = a;
+            }
+        }
+    }
+    nw.len() - dropped
 }
 
 /// Exact constant-propagation wire-pruning of a standard-form `n`-sorter to an `(n - 1)`-sorter:
@@ -1640,22 +1369,47 @@ pub fn prune_const_wire_standard(
     to_standard_form(n - 1, &raw)
 }
 
-/// Exact parallel depth of general unequal-length 2-way Odd-Even Merge `M(a, b)`.
+/// Exact parallel depth of general unequal-length 2-way Odd-Even Merge `M(a, b)` in `O(log(a + b))`.
 pub fn oe_merge_depth(a: usize, b: usize) -> usize {
     if a == 0 || b == 0 {
         return 0;
     }
-    if a == 1 && b == 1 {
-        return 1;
+    let mut cur = [(0usize, 0usize, 0usize); 4];
+    let mut len = 1usize;
+    cur[0] = (a, b, 0);
+    let mut best = 0usize;
+    while len > 0 {
+        let mut nxt = [(0usize, 0usize, 0usize); 4];
+        let mut nlen = 0usize;
+        let mut push = |x: usize, y: usize, acc: usize, best: &mut usize| {
+            if x == 0 || y == 0 {
+                *best = (*best).max(acc);
+                return;
+            }
+            for item in &mut nxt[..nlen] {
+                if item.0 == x && item.1 == y {
+                    item.2 = item.2.max(acc);
+                    return;
+                }
+            }
+            nxt[nlen] = (x, y, acc);
+            nlen += 1;
+        };
+        for &(x, y, acc) in &cur[..len] {
+            if x == 1 && y == 1 {
+                best = best.max(acc + 1);
+                continue;
+            }
+            let (xe, xo) = (x.div_ceil(2), x / 2);
+            let (ye, yo) = (y.div_ceil(2), y / 2);
+            let extra = usize::from(xo + yo > 0 && xe + ye > 1);
+            push(xe, ye, acc + extra, &mut best);
+            push(xo, yo, acc + extra, &mut best);
+        }
+        cur = nxt;
+        len = nlen;
     }
-    let ae = a.div_ceil(2);
-    let ao = a / 2;
-    let be = b.div_ceil(2);
-    let bo = b / 2;
-    let e_len = ae + be;
-    let o_len = ao + bo;
-    let extra = usize::from(o_len > 0 && e_len > 1);
-    oe_merge_depth(ae, be).max(oe_merge_depth(ao, bo)) + extra
+    best
 }
 
 /// Compute exact comparator counts of Batcher's balanced Odd-Even Merge Sort for ALL `0..=max_n`.
@@ -1711,50 +1465,67 @@ fn exact_leaf(n: usize) -> Option<&'static [(usize, usize)]> {
         15 => Some(SORT_15_56),
         16 => Some(SORT_16_60),
         20 => Some(SORT_20_91),
+        24 => Some(SORT_24_120),
         32 => Some(SORT_32_185),
+        40 => Some(SORT_40_265),
+        48 => Some(SORT_48_346),
         61 => Some(SORT_61_496_23),
         64 => Some(SORT_64_521_20),
-        96 => Some(SORT_96_959_28),
-        128 => Some(SORT_128_1410),
-        160 => Some(SORT_160_1971_36),
-        192 => Some(SORT_192_2529_37),
         _ => None,
     }
 }
 
-/// All verified Pareto leaves `(size, depth, gates)` for a given `n` (both min-size and min-depth).
-fn pareto_leaves(n: usize) -> Vec<ParetoLeaf> {
+/// Verified Pareto leaf `(size, depth)` specs for a given `n` (zero-allocation).
+fn pareto_leaf_specs(n: usize) -> &'static [(usize, usize)] {
     match n {
-        0 | 1 => vec![(0, 0, &[])],
-        2 => vec![(1, 1, &[(0, 1)])],
-        3 => vec![(3, 3, SORT_3_3)],
-        4 => vec![(5, 3, SORT_4_5)],
-        5 => vec![(9, 5, SORT_5_9)],
-        6 => vec![(12, 5, SORT_6_12)],
-        7 => vec![(16, 6, SORT_7_16)],
-        8 => vec![(19, 6, SORT_8_19)],
-        9 => vec![(25, 7, SORT_9_25)],
-        10 => vec![(29, 8, SORT_10_29), (31, 7, SORT_10_31_7)],
-        11 => vec![(35, 8, SORT_11_35)],
-        12 => vec![(39, 9, SORT_12_39), (40, 8, SORT_12_40_8)],
-        13 => vec![(45, 10, SORT_13_45), (46, 9, SORT_13_46_9)],
-        14 => vec![(51, 10, SORT_14_51), (52, 9, SORT_14_52_9)],
-        15 => vec![(56, 10, SORT_15_56), (57, 9, SORT_15_57_9)],
-        16 => vec![(60, 10, SORT_16_60), (61, 9, SORT_16_61_9)],
-        20 => vec![(91, 12, SORT_20_91)],
-        32 => vec![(185, 14, SORT_32_185)],
-        48 => vec![(361, 19, SORT_48_361_19)],
-        56 => vec![(445, 20, SORT_56_445_20)],
-        58 => vec![(475, 19, SORT_58_475_19)],
-        59 => vec![(484, 19, SORT_59_484_19)],
-        60 => vec![(491, 19, SORT_60_491_19)],
-        61 => vec![(496, 23, SORT_61_496_23)],
-        64 => vec![(521, 20, SORT_64_521_20)],
-        96 => vec![(959, 28, SORT_96_959_28)],
-        128 => vec![(1411, 32, SORT_128_1411_32)],
-        160 => vec![(1971, 36, SORT_160_1971_36)],
-        192 => vec![(2529, 37, SORT_192_2529_37)],
-        _ => Vec::new(),
+        0 | 1 => &[(0, 0)],
+        2 => &[(1, 1)],
+        3 => &[(3, 3)],
+        4 => &[(5, 3)],
+        5 => &[(9, 5)],
+        6 => &[(12, 5)],
+        7 => &[(16, 6)],
+        8 => &[(19, 6)],
+        9 => &[(25, 7)],
+        10 => &[(29, 8), (31, 7)],
+        11 => &[(35, 8)],
+        12 => &[(39, 9), (40, 8)],
+        13 => &[(45, 10), (46, 9)],
+        14 => &[(51, 10), (52, 9)],
+        15 => &[(56, 10), (57, 9)],
+        16 => &[(60, 10), (61, 9)],
+        20 => &[(91, 12)],
+        24 => &[(120, 13)],
+        32 => &[(185, 14)],
+        40 => &[(265, 17)],
+        48 => &[(346, 19)],
+        56 => &[(445, 20)],
+        58 => &[(475, 19)],
+        59 => &[(484, 19)],
+        60 => &[(491, 19)],
+        61 => &[(496, 23)],
+        64 => &[(521, 20)],
+        128 => &[(1411, 32)],
+        _ => &[],
+    }
+}
+
+/// Materialize the `idx`-th Pareto leaf for `n`.
+fn materialize_pareto_leaf(n: usize, idx: usize) -> Vec<(usize, usize)> {
+    match (n, idx) {
+        (10, 1) => SORT_10_31_7.to_vec(),
+        (12, 1) => SORT_12_40_8.to_vec(),
+        (13, 1) => SORT_13_46_9.to_vec(),
+        (14, 1) => SORT_14_52_9.to_vec(),
+        (15, 1) => SORT_15_57_9.to_vec(),
+        (16, 1) => SORT_16_61_9.to_vec(),
+        (56, 0) => SORT_56_445_20.to_vec(),
+        (58, 0) => build_sort_58_475_19(),
+        (59, 0) => build_sort_59_484_19(),
+        (60, 0) => SORT_60_491_19.to_vec(),
+        (128, 0) => build_sort_128_1411_32(),
+        (n, 0) => exact_leaf(n).expect("valid pareto leaf").to_vec(),
+        _ => unreachable!("invalid pareto leaf ({n}, {idx})"),
     }
 }
 
@@ -1783,7 +1554,7 @@ pub fn build_young_quarter_split_256() -> Vec<(usize, usize)> {
         let col: Vec<usize> = (0..16).map(|r| wire_256_qsplit(r, c)).collect();
         apply_on_wires(SORT_16_60, &col, &mut gates);
     }
-    let (_, m_gates) = build_m16_16_base();
+    let (_, m_gates) = build_m16_young_quarter(8);
     gates.extend(m_gates);
     gates
 }
@@ -1822,33 +1593,153 @@ pub fn build_young_quarter_split_256_min_depth() -> Vec<(usize, usize)> {
     gates
 }
 
-/// 2D Young-Diagram Quarter-Split `Sort_512` (`L = 9,331, D = 49`):
-/// `16 × SORT_32_185 + 2 × M_16(16)[2,679] + F(2, 16; 256)[1,009]` (`-50` below `9,381`, `-396` vs Batcher).
+/// 2D Young-Diagram Quarter-Split `Sort_512` (`L = 9,327, D = 49`):
+/// `16 × SORT_32_185 + 2 × M_16(16)[2,679] + F(2, 16; 256)[1,009]` (`-400` vs Batcher).
 pub fn build_young_quarter_split_512() -> Vec<(usize, usize)> {
-    let (sc, sg) = build_m16_16_base();
+    let (sc, sg) = build_m16_young_quarter(8);
     let mut gates = Vec::with_capacity(2960 + 2 * sg.len() + 1009);
-    let mut sub_cols = Vec::with_capacity(2);
-    let mut m_gates = Vec::with_capacity(2 * sg.len() + 1009);
-    for t in 0..2 {
-        let sw: Vec<usize> = (0..256).map(|k| 2 * k + t).collect();
-        let mapped: Vec<Vec<usize>> = sc
-            .iter()
-            .map(|col| col.iter().map(|&x| sw[x]).collect())
-            .collect();
-        sub_cols.push(mapped);
-        apply_on_wires(&sg, &sw, &mut m_gates);
-    }
-    for c in 0..16 {
-        let mut col = Vec::with_capacity(32);
-        for j in 0..16 {
-            col.push(sub_cols[0][c][j]);
-            col.push(sub_cols[1][c][j]);
-        }
-        apply_on_wires(SORT_32_185, &col, &mut gates);
+    let wires: Vec<usize> = (0..512).collect();
+    let (cols, m_gates) = stride_combine_mg(16, 32, 2, &wires, |sw| {
+        let mut mapped_g = Vec::with_capacity(sg.len());
+        apply_on_wires(&sg, sw, &mut mapped_g);
+        (map_cols(&sc, sw), mapped_g)
+    });
+    for col in &cols {
+        apply_on_wires(SORT_32_185, col, &mut gates);
     }
     gates.extend(m_gates);
-    gates.extend(instantiate_f(2, 256, &build_promoted_f(2, 16)));
     gates
+}
+
+/// Shared 2-way split candidate generator (deduplicated & sorted).
+fn two_way_splits(n: usize, exact_limit: usize) -> Vec<usize> {
+    if n <= exact_limit {
+        return (1..=(n / 2)).collect();
+    }
+    let mut s = vec![n / 2];
+    let mut p = 1usize;
+    while p < n {
+        if p <= n / 2 {
+            s.push(p);
+        }
+        if n - p <= n / 2 {
+            s.push(n - p);
+        }
+        p *= 2;
+    }
+    let mut step = 32usize;
+    while step <= n / 2 {
+        s.push(step);
+        if n > step && n - step <= n / 2 {
+            s.push(n - step);
+        }
+        step += 32;
+    }
+    for step in [16usize, 48] {
+        if step <= n / 2 {
+            s.push(step);
+        }
+    }
+    s.sort_unstable();
+    s.dedup();
+    s
+}
+
+/// Compose two sorted subnetworks `sa` (on `a` wires) and `sb` (on `n - a` wires) via exact Odd-Even Merge.
+fn compose_two_way(
+    n: usize,
+    a: usize,
+    sa: &[(usize, usize)],
+    sb: &[(usize, usize)],
+) -> Vec<(usize, usize)> {
+    let wa: Vec<usize> = (0..a).collect();
+    let wb: Vec<usize> = (a..n).collect();
+    let mut raw = Vec::with_capacity(sa.len() + sb.len() + oe_merge_size(a, n - a));
+    apply_on_wires(sa, &wa, &mut raw);
+    apply_on_wires(sb, &wb, &mut raw);
+    let z = build_oe_merge_exact(&wa, &wb, &mut raw);
+    let mut pos = vec![0usize; n];
+    for (out_idx, &w) in z.iter().enumerate() {
+        pos[w] = out_idx;
+    }
+    let mapped: Vec<(usize, usize)> = raw.into_iter().map(|(u, v)| (pos[u], pos[v])).collect();
+    to_standard_form(n, &mapped)
+}
+
+/// Compose a double-sided `(k_top, k_bot)` wire-range padded `CachedMerger` using `build_col` per surviving column.
+fn compose_multi_way_pad(
+    mergers: &[CachedMerger],
+    g: usize,
+    m: usize,
+    k_top: usize,
+    k_bot: usize,
+    mut build_col: impl FnMut(usize) -> Vec<(usize, usize)>,
+) -> Vec<(usize, usize)> {
+    let cm = mergers
+        .iter()
+        .find(|c| c.g == g && c.m == m)
+        .expect("merger in cache");
+    let hi = cm.total_w - k_bot;
+    let mut gates = Vec::new();
+    for col in &cm.cols {
+        let surv: Vec<usize> = col
+            .iter()
+            .copied()
+            .filter(|&w| w >= k_top && w < hi)
+            .map(|w| w - k_top)
+            .collect();
+        if surv.len() >= 2 {
+            let sub = build_col(surv.len());
+            apply_on_wires(&sub, &surv, &mut gates);
+        }
+    }
+    for &(a, b) in &cm.gates {
+        if a >= k_top && b < hi {
+            gates.push((a - k_top, b - k_top));
+        }
+    }
+    gates
+}
+
+/// Compose a general `M_g(m)` merger with optional `(k_top, k_bot)` column-wise constant padding.
+#[allow(clippy::too_many_arguments)]
+fn compose_multi_way_col_pad(
+    n: usize,
+    g: usize,
+    m: usize,
+    k_top: usize,
+    k_bot: usize,
+    sub_full: &[(usize, usize)],
+    sub_short: &[(usize, usize)],
+    mg_table: &MgTable,
+    mg_memo: &mut MgMemo,
+) -> Vec<(usize, usize)> {
+    let (cols, raw_m) = build_mg_general_raw(g, m, mg_table, mg_memo);
+    let w = g * m;
+    let mut const_vals = vec![0i8; w];
+    let mut full_raw = Vec::with_capacity(raw_m.len() + g * sub_full.len());
+    for (c, col) in cols.iter().enumerate() {
+        if c < k_top {
+            const_vals[col[0]] = -1;
+            if m >= 3 {
+                apply_on_wires(sub_short, &col[1..], &mut full_raw);
+            }
+        } else if c >= g - k_bot {
+            const_vals[col[m - 1]] = 1;
+            if m >= 3 {
+                apply_on_wires(sub_short, &col[..m - 1], &mut full_raw);
+            }
+        } else if m >= 2 {
+            apply_on_wires(sub_full, col, &mut full_raw);
+        }
+    }
+    full_raw.extend(raw_m);
+    if k_top == 0 && k_bot == 0 {
+        to_standard_form(n, &full_raw)
+    } else {
+        let (_, raw_r, _) = prune_multi_const_raw(w, &full_raw, &const_vals);
+        to_standard_form(n, &raw_r)
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -1881,6 +1772,7 @@ struct CachedMerger {
     g: usize,
     m: usize,
     total_w: usize,
+    depth: usize,
     cols: Vec<Vec<usize>>,
     gates: Vec<(usize, usize)>,
     max_pad: usize,
@@ -1888,18 +1780,23 @@ struct CachedMerger {
 }
 
 impl CachedMerger {
-    fn build(g: usize, m: usize, max_pad: usize) -> Self {
+    fn build(
+        g: usize,
+        m: usize,
+        max_pad: usize,
+        mg_table: &MgTable,
+        mg_memo: &mut MgMemo,
+    ) -> Self {
         let total_w = g * m;
-        let wires: Vec<usize> = (0..total_w).collect();
-        let (cols, gates) = build_mg_plan(g, m, &wires);
+        let (cols, gates) = build_mg_general_raw(g, m, mg_table, mg_memo);
+        let depth = compute_depth_pairs(total_w, &gates);
         let stride = max_pad + 1;
-        let mut grid = vec![0usize; stride * stride];
+        let mut keep_cnt = vec![0usize; stride * stride];
         for &(a, b) in &gates {
             let ca = a.min(max_pad);
             let cb = (total_w - 1 - b).min(max_pad);
-            grid[ca * stride + cb] += 1;
+            keep_cnt[ca * stride + cb] += 1;
         }
-        let mut keep_cnt = grid;
         for kt in (0..stride).rev() {
             for kb in (0..stride).rev() {
                 let mut v = keep_cnt[kt * stride + kb];
@@ -1919,6 +1816,7 @@ impl CachedMerger {
             g,
             m,
             total_w,
+            depth,
             cols,
             gates,
             max_pad,
@@ -1932,31 +1830,34 @@ impl CachedMerger {
     }
 }
 
-fn collect_mergers_up_to(limit: usize) -> Vec<CachedMerger> {
+#[inline]
+fn dp_limit(max_n: usize) -> usize {
+    max_n + if max_n <= 128 { 16 } else { 8 }
+}
+
+fn collect_mergers_up_to(limit: usize, mg_table: &MgTable) -> Vec<CachedMerger> {
     let mut mergers = Vec::new();
+    let mut mg_memo = MgMemo::new();
     let cap = limit.min(1024);
     for g in [3usize, 4, 8, 16] {
+        let gi = MgTable::g_idx(g);
         let max_pad = if cap <= 256 { 3 * g } else { 2 * g }.min(48);
-        let max_m = (cap + max_pad) / g;
+        let max_m = ((cap + max_pad) / g).min(mg_table.is_std[gi].len().saturating_sub(1));
         for m in 1..=max_m {
-            if g * m < 8 {
-                continue;
-            }
-            if mg_best_plan(g, m).is_some() {
-                mergers.push(CachedMerger::build(g, m, max_pad));
+            if g * m >= 8 && mg_table.is_std[gi][m] {
+                mergers.push(CachedMerger::build(g, m, max_pad, mg_table, &mut mg_memo));
             }
         }
     }
     mergers
 }
 
-fn compute_universal_dp(
+fn compute_universal_dp_with_parts(
     max_n: usize,
-) -> (Vec<usize>, Vec<UniversalPlan>, Vec<CachedMerger>, MgTable) {
-    let pad_extra = if max_n <= 128 { 16 } else { 8 };
-    let limit = max_n + pad_extra;
-    let mergers = collect_mergers_up_to(limit);
-    let mg_table = MgTable::build(limit);
+    mg_table: &MgTable,
+    mergers: &[CachedMerger],
+) -> (Vec<usize>, Vec<UniversalPlan>) {
+    let limit = dp_limit(max_n);
     let young256_len = 1920 + 884 + YOUNG4_16X16_OPT.len();
     let young128_len = 304 + 480 + Y8_16_625_18.len();
     let young512_len = 2960 + 2 * (960 + 884 + YOUNG4_16X16_OPT.len()) + 1009;
@@ -1984,52 +1885,17 @@ fn compute_universal_dp(
             plan[n] = UniversalPlan::YoungQuarter512;
         }
         // Transition 1: Exact general unequal 2-way Odd-Even Merge M_2(a, b)
-        if n <= 256 {
-            for a in 1..=(n / 2) {
-                let b = n - a;
-                let cost = dp[a] + dp[b] + oe_merge_size(a, b);
-                if cost < dp[n] {
-                    dp[n] = cost;
-                    plan[n] = UniversalPlan::TwoWay(a);
-                }
-            }
-        } else {
-            let mut splits = vec![n / 2];
-            let mut p = 1usize;
-            while p < n {
-                if p <= n / 2 {
-                    splits.push(p);
-                }
-                if n - p <= n / 2 {
-                    splits.push(n - p);
-                }
-                p *= 2;
-            }
-            let mut step = 32usize;
-            while step <= n / 2 {
-                splits.push(step);
-                if n > step && n - step <= n / 2 {
-                    splits.push(n - step);
-                }
-                step += 32;
-            }
-            for step in [16usize, 48] {
-                if step <= n / 2 {
-                    splits.push(step);
-                }
-            }
-            for a in splits {
-                let b = n - a;
-                let cost = dp[a] + dp[b] + oe_merge_size(a, b);
-                if cost < dp[n] {
-                    dp[n] = cost;
-                    plan[n] = UniversalPlan::TwoWay(a);
-                }
+        for a in two_way_splits(n, 256) {
+            let b = n - a;
+            let cost = dp[a] + dp[b] + oe_merge_size(a, b);
+            if cost < dp[n] {
+                dp[n] = cost;
+                plan[n] = UniversalPlan::TwoWay(a);
             }
         }
 
-        // Transition 2a: Exact Double-Sided `(k_top, k_bot)` Constant-Padded Multi-Way Merging (`N <= 800`)
-        for cm in &mergers {
+        // Transition 2a: Exact Double-Sided `(k_top, k_bot)` Constant-Padded Multi-Way Merging (`N <= 1024`)
+        for cm in mergers {
             if cm.total_w < n || cm.total_w - n > cm.max_pad {
                 continue;
             }
@@ -2107,7 +1973,7 @@ fn compute_universal_dp(
     let prune_top = limit.min(130);
     if prune_top >= 17 {
         let mut built_cache: Vec<Option<Vec<(usize, usize)>>> = vec![None; prune_top + 2];
-        let mut mg_memo = std::collections::HashMap::new();
+        let mut mg_memo = MgMemo::new();
         for n in (17..=prune_top).rev() {
             if n + 1 > limit {
                 continue;
@@ -2118,8 +1984,8 @@ fn compute_universal_dp(
                 let nw = materialize_from_dp(
                     n + 1,
                     &plan,
-                    &mergers,
-                    &mg_table,
+                    mergers,
+                    mg_table,
                     &mut built_cache,
                     &mut mg_memo,
                 );
@@ -2130,9 +1996,9 @@ fn compute_universal_dp(
             let mut best_choice: Option<(usize, bool)> = None;
             for fix_wire in 0..=n {
                 for fix_one in [false, true] {
-                    let pruned = prune_const_wire_standard(n + 1, &next_net, fix_wire, fix_one);
-                    if pruned.len() < best_l {
-                        best_l = pruned.len();
+                    let pruned_len = count_pruned_const_wire(&next_net, fix_wire, fix_one);
+                    if pruned_len < best_l {
+                        best_l = pruned_len;
                         best_choice = Some((fix_wire, fix_one));
                     }
                 }
@@ -2150,7 +2016,7 @@ fn compute_universal_dp(
         }
     }
 
-    (dp, plan, mergers, mg_table)
+    (dp, plan)
 }
 
 fn materialize_from_dp(
@@ -2172,55 +2038,16 @@ fn materialize_from_dp(
         UniversalPlan::YoungQuarter256 => build_young_quarter_split_256(),
         UniversalPlan::YoungQuarter512 => build_young_quarter_split_512(),
         UniversalPlan::TwoWay(a) => {
-            let b = n - a;
             let sa = materialize_from_dp(a, plan, mergers, mg_table, cache, mg_memo);
-            let sb = materialize_from_dp(b, plan, mergers, mg_table, cache, mg_memo);
-            let wa: Vec<usize> = (0..a).collect();
-            let wb: Vec<usize> = (a..n).collect();
-            let mut raw = Vec::with_capacity(sa.len() + sb.len() + oe_merge_size(a, b));
-            apply_on_wires(&sa, &wa, &mut raw);
-            apply_on_wires(&sb, &wb, &mut raw);
-            let z = build_oe_merge_exact(&wa, &wb, &mut raw);
-            let mut pos = vec![0usize; n];
-            for (out_idx, &w) in z.iter().enumerate() {
-                pos[w] = out_idx;
-            }
-            let mapped: Vec<(usize, usize)> =
-                raw.into_iter().map(|(u, v)| (pos[u], pos[v])).collect();
-            to_standard_form(n, &mapped)
+            let sb = materialize_from_dp(n - a, plan, mergers, mg_table, cache, mg_memo);
+            compose_two_way(n, a, &sa, &sb)
         }
         UniversalPlan::MultiWayPad { g, m, k_top, k_bot } => {
-            let cm = mergers
-                .iter()
-                .find(|c| c.g == g && c.m == m)
-                .expect("merger in cache");
-            let hi = cm.total_w - k_bot;
-            let mut gates = Vec::new();
-            for col in &cm.cols {
-                let surv: Vec<usize> = col
-                    .iter()
-                    .copied()
-                    .filter(|&w| w >= k_top && w < hi)
-                    .map(|w| w - k_top)
-                    .collect();
-                if surv.len() >= 2 {
-                    let sub =
-                        materialize_from_dp(surv.len(), plan, mergers, mg_table, cache, mg_memo);
-                    apply_on_wires(&sub, &surv, &mut gates);
-                }
-            }
-            for &(a, b) in &cm.gates {
-                if a >= k_top && b < hi {
-                    gates.push((a - k_top, b - k_top));
-                }
-            }
-            gates
+            compose_multi_way_pad(mergers, g, m, k_top, k_bot, |len| {
+                materialize_from_dp(len, plan, mergers, mg_table, cache, mg_memo)
+            })
         }
         UniversalPlan::MultiWayColPad { g, m, k_top, k_bot } => {
-            let (cols, raw_m) = build_mg_general_raw(g, m, mg_table, mg_memo);
-            let w = g * m;
-            let mut const_vals = vec![0i8; w];
-            let mut full_raw = Vec::with_capacity(raw_m.len() + g * m * 8);
             let sub_full = if g > k_top + k_bot && m >= 2 {
                 materialize_from_dp(m, plan, mergers, mg_table, cache, mg_memo)
             } else {
@@ -2231,28 +2058,9 @@ fn materialize_from_dp(
             } else {
                 Vec::new()
             };
-            for (c, col) in cols.iter().enumerate() {
-                if c < k_top {
-                    const_vals[col[0]] = -1;
-                    if m >= 3 {
-                        apply_on_wires(&sub_short, &col[1..], &mut full_raw);
-                    }
-                } else if c >= g - k_bot {
-                    const_vals[col[m - 1]] = 1;
-                    if m >= 3 {
-                        apply_on_wires(&sub_short, &col[..m - 1], &mut full_raw);
-                    }
-                } else if m >= 2 {
-                    apply_on_wires(&sub_full, col, &mut full_raw);
-                }
-            }
-            full_raw.extend(raw_m);
-            if k_top == 0 && k_bot == 0 {
-                to_standard_form(n, &full_raw)
-            } else {
-                let (_, raw_r, _) = prune_multi_const_raw(w, &full_raw, &const_vals);
-                to_standard_form(n, &raw_r)
-            }
+            compose_multi_way_col_pad(
+                n, g, m, k_top, k_bot, &sub_full, &sub_short, mg_table, mg_memo,
+            )
         }
         UniversalPlan::PruneFromNext { fix_wire, fix_one } => {
             let next_nw = materialize_from_dp(n + 1, plan, mergers, mg_table, cache, mg_memo);
@@ -2293,10 +2101,12 @@ enum ParetoPlan {
         ia: usize,
         ib: usize,
     },
-    MultiWayExact {
+    MultiWayPad {
         g: usize,
         m: usize,
-        im: usize,
+        k_top: usize,
+        k_bot: usize,
+        min_depth: bool,
     },
     MultiWayColPad {
         g: usize,
@@ -2308,8 +2118,14 @@ enum ParetoPlan {
     },
 }
 
-fn compute_pareto_dp(max_n: usize) -> (Vec<Vec<ParetoEntry>>, MgTable) {
-    let mg_table = MgTable::build(max_n + 4);
+const Y256_MIN_SIZE_DEPTH: usize = 41;
+const Y512_MIN_SIZE_DEPTH: usize = 49;
+
+fn compute_pareto_dp_with_table(
+    max_n: usize,
+    mg_table: &MgTable,
+    mergers: &[CachedMerger],
+) -> Vec<Vec<ParetoEntry>> {
     let mut front: Vec<Vec<ParetoEntry>> = vec![Vec::new(); max_n + 1];
     front[0].push((0, 0, ParetoPlan::Leaf(0)));
     if max_n >= 1 {
@@ -2317,59 +2133,26 @@ fn compute_pareto_dp(max_n: usize) -> (Vec<Vec<ParetoEntry>>, MgTable) {
     }
     let y128_l = 304 + 480 + Y8_16_625_18.len();
     let y256_l = 1920 + 884 + YOUNG4_16X16_OPT.len();
-    let y256_d = compute_depth_pairs(256, &build_young_quarter_split_256());
     let y512_l = 2960 + 2 * (960 + 884 + YOUNG4_16X16_OPT.len()) + 1009;
-    let y512_d = compute_depth_pairs(512, &build_young_quarter_split_512());
     let mut cands: Vec<ParetoEntry> = Vec::with_capacity(256);
 
     for n in 2..=max_n {
         cands.clear();
-        for (idx, (l, d, _)) in pareto_leaves(n).into_iter().enumerate() {
+        for (idx, &(l, d)) in pareto_leaf_specs(n).iter().enumerate() {
             cands.push((l, d, ParetoPlan::Leaf(idx)));
         }
         if n == 128 {
             cands.push((y128_l, 34, ParetoPlan::Young128));
         }
         if n == 256 {
-            cands.push((y256_l, y256_d, ParetoPlan::Young256MinSize));
+            cands.push((y256_l, Y256_MIN_SIZE_DEPTH, ParetoPlan::Young256MinSize));
             cands.push((3743, 34, ParetoPlan::Young256MinDepth));
         }
         if n == 512 {
-            cands.push((y512_l, y512_d, ParetoPlan::Young512MinSize));
+            cands.push((y512_l, Y512_MIN_SIZE_DEPTH, ParetoPlan::Young512MinSize));
         }
         // 2-way Odd-Even Merge across ALL Pareto points of `(a, n - a)`!
-        let splits: Vec<usize> = if n <= 128 {
-            (1..=(n / 2)).collect()
-        } else {
-            let mut s = vec![n / 2];
-            let mut p = 1usize;
-            while p < n {
-                if p <= n / 2 {
-                    s.push(p);
-                }
-                if n - p <= n / 2 {
-                    s.push(n - p);
-                }
-                p *= 2;
-            }
-            let mut step = 32usize;
-            while step <= n / 2 {
-                s.push(step);
-                if n > step && n - step <= n / 2 {
-                    s.push(n - step);
-                }
-                step += 32;
-            }
-            for step in [16usize, 48] {
-                if step <= n / 2 {
-                    s.push(step);
-                }
-            }
-            s.sort_unstable();
-            s.dedup();
-            s
-        };
-        for a in splits {
+        for a in two_way_splits(n, 128) {
             let b = n - a;
             let ml = oe_merge_size(a, b);
             let md = oe_merge_depth(a, b);
@@ -2380,6 +2163,50 @@ fn compute_pareto_dp(max_n: usize) -> (Vec<Vec<ParetoEntry>>, MgTable) {
                         da.max(db) + md,
                         ParetoPlan::TwoWay { a, ia, ib },
                     ));
+                }
+            }
+        }
+        // Double-sided `(k_top, k_bot)` Constant-Padded Multi-Way Merging (min-size & min-depth column picks)
+        for cm in mergers {
+            if cm.total_w < n || cm.total_w - n > cm.max_pad {
+                continue;
+            }
+            let k = cm.total_w - n;
+            for k_top in 0..=k {
+                let k_bot = k - k_top;
+                let hi = cm.total_w - k_bot;
+                let merge_l = cm.pruned_gate_count(k_top, k_bot);
+                for min_depth in [false, true] {
+                    let mut col_l = 0usize;
+                    let mut col_d = 0usize;
+                    let mut valid = true;
+                    for col in &cm.cols {
+                        let len = col.iter().filter(|&&w| w >= k_top && w < hi).count();
+                        if len >= n || front[len].is_empty() {
+                            valid = false;
+                            break;
+                        }
+                        let pt = if min_depth {
+                            front[len].last().unwrap()
+                        } else {
+                            &front[len][0]
+                        };
+                        col_l += pt.0;
+                        col_d = col_d.max(pt.1);
+                    }
+                    if valid {
+                        cands.push((
+                            col_l + merge_l,
+                            col_d + cm.depth,
+                            ParetoPlan::MultiWayPad {
+                                g: cm.g,
+                                m: cm.m,
+                                k_top,
+                                k_bot,
+                                min_depth,
+                            },
+                        ));
+                    }
                 }
             }
         }
@@ -2401,7 +2228,18 @@ fn compute_pareto_dp(max_n: usize) -> (Vec<Vec<ParetoEntry>>, MgTable) {
             let k = g * m - n;
             if k == 0 {
                 for (im, &(lm, dm, _)) in front[m].iter().enumerate() {
-                    cands.push((g * lm + ml, dm + md, ParetoPlan::MultiWayExact { g, m, im }));
+                    cands.push((
+                        g * lm + ml,
+                        dm + md,
+                        ParetoPlan::MultiWayColPad {
+                            g,
+                            m,
+                            k_top: 0,
+                            k_bot: 0,
+                            i_full: im,
+                            i_short: 0,
+                        },
+                    ));
                 }
             } else {
                 let d = mg_table.best_d[gi][m];
@@ -2452,50 +2290,45 @@ fn compute_pareto_dp(max_n: usize) -> (Vec<Vec<ParetoEntry>>, MgTable) {
         }
         front[n] = skyline;
     }
-    (front, mg_table)
+    front
 }
+
+type ParetoMemo = std::collections::HashMap<(usize, usize), Vec<(usize, usize)>>;
 
 fn materialize_pareto_point(
     n: usize,
     idx: usize,
     front: &[Vec<ParetoEntry>],
+    mergers: &[CachedMerger],
     mg_table: &MgTable,
     mg_memo: &mut MgMemo,
+    pt_memo: &mut ParetoMemo,
 ) -> Vec<(usize, usize)> {
-    match front[n][idx].2.clone() {
-        ParetoPlan::Leaf(li) => pareto_leaves(n)[li].2.to_vec(),
+    if let Some(cached) = pt_memo.get(&(n, idx)) {
+        return cached.clone();
+    }
+    let res = match front[n][idx].2.clone() {
+        ParetoPlan::Leaf(li) => materialize_pareto_leaf(n, li),
         ParetoPlan::Young128 => build_young_128(),
         ParetoPlan::Young256MinSize => build_young_quarter_split_256(),
         ParetoPlan::Young256MinDepth => build_young_quarter_split_256_min_depth(),
         ParetoPlan::Young512MinSize => build_young_quarter_split_512(),
         ParetoPlan::TwoWay { a, ia, ib } => {
-            let b = n - a;
-            let sa = materialize_pareto_point(a, ia, front, mg_table, mg_memo);
-            let sb = materialize_pareto_point(b, ib, front, mg_table, mg_memo);
-            let wa: Vec<usize> = (0..a).collect();
-            let wb: Vec<usize> = (a..n).collect();
-            let mut raw = Vec::with_capacity(sa.len() + sb.len() + oe_merge_size(a, b));
-            apply_on_wires(&sa, &wa, &mut raw);
-            apply_on_wires(&sb, &wb, &mut raw);
-            let z = build_oe_merge_exact(&wa, &wb, &mut raw);
-            let mut pos = vec![0usize; n];
-            for (out_idx, &w) in z.iter().enumerate() {
-                pos[w] = out_idx;
-            }
-            let mapped: Vec<(usize, usize)> =
-                raw.into_iter().map(|(u, v)| (pos[u], pos[v])).collect();
-            to_standard_form(n, &mapped)
+            let sa = materialize_pareto_point(a, ia, front, mergers, mg_table, mg_memo, pt_memo);
+            let sb =
+                materialize_pareto_point(n - a, ib, front, mergers, mg_table, mg_memo, pt_memo);
+            compose_two_way(n, a, &sa, &sb)
         }
-        ParetoPlan::MultiWayExact { g, m, im } => {
-            let sub = materialize_pareto_point(m, im, front, mg_table, mg_memo);
-            let (cols, raw_m) = build_mg_general_raw(g, m, mg_table, mg_memo);
-            let mut full = Vec::with_capacity(g * sub.len() + raw_m.len());
-            for col in &cols {
-                apply_on_wires(&sub, col, &mut full);
-            }
-            full.extend(raw_m);
-            to_standard_form(n, &full)
-        }
+        ParetoPlan::MultiWayPad {
+            g,
+            m,
+            k_top,
+            k_bot,
+            min_depth,
+        } => compose_multi_way_pad(mergers, g, m, k_top, k_bot, |len| {
+            let sub_idx = if min_depth { front[len].len() - 1 } else { 0 };
+            materialize_pareto_point(len, sub_idx, front, mergers, mg_table, mg_memo, pt_memo)
+        }),
         ParetoPlan::MultiWayColPad {
             g,
             m,
@@ -2504,40 +2337,70 @@ fn materialize_pareto_point(
             i_full,
             i_short,
         } => {
-            let (cols, raw_m) = build_mg_general_raw(g, m, mg_table, mg_memo);
-            let w = g * m;
-            let mut const_vals = vec![0i8; w];
-            let mut full_raw = Vec::with_capacity(raw_m.len() + g * m * 8);
             let sub_full = if g > k_top + k_bot && m >= 2 {
-                materialize_pareto_point(m, i_full, front, mg_table, mg_memo)
+                materialize_pareto_point(m, i_full, front, mergers, mg_table, mg_memo, pt_memo)
             } else {
                 Vec::new()
             };
             let sub_short = if k_top + k_bot > 0 && m >= 3 {
-                materialize_pareto_point(m - 1, i_short, front, mg_table, mg_memo)
+                materialize_pareto_point(m - 1, i_short, front, mergers, mg_table, mg_memo, pt_memo)
             } else {
                 Vec::new()
             };
-            for (c, col) in cols.iter().enumerate() {
-                if c < k_top {
-                    const_vals[col[0]] = -1;
-                    if m >= 3 {
-                        apply_on_wires(&sub_short, &col[1..], &mut full_raw);
-                    }
-                } else if c >= g - k_bot {
-                    const_vals[col[m - 1]] = 1;
-                    if m >= 3 {
-                        apply_on_wires(&sub_short, &col[..m - 1], &mut full_raw);
-                    }
-                } else if m >= 2 {
-                    apply_on_wires(&sub_full, col, &mut full_raw);
-                }
+            compose_multi_way_col_pad(
+                n, g, m, k_top, k_bot, &sub_full, &sub_short, mg_table, mg_memo,
+            )
+        }
+    };
+    pt_memo.insert((n, idx), res.clone());
+    res
+}
+
+/// Insert a genuine `(size, depth)` point into a sorted Pareto skyline without deleting non-dominated points.
+fn insert_pareto_point(out: &mut Vec<ParetoPoint>, pt: ParetoPoint) {
+    if out.iter().any(|p| p.size <= pt.size && p.depth <= pt.depth) {
+        return;
+    }
+    out.retain(|p| !(pt.size <= p.size && pt.depth <= p.depth));
+    let pos = out.partition_point(|p| p.size < pt.size);
+    out.insert(pos, pt);
+}
+
+fn build_pareto_frontier_inner(
+    max_n: usize,
+    mg_table: &MgTable,
+    mergers: &[CachedMerger],
+    min_sizes_hint: Option<&[usize]>,
+) -> Vec<Vec<ParetoPoint>> {
+    let front = compute_pareto_dp_with_table(max_n, mg_table, mergers);
+    let mut out: Vec<Vec<ParetoPoint>> = front
+        .into_iter()
+        .map(|pts| {
+            pts.into_iter()
+                .map(|(size, depth, _)| ParetoPoint { size, depth })
+                .collect()
+        })
+        .collect();
+    let needs_reconcile = match min_sizes_hint {
+        Some(ms) => (2..=max_n).any(|n| out[n].first().is_none_or(|p| ms[n] < p.size)),
+        None => max_n >= 17,
+    };
+    if needs_reconcile {
+        let (dp, plan) = compute_universal_dp_with_parts(max_n, mg_table, mergers);
+        let mut cache = vec![None; plan.len()];
+        let mut mg_memo = MgMemo::new();
+        for n in 2..=max_n {
+            if out[n].first().is_none_or(|p| dp[n] < p.size) {
+                let nw = materialize_from_dp(n, &plan, mergers, mg_table, &mut cache, &mut mg_memo);
+                let pt = ParetoPoint {
+                    size: nw.len(),
+                    depth: compute_depth_pairs(n, &nw),
+                };
+                insert_pareto_point(&mut out[n], pt);
             }
-            full_raw.extend(raw_m);
-            let (_, raw_r, _) = prune_multi_const_raw(w, &full_raw, &const_vals);
-            to_standard_form(n, &raw_r)
         }
     }
+    out
 }
 
 /// Compute the full non-dominated `(L, D)` Pareto skyline for ALL `0..=max_n`,
@@ -2546,40 +2409,26 @@ pub fn universal_sort_pareto_frontier_with_sizes(
     max_n: usize,
     min_sizes: &[usize],
 ) -> Vec<Vec<ParetoPoint>> {
-    let (front, _) = compute_pareto_dp(max_n);
-    front
-        .into_iter()
-        .enumerate()
-        .map(|(n, pts)| {
-            let mut out: Vec<ParetoPoint> = pts
-                .into_iter()
-                .map(|(size, depth, _)| ParetoPoint { size, depth })
-                .collect();
-            if n >= 2 && out.first().is_none_or(|p| min_sizes[n] < p.size) {
-                let est_d = out.first().map_or(batcher_oe_sort_depth(n), |p| p.depth);
-                out.retain(|p| p.depth < est_d);
-                out.insert(
-                    0,
-                    ParetoPoint {
-                        size: min_sizes[n],
-                        depth: est_d,
-                    },
-                );
-            }
-            out
-        })
-        .collect()
+    let limit = dp_limit(max_n);
+    let mg_table = MgTable::build(limit);
+    let mergers = collect_mergers_up_to(limit, &mg_table);
+    build_pareto_frontier_inner(max_n, &mg_table, &mergers, Some(min_sizes))
 }
 
 /// Compute the full non-dominated `(L, D)` Pareto skyline for ALL `0..=max_n`!
 pub fn universal_sort_pareto_frontier(max_n: usize) -> Vec<Vec<ParetoPoint>> {
-    let min_sizes = universal_sort_dp_sizes(max_n);
-    universal_sort_pareto_frontier_with_sizes(max_n, &min_sizes)
+    let limit = dp_limit(max_n);
+    let mg_table = MgTable::build(limit);
+    let mergers = collect_mergers_up_to(limit, &mg_table);
+    build_pareto_frontier_inner(max_n, &mg_table, &mergers, None)
 }
 
 /// Compute exact comparator counts of our Universal Constructive Sorting Engine for ALL `0..=max_n`.
 pub fn universal_sort_dp_sizes(max_n: usize) -> Vec<usize> {
-    let (mut dp, _, _, _) = compute_universal_dp(max_n);
+    let limit = dp_limit(max_n);
+    let mg_table = MgTable::build(limit);
+    let mergers = collect_mergers_up_to(limit, &mg_table);
+    let (mut dp, _) = compute_universal_dp_with_parts(max_n, &mg_table, &mergers);
     dp.truncate(max_n + 1);
     dp
 }
@@ -2593,13 +2442,27 @@ pub fn build_universal_sort_mode(n: usize, mode: ConstructMode) -> Vec<(usize, u
     match mode {
         ConstructMode::MinSize => build_universal_sort(n),
         ConstructMode::MinDepth => {
-            let (front, mg_table) = compute_pareto_dp(n);
-            let mut mg_memo = std::collections::HashMap::new();
-            // Last element of sorted Pareto frontier has minimum depth!
+            let limit = dp_limit(n);
+            let mg_table = MgTable::build(limit);
+            let mergers = collect_mergers_up_to(limit, &mg_table);
+            let front = compute_pareto_dp_with_table(n, &mg_table, &mergers);
+            let mut mg_memo = MgMemo::new();
+            let mut pt_memo = ParetoMemo::new();
             let best_idx = front[n].len() - 1;
-            let mut best = materialize_pareto_point(n, best_idx, &front, &mg_table, &mut mg_memo);
+            let mut best = materialize_pareto_point(
+                n,
+                best_idx,
+                &front,
+                &mergers,
+                &mg_table,
+                &mut mg_memo,
+                &mut pt_memo,
+            );
             let best_d = compute_depth_pairs(n, &best);
-            let min_sz = build_universal_sort(n);
+            let (_, plan) = compute_universal_dp_with_parts(n, &mg_table, &mergers);
+            let mut cache = vec![None; plan.len()];
+            let min_sz =
+                materialize_from_dp(n, &plan, &mergers, &mg_table, &mut cache, &mut mg_memo);
             let min_sz_d = compute_depth_pairs(n, &min_sz);
             if min_sz_d < best_d || (min_sz_d == best_d && min_sz.len() < best.len()) {
                 best = min_sz;
@@ -2610,31 +2473,17 @@ pub fn build_universal_sort_mode(n: usize, mode: ConstructMode) -> Vec<(usize, u
 }
 
 /// Build an explicit, standard-form constructive sorting network for **ANY** `n >= 2`!
-///
-/// Combines exact optimal leaves (`S(1..16)`, `S(20)=91`, `S(32)=185`, `S(61)=496`, `S(64)=521`),
-/// our world-record `Y(8, 16) = 625` (`Sort_128 = 1,409`) and Coupled Young-Corner `Y(16, 16) = 845`
-/// (`Sort_256 = 3,649`, shattering Van Voorhis's 1974 record `3,651`!), promoted periodic families
-/// (`F(3, 3^m)`, `F(4, 4^m)`, `F(8, 8^m)` via `F8_8_59`, `F(16, 4^m)` via `F16_4_55`), exact SAT/Q-poset
-/// multi-way merge kernels, General-`m` Residue-Split Multi-Way Merging `M_g(m)` for EVERY integer
-/// `m >= 1`, Exact General Unequal 2-Way Odd-Even Merge `M(a, b)`, Double-Sided `(k_top, k_bot)`
-/// Constant-Padded Multi-Way Merging, and Constant-Propagation Wire-Pruning.
 pub fn build_universal_sort(n: usize) -> Vec<(usize, usize)> {
     if n <= 1 {
         return Vec::new();
     }
-    let (_, plan, mergers, mg_table) = compute_universal_dp(n);
+    let limit = dp_limit(n);
+    let mg_table = MgTable::build(limit);
+    let mergers = collect_mergers_up_to(limit, &mg_table);
+    let (_, plan) = compute_universal_dp_with_parts(n, &mg_table, &mergers);
     let mut cache = vec![None; plan.len()];
-    let mut mg_memo = std::collections::HashMap::new();
+    let mut mg_memo = MgMemo::new();
     materialize_from_dp(n, &plan, &mergers, &mg_table, &mut cache, &mut mg_memo)
-}
-
-/// Build an explicit constructive sorting network for any `n >= 2` (backwards-compatible wrapper).
-#[allow(dead_code)]
-pub fn build_constructive_sort(n: usize) -> Option<Vec<(usize, usize)>> {
-    if n < 2 {
-        return None;
-    }
-    Some(build_universal_sort(n))
 }
 
 #[cfg(test)]
@@ -2954,7 +2803,7 @@ mod tests {
         #[rustfmt::skip]
         let dp = universal_sort_dp_sizes(1024);
         for (n, max_l) in [
-            (24, 123), (48, 349), (52, 395), (56, 441), (60, 483), (61, 496), (64, 521), (80, 741), (96, 959), (100, 1035), (112, 1201), (128, 1409),
+            (24, 120), (40, 265), (48, 346), (52, 395), (56, 441), (60, 483), (61, 496), (64, 521), (80, 741), (96, 959), (100, 1035), (112, 1201), (128, 1409),
             (160, 1971), (192, 2529), (208, 2845), (224, 3111), (240, 3405), (256, 3639), (320, 5101), (384, 6507), (512, 9327), (761, 16114), (768, 16221), (1024, 23093),
         ] {
             assert!(dp[n] <= max_l, "DP S({n}) = {} > {max_l}", dp[n]);
@@ -2963,11 +2812,26 @@ mod tests {
             assert!(sz <= batcher_oe_sort_size(n), "DP S({n}) = {sz} > Batcher");
         }
 
+        // Verify derived builders, Young depth constants, and MgTable Bug 2 & Bug 3 fixes
+        let s59 = build_sort_59_484_19();
+        assert_eq!((s59.len(), compute_depth_pairs(59, &s59)), (484, 19));
+        let s58 = build_sort_58_475_19();
+        assert_eq!((s58.len(), compute_depth_pairs(58, &s58)), (475, 19));
+        let s128_d32 = build_sort_128_1411_32();
+        assert_eq!((s128_d32.len(), compute_depth_pairs(128, &s128_d32)), (1411, 32));
+        assert_eq!(compute_depth_pairs(256, &build_young_quarter_split_256()), Y256_MIN_SIZE_DEPTH);
+        assert_eq!(compute_depth_pairs(512, &build_young_quarter_split_512()), Y512_MIN_SIZE_DEPTH);
+        let mg_chk = MgTable::build(64);
+        assert_eq!(mg_chk.depth[MgTable::g_idx(4)][3], 6, "M_4(3) true depth is 6");
+        let f3_16 = build_promoted_f(3, 16);
+        assert_eq!(compute_depth_pairs(3 * 20, &instantiate_f(3, 20, &f3_16)), 11);
+
         // 2. Materialize and functionally verify representative sizes covering all builder branches
         //    (including General-m Residue-Split Multi-Way ColPad on odd/prime & large sizes!)
         let mut rng: u64 = 0x9e3779b97f4a7c15;
         for n in [
-            2, 3, 5, 8, 12, 16, 17, 24, 28, 37, 48, 61, 64, 80, 96, 128, 240, 256, 300, 512,
+            2, 3, 5, 8, 12, 16, 17, 24, 28, 37, 40, 48, 61, 64, 80, 96, 128, 160, 192, 240, 256,
+            300, 512,
         ] {
             let nw = build_universal_sort(n);
             assert!(
@@ -3000,7 +2864,7 @@ mod tests {
 
         // 3. Verify Dual-Objective Pareto MinDepth mode (Sort_48 D=19, Sort_56 D=20, Sort_256 D=34!)
         let d48 = build_universal_sort_mode(48, ConstructMode::MinDepth);
-        assert_eq!((d48.len(), compute_depth_pairs(48, &d48)), (361, 19));
+        assert_eq!((d48.len(), compute_depth_pairs(48, &d48)), (346, 19));
         let d56 = build_universal_sort_mode(56, ConstructMode::MinDepth);
         assert_eq!((d56.len(), compute_depth_pairs(56, &d56)), (445, 20));
         let d256 = build_universal_sort_mode(256, ConstructMode::MinDepth);
@@ -3013,6 +2877,14 @@ mod tests {
             front[256].len() >= 2,
             "Sort_256 Pareto frontier has >= 2 points"
         );
+        for (n, pts) in front.iter().enumerate().skip(2) {
+            assert!(pts[0].size <= dp[n], "Pareto min size > dp[{n}]");
+            assert!(
+                pts.windows(2)
+                    .all(|w| w[0].size < w[1].size && w[0].depth > w[1].depth),
+                "Pareto skyline non-monotonic at N={n}: {pts:?}"
+            );
+        }
     }
 
     #[cfg(feature = "sat")]
@@ -3021,7 +2893,7 @@ mod tests {
         use crate::network::{Mode, CE};
         use crate::sat::verify_cadical_exact;
         // Exact 2^N CaDiCaL UNSAT verification across key powers, multiples, and odd primes
-        for n in [17, 24, 28, 37, 48, 64] {
+        for n in [17, 24, 28, 37, 40, 48, 64] {
             let pairs = build_universal_sort(n);
             let nw: Vec<CE> = pairs.iter().map(|&(a, b)| CE::new(a, b)).collect();
             assert_eq!(

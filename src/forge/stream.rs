@@ -15,11 +15,14 @@
 //! - `xor`: GPU warp pure-XOR layers (`__shfl_xor_sync`, arbitrary directions per pair)
 //! - `dpx`: Hopper/Blackwell SM90+ 3-input `Sort3` + 2-input `Sort2` layers
 
-use crate::network::{pack_states_64, unpack_states_64};
+use crate::forge::common::{cegis_loop, low_mask_u64, parallel_scan_schedules, SatOutcome};
+use crate::json::write_file_creating_parents;
+use crate::network::{pack_states_64, Rng};
 use crate::sat::{FLit, Sat};
-use std::fs;
 use std::path::Path;
-use std::time::Instant;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StreamTask {
@@ -33,47 +36,69 @@ pub enum StreamTask {
 
 impl StreamTask {
     pub fn parse(s: &str) -> Self {
-        if let Some(rest) = s.strip_prefix("stream:") {
-            // Formats: "stream:K+B" (M=1) or "stream:MxBLK+B"
+        let task = if let Some(rest) = s.strip_prefix("stream:") {
             let (left, b_str) = rest
                 .split_once('+')
                 .expect("stream format: stream:K+B or stream:MxBLK+B");
             let b: usize = b_str.parse().expect("invalid B");
             if let Some((m_s, blk_s)) = left.split_once('x') {
-                let m: usize = m_s.parse().expect("invalid M");
-                let blk: usize = blk_s.parse().expect("invalid BLK");
-                return StreamTask::StreamBlocks { m, blk, b };
+                StreamTask::StreamBlocks {
+                    m: m_s.parse().expect("invalid M"),
+                    blk: blk_s.parse().expect("invalid BLK"),
+                    b,
+                }
+            } else {
+                StreamTask::StreamBlocks {
+                    m: 1,
+                    blk: left.parse().expect("invalid K"),
+                    b,
+                }
             }
-            let k: usize = left.parse().expect("invalid K");
-            return StreamTask::StreamBlocks { m: 1, blk: k, b };
-        }
-        if let Some(rest) = s.strip_prefix("mmerge:") {
+        } else if let Some(rest) = s.strip_prefix("mmerge:") {
             let (m_s, k_s) = rest.split_once('x').expect("mmerge format: mmerge:MxK");
-            return StreamTask::MultiMerge {
-                m: m_s.parse().unwrap(),
-                k: k_s.parse().unwrap(),
+            StreamTask::MultiMerge {
+                m: m_s.parse().expect("invalid M"),
+                k: k_s.parse().expect("invalid K"),
                 out_mode: 0,
-            };
-        }
-        if let Some(rest) = s.strip_prefix("mmerge-unsorted:") {
+            }
+        } else if let Some(rest) = s.strip_prefix("mmerge-unsorted:") {
             let (m_s, k_s) = rest.split_once('x').expect("mmerge-unsorted:MxK");
-            return StreamTask::MultiMerge {
-                m: m_s.parse().unwrap(),
-                k: k_s.parse().unwrap(),
+            StreamTask::MultiMerge {
+                m: m_s.parse().expect("invalid M"),
+                k: k_s.parse().expect("invalid K"),
                 out_mode: 1,
-            };
-        }
-        if let Some(rest) = s.strip_prefix("mmerge-full:") {
+            }
+        } else if let Some(rest) = s.strip_prefix("mmerge-full:") {
             let (m_s, k_s) = rest.split_once('x').expect("mmerge-full:MxK");
-            return StreamTask::MultiMerge {
-                m: m_s.parse().unwrap(),
-                k: k_s.parse().unwrap(),
+            StreamTask::MultiMerge {
+                m: m_s.parse().expect("invalid M"),
+                k: k_s.parse().expect("invalid K"),
                 out_mode: 2,
-            };
+            }
+        } else {
+            panic!(
+                "unknown stream task: {s} (use stream:K+B | stream:MxBLK+B | mmerge:MxK | mmerge-unsorted:MxK | mmerge-full:MxK)"
+            );
+        };
+        task.validate();
+        task
+    }
+
+    pub fn validate(self) {
+        match self {
+            StreamTask::StreamBlocks { m, blk, b } => {
+                assert!(m > 0 && blk > 0, "StreamBlocks requires M > 0 and BLK > 0");
+                assert!(b < 128, "StreamBlocks requires B < 128, got {b}");
+                let n = m.checked_mul(blk).and_then(|k| k.checked_add(b)).expect("N overflow");
+                assert!(n <= 64, "StreamBlocks requires N = M*BLK + B <= 64, got {n}");
+            }
+            StreamTask::MultiMerge { m, k, out_mode } => {
+                assert!(m > 0 && k > 0, "MultiMerge requires M > 0 and K > 0");
+                assert!(out_mode <= 2, "invalid MultiMerge out_mode {out_mode}");
+                let n = m.checked_mul(k).expect("N overflow");
+                assert!(n <= 64, "MultiMerge requires N = M*K <= 64, got {n}");
+            }
         }
-        panic!(
-            "unknown stream task: {s} (use stream:K+B | stream:MxBLK+B | mmerge:MxK | mmerge-unsorted:MxK | mmerge-full:MxK)"
-        );
     }
 
     pub fn n(self) -> usize {
@@ -86,13 +111,7 @@ impl StreamTask {
     pub fn k_out(self) -> usize {
         match self {
             StreamTask::StreamBlocks { m, blk, .. } => m * blk,
-            StreamTask::MultiMerge { k, out_mode, m } => {
-                if out_mode == 2 {
-                    m * k
-                } else {
-                    k
-                }
-            }
+            StreamTask::MultiMerge { k, out_mode, m } => if out_mode == 2 { m * k } else { k },
         }
     }
 
@@ -107,42 +126,53 @@ impl StreamTask {
         }
     }
 
+    /// True iff wires `lo < hi` both lie inside the same already-sorted input run.
+    #[inline]
+    fn same_sorted_run(self, lo: usize, hi: usize) -> bool {
+        match self {
+            StreamTask::StreamBlocks { m, blk, .. } => hi < m * blk && lo / blk == hi / blk,
+            StreamTask::MultiMerge { k, .. } => lo / k == hi / k,
+        }
+    }
+
     /// Number of valid 0-1 input states under the precondition.
     pub fn state_count(self) -> u128 {
+        self.validate();
         match self {
             StreamTask::StreamBlocks { m, blk, b } => {
-                ((blk as u128 + 1).pow(m as u32)) * (1u128 << b)
+                (blk as u128 + 1).saturating_pow(m as u32).saturating_mul(1u128 << b)
             }
-            StreamTask::MultiMerge { m, k, .. } => (k as u128 + 1).pow(m as u32),
+            StreamTask::MultiMerge { m, k, .. } => (k as u128 + 1).saturating_pow(m as u32),
         }
     }
 
     /// Enumerate all valid 0-1 precondition states (requires `n <= 64` and `state_count <= limit`).
     pub fn enum_states(self, limit: usize) -> Vec<u64> {
+        self.validate();
         let total = self.state_count();
         assert!(
             self.n() <= 64 && total <= limit as u128,
             "state space {total} exceeds exhaustive limit {limit}"
         );
+        fn gen_blocks(idx: usize, m: usize, blk: usize, acc: u64, out: &mut Vec<u64>) {
+            if idx == m {
+                out.push(acc);
+                return;
+            }
+            let base = idx * blk;
+            for ones in 0..=blk {
+                let bits = if ones == 0 {
+                    0u64
+                } else {
+                    low_mask_u64(ones) << (base + blk - ones)
+                };
+                gen_blocks(idx + 1, m, blk, acc | bits, out);
+            }
+        }
         let mut out = Vec::with_capacity(total as usize);
         match self {
             StreamTask::StreamBlocks { m, blk, b } => {
                 let mut blk_masks = Vec::new();
-                fn gen_blocks(idx: usize, m: usize, blk: usize, acc: u64, out: &mut Vec<u64>) {
-                    if idx == m {
-                        out.push(acc);
-                        return;
-                    }
-                    let base = idx * blk;
-                    for ones in 0..=blk {
-                        let bits = if ones == 0 {
-                            0u64
-                        } else {
-                            ((1u64 << ones) - 1) << (base + blk - ones)
-                        };
-                        gen_blocks(idx + 1, m, blk, acc | bits, out);
-                    }
-                }
                 gen_blocks(0, m, blk, 0, &mut blk_masks);
                 let k = m * blk;
                 let nb = 1u64 << b;
@@ -153,118 +183,89 @@ impl StreamTask {
                 }
             }
             StreamTask::MultiMerge { m, k, .. } => {
-                fn gen_runs(idx: usize, m: usize, k: usize, acc: u64, out: &mut Vec<u64>) {
-                    if idx == m {
-                        out.push(acc);
-                        return;
-                    }
-                    let base = idx * k;
-                    for ones in 0..=k {
-                        let bits = if ones == 0 {
-                            0u64
-                        } else {
-                            ((1u64 << ones) - 1) << (base + k - ones)
-                        };
-                        gen_runs(idx + 1, m, k, acc | bits, out);
-                    }
-                }
-                gen_runs(0, m, k, 0, &mut out);
+                gen_blocks(0, m, k, 0, &mut out);
             }
         }
         out
     }
 
-    /// Check whether 0-1 output `y` (from input `x` with `zeros = n - x.count_ones()`) is valid.
-    #[inline(always)]
-    pub fn check_output(self, x: u64, y: u64) -> bool {
+    /// Bit-parallel 64-lane bad-lane mask over evaluated `wires[0..n]` (zero unpack needed!).
+    #[inline]
+    fn check_bad_64(self, wires: &[u64; 64], valid_mask: u64) -> u64 {
         let n = self.n();
-        let zeros = n - x.count_ones() as usize;
-        match self {
+        let bad = match self {
             StreamTask::StreamBlocks { m, blk, .. } => {
                 let k = m * blk;
-                // 1) Each block b in 0..m must be ascending sorted (`0* 1*`).
+                let mut acc = 0u64;
                 for bi in 0..m {
                     let base = bi * blk;
-                    let mask = ((1u64 << blk) - 1) << base;
-                    let sub = (y & mask) >> base;
-                    // Ascending `0* 1*`: sub has no `1` before a `0` -> (sub & (sub + 1)) == 0 when reversed,
-                    // or equivalently: (!sub & ((1<<blk)-1)) is `1* 0*`, or simply `sub` shifted:
-                    // bit i <= bit i+1 iff (sub & !(sub >> 1)) has no bits in 0..(blk-1).
-                    let inv = sub & !(sub >> 1) & ((1u64 << (blk - 1)) - 1);
-                    if inv != 0 {
-                        return false;
+                    for j in 0..(blk - 1) {
+                        acc |= wires[base + j] & !wires[base + j + 1];
                     }
                 }
-                // 2) Wires 0..k must hold the exact `min(zeros, k)` zeros (the K smallest!).
-                let k_mask = if k == 64 { u64::MAX } else { (1u64 << k) - 1 };
-                let zeros_in_k = k - (y & k_mask).count_ones() as usize;
-                zeros_in_k == zeros.min(k)
+                if k < n {
+                    let any_lo_one = wires[..k].iter().fold(0u64, |a, &w| a | w);
+                    let any_hi_zero = wires[k..n].iter().fold(0u64, |a, &w| a | !w);
+                    acc |= any_lo_one & any_hi_zero;
+                }
+                acc
             }
-            StreamTask::MultiMerge { m: _, k, out_mode } => match out_mode {
+            StreamTask::MultiMerge { k, out_mode, .. } => match out_mode {
                 0 => {
-                    // Wires 0..k must be ascending sorted with min(zeros, k) zeros.
-                    let want_zeros = zeros.min(k);
-                    let want_ones = k - want_zeros;
-                    let want = if want_ones == 0 {
-                        0u64
-                    } else {
-                        ((1u64 << want_ones) - 1) << want_zeros
-                    };
-                    let k_mask = if k == 64 { u64::MAX } else { (1u64 << k) - 1 };
-                    (y & k_mask) == want
+                    let mut acc = 0u64;
+                    if k < n {
+                        let any_lo_one = wires[..k].iter().fold(0u64, |a, &w| a | w);
+                        let any_hi_zero = wires[k..n].iter().fold(0u64, |a, &w| a | !w);
+                        acc |= any_lo_one & any_hi_zero;
+                    }
+                    for i in 0..k.saturating_sub(1) {
+                        acc |= wires[i] & !wires[i + 1];
+                    }
+                    acc
                 }
                 1 => {
-                    // Unordered Top-K smallest in 0..k.
-                    let k_mask = if k == 64 { u64::MAX } else { (1u64 << k) - 1 };
-                    let zeros_in_k = k - (y & k_mask).count_ones() as usize;
-                    zeros_in_k == zeros.min(k)
+                    if k < n {
+                        let any_lo_one = wires[..k].iter().fold(0u64, |a, &w| a | w);
+                        let any_hi_zero = wires[k..n].iter().fold(0u64, |a, &w| a | !w);
+                        any_lo_one & any_hi_zero
+                    } else {
+                        0
+                    }
                 }
                 2 => {
-                    // Full ascending sort on all n = m * k wires.
-                    let want_ones = n - zeros;
-                    let want = if want_ones == 0 {
-                        0u64
-                    } else if want_ones == 64 {
-                        u64::MAX
-                    } else {
-                        ((1u64 << want_ones) - 1) << zeros
-                    };
-                    y == want
+                    let mut acc = 0u64;
+                    for i in 0..n.saturating_sub(1) {
+                        acc |= wires[i] & !wires[i + 1];
+                    }
+                    acc
                 }
                 _ => unreachable!(),
             },
-        }
+        };
+        bad & valid_mask
     }
 
     /// Encode the output postcondition for a single concrete binary input `x` into `sat`
     /// over the final-layer wire literals `out_w[0..n]`.
     pub fn encode_postcond(self, sat: &mut Sat, x: u64, out_w: &[FLit]) {
         let n = self.n();
-        let zeros = n - x.count_ones() as usize;
+        let zeros = n - (x & low_mask_u64(n)).count_ones() as usize;
         match self {
             StreamTask::StreamBlocks { m, blk, .. } => {
                 let k = m * blk;
                 let want_zeros = zeros.min(k);
                 if m == 1 {
-                    // Exact fixed output bits on 0..k!
                     for (i, &w) in out_w.iter().enumerate().take(k) {
-                        let lit = if i < want_zeros { w.neg() } else { w };
-                        sat.add_fclause(&[lit]);
+                        sat.add_fclause(&[if i < want_zeros { w.neg() } else { w }]);
                     }
                     return;
                 }
-                // m >= 2 blocks:
-                // 1) Each block sorted ascending: out_w[base + j] -> out_w[base + j + 1].
                 for bi in 0..m {
                     let base = bi * blk;
                     for j in 0..(blk - 1) {
                         sat.add_fclause(&[out_w[base + j].neg(), out_w[base + j + 1]]);
                     }
                 }
-                // 2) Exact count of ones in 0..k == k - want_zeros.
-                // Since the network preserves total 1-count:
-                // - if zeros >= k: all wires 0..k must be 0
-                // - if zeros <= k: all wires k..n must be 1
                 if zeros >= k {
                     for &w in out_w.iter().take(k) {
                         sat.add_fclause(&[w.neg()]);
@@ -276,12 +277,11 @@ impl StreamTask {
                     }
                 }
             }
-            StreamTask::MultiMerge { m: _, k, out_mode } => match out_mode {
+            StreamTask::MultiMerge { k, out_mode, .. } => match out_mode {
                 0 => {
                     let want_zeros = zeros.min(k);
                     for (i, &w) in out_w.iter().enumerate().take(k) {
-                        let lit = if i < want_zeros { w.neg() } else { w };
-                        sat.add_fclause(&[lit]);
+                        sat.add_fclause(&[if i < want_zeros { w.neg() } else { w }]);
                     }
                 }
                 1 => {
@@ -298,8 +298,7 @@ impl StreamTask {
                 }
                 2 => {
                     for (i, &w) in out_w.iter().enumerate().take(n) {
-                        let lit = if i < zeros { w.neg() } else { w };
-                        sat.add_fclause(&[lit]);
+                        sat.add_fclause(&[if i < zeros { w.neg() } else { w }]);
                     }
                 }
                 _ => unreachable!(),
@@ -356,8 +355,7 @@ impl StreamNetwork {
     }
 
     pub fn gate_counts(&self) -> (usize, usize) {
-        let mut c2 = 0usize;
-        let mut c3 = 0usize;
+        let (mut c2, mut c3) = (0usize, 0usize);
         for ly in &self.layers {
             for g in ly {
                 match g {
@@ -370,9 +368,6 @@ impl StreamNetwork {
     }
 
     /// Count active (non-dead) PTX instructions when only wires `0..k_out` are live at exit.
-    /// - Full `Ce` = 2 insns (`min` + `max`), half-live `Ce` = 1 insn!
-    /// - Full `Sort3` = 4 insns (`min3` + `max3` + 2×`LOP3`), 1-live = 1 insn (`VIMNMX3`),
-    ///   2-live = 2 insns (if `{min, max}`) or 3 insns (if `{min, mid}` or `{mid, max}`).
     pub fn live_dpx_insns(&self) -> usize {
         let n = self.task.n();
         let k = self.task.k_out();
@@ -392,10 +387,7 @@ impl StreamNetwork {
                         }
                     }
                     StreamGate::Sort3(a, b, c) => {
-                        let la = live[a];
-                        let lb = live[b];
-                        let lc = live[c];
-                        let insns = match (la, lb, lc) {
+                        let insns = match (live[a], live[b], live[c]) {
                             (false, false, false) => 0,
                             (true, false, false) | (false, false, true) | (false, true, false) => 1,
                             (true, false, true) => 2,
@@ -418,7 +410,6 @@ impl StreamNetwork {
 
     /// Exhaustive 0-1 verification over ALL valid precondition states (64-way SWAR bit-parallel).
     pub fn verify_exhaustive(&self, states: &[u64]) -> Option<u64> {
-        // Check disjointness per layer
         let n = self.task.n();
         for (li, ly) in self.layers.iter().enumerate() {
             let mut used = 0u64;
@@ -437,12 +428,11 @@ impl StreamNetwork {
         self.find_counterexamples(states, 1).into_iter().next()
     }
 
-    /// Bit-parallel 64-state evaluator using Hacker's Delight 64x64 SWAR bit-matrix transpose.
+    /// Bit-parallel 64-state evaluator with direct SWAR bad-lane checking (zero unpack!).
     pub fn find_counterexamples(&self, states: &[u64], max_found: usize) -> Vec<u64> {
         let n = self.task.n();
         let mut bad = Vec::new();
         let mut wires = [0u64; 64];
-        let mut outs = [0u64; 64];
         let mut idx = 0usize;
         while idx < states.len() && bad.len() < max_found {
             let chunk = (states.len() - idx).min(64);
@@ -451,15 +441,12 @@ impl StreamNetwork {
                 for g in ly {
                     match *g {
                         StreamGate::Ce(lo, hi) => {
-                            let a = wires[lo];
-                            let b = wires[hi];
+                            let (a, b) = (wires[lo], wires[hi]);
                             wires[lo] = a & b;
                             wires[hi] = a | b;
                         }
                         StreamGate::Sort3(a, b, c) => {
-                            let va = wires[a];
-                            let vb = wires[b];
-                            let vc = wires[c];
+                            let (va, vb, vc) = (wires[a], wires[b], wires[c]);
                             wires[a] = va & vb & vc;
                             wires[b] = (va & vb) | (va & vc) | (vb & vc);
                             wires[c] = va | vb | vc;
@@ -467,14 +454,13 @@ impl StreamNetwork {
                     }
                 }
             }
-            unpack_states_64(n, chunk, &wires, &mut outs);
-            for b in 0..chunk {
-                let x = states[idx + b];
-                if !self.task.check_output(x, outs[b]) {
-                    bad.push(x);
-                    if bad.len() >= max_found {
-                        break;
-                    }
+            let mut bm = self.task.check_bad_64(&wires, low_mask_u64(chunk));
+            while bm != 0 {
+                let b = bm.trailing_zeros() as usize;
+                bm &= bm - 1;
+                bad.push(states[idx + b]);
+                if bad.len() >= max_found {
+                    return bad;
                 }
             }
             idx += chunk;
@@ -483,35 +469,21 @@ impl StreamNetwork {
     }
 
     pub fn save_json(&self, path: &Path) {
-        if let Some(parent) = path.parent() {
-            let _ = fs::create_dir_all(parent);
-        }
         let (c2, c3) = self.gate_counts();
-        let mut s = String::new();
-        s.push_str("{\n");
-        s.push_str(&format!("  \"task\": \"{}\",\n", self.task.label()));
-        s.push_str(&format!("  \"backend\": \"{}\",\n", self.backend.name()));
-        s.push_str(&format!("  \"n\": {},\n", self.task.n()));
-        s.push_str(&format!("  \"k_out\": {},\n", self.task.k_out()));
-        s.push_str(&format!("  \"depth\": {},\n", self.depth()));
-        s.push_str(&format!("  \"sort2_gates\": {},\n", c2));
-        s.push_str(&format!("  \"sort3_gates\": {},\n", c3));
-        s.push_str(&format!(
-            "  \"live_dpx_insns\": {},\n",
-            self.live_dpx_insns()
-        ));
-        s.push_str(&format!(
-            "  \"verified_states\": {},\n",
+        let mut s = format!(
+            "{{\n  \"task\": \"{}\",\n  \"backend\": \"{}\",\n  \"n\": {},\n  \"k_out\": {},\n  \"depth\": {},\n  \"sort2_gates\": {c2},\n  \"sort3_gates\": {c3},\n  \"live_dpx_insns\": {},\n  \"verified_states\": {},\n",
+            self.task.label(),
+            self.backend.name(),
+            self.task.n(),
+            self.task.k_out(),
+            self.depth(),
+            self.live_dpx_insns(),
             self.task.state_count()
-        ));
+        );
         if !self.xor_layers.is_empty() {
             s.push_str("  \"xor_layers\": [\n");
             for (li, &(mask, dmask)) in self.xor_layers.iter().enumerate() {
-                let comma = if li + 1 < self.xor_layers.len() {
-                    ","
-                } else {
-                    ""
-                };
+                let comma = if li + 1 < self.xor_layers.len() { "," } else { "" };
                 s.push_str(&format!(
                     "    {{\"mask\": {mask}, \"dir_mask\": \"0x{dmask:x}\"}}{comma}\n"
                 ));
@@ -520,18 +492,18 @@ impl StreamNetwork {
         }
         s.push_str("  \"layers\": [\n");
         for (li, ly) in self.layers.iter().enumerate() {
-            let mut gs = Vec::with_capacity(ly.len());
-            for g in ly {
-                match *g {
-                    StreamGate::Ce(a, b) => gs.push(format!("[{a},{b}]")),
-                    StreamGate::Sort3(a, b, c) => gs.push(format!("[{a},{b},{c}]")),
-                }
-            }
+            let gs: Vec<String> = ly
+                .iter()
+                .map(|g| match *g {
+                    StreamGate::Ce(a, b) => format!("[{a},{b}]"),
+                    StreamGate::Sort3(a, b, c) => format!("[{a},{b},{c}]"),
+                })
+                .collect();
             let comma = if li + 1 < self.layers.len() { "," } else { "" };
             s.push_str(&format!("    [{}]{comma}\n", gs.join(", ")));
         }
         s.push_str("  ]\n}\n");
-        fs::write(path, s).expect("failed to write stream JSON");
+        write_file_creating_parents(path, &s).expect("failed to write stream JSON");
     }
 }
 
@@ -546,32 +518,17 @@ pub struct StreamForgeConfig {
     pub out_path: Option<String>,
 }
 
-#[inline(always)]
-fn xorshift64(rng: &mut u64) -> u64 {
-    let mut x = *rng;
-    x ^= x << 13;
-    x ^= x >> 7;
-    x ^= x << 17;
-    *rng = x;
-    x
-}
-
 /// Choose a small, diverse seed subset of binary inputs to warm-start CEGIS.
-/// Keeping initial seeds small (~24-40) lets CaDiCaL solve early iterations in milliseconds!
 fn initial_seed_states(task: StreamTask, states: &[u64]) -> Vec<u64> {
     if states.len() <= 64 {
         return states.to_vec();
     }
     let mut seeds = Vec::new();
     let step = (states.len() / 24).max(1);
-    let mut i = 0;
-    while i < states.len() {
-        seeds.push(states[i]);
-        i += step;
+    for x in states.iter().step_by(step) {
+        seeds.push(*x);
     }
-    // Add boundary/threshold states near weight = n - k_out
-    let n = task.n();
-    let target_w = n - task.k_out();
+    let target_w = task.n() - task.k_out();
     let mut added = 0;
     for &x in states {
         let w = x.count_ones() as usize;
@@ -589,13 +546,13 @@ fn initial_seed_states(task: StreamTask, states: &[u64]) -> Vec<u64> {
 }
 
 /// Classical 2-input CEGIS synthesizer in standard ascending form (`a < b`).
-/// Cuts gate variables by 2x and eliminates wire-orientation symmetry for 50-100x faster SAT solves!
 fn synthesize_classical(cfg: &StreamForgeConfig, states: &[u64]) -> Option<StreamNetwork> {
     let n = cfg.task.n();
     let d = cfg.depth;
     let t0 = Instant::now();
-
+    let deadline = t0 + Duration::from_secs(cfg.timeout_sec);
     let mut sat = Sat::new(cfg.timeout_sec * 1000);
+
     let mut pairs = Vec::new();
     for a in 0..n {
         for b in (a + 1)..n {
@@ -604,21 +561,9 @@ fn synthesize_classical(cfg: &StreamForgeConfig, states: &[u64]) -> Option<Strea
     }
     let mut inc = vec![Vec::new(); n];
     for (pi, &(a, b)) in pairs.iter().enumerate() {
-        inc[a].push((pi, 0u8)); // lo
-        inc[b].push((pi, 1u8)); // hi
+        inc[a].push((pi, 0u8));
+        inc[b].push((pi, 1u8));
     }
-
-    // Layer-0 intra-run no-op pruning: any standard ascending comparator wholly inside an
-    // already-sorted input run is a 100%-provable no-op on Layer 0!
-    let l0_pair_allowed = |a: usize, b: usize| -> bool {
-        match cfg.task {
-            StreamTask::StreamBlocks { m, blk, .. } => {
-                let sorted_end = m * blk;
-                !(b < sorted_end && a / blk == b / blk)
-            }
-            StreamTask::MultiMerge { k, .. } => a / k != b / k,
-        }
-    };
 
     let mut g_var = vec![vec![FLit::False; pairs.len()]; d];
     let mut idle_var = vec![vec![0i32; n]; d];
@@ -626,7 +571,7 @@ fn synthesize_classical(cfg: &StreamForgeConfig, states: &[u64]) -> Option<Strea
 
     for l in 0..d {
         for (pi, &(a, b)) in pairs.iter().enumerate() {
-            if l > 0 || l0_pair_allowed(a, b) {
+            if l > 0 || !cfg.task.same_sorted_run(a, b) {
                 let v = sat.new_var();
                 g_var[l][pi] = FLit::Lit(v);
                 all_g.push(v);
@@ -648,31 +593,18 @@ fn synthesize_classical(cfg: &StreamForgeConfig, states: &[u64]) -> Option<Strea
 
     let add_example = |sat: &mut Sat, x: u64| {
         let mut cur: Vec<FLit> = (0..n)
-            .map(|w| {
-                if ((x >> w) & 1) != 0 {
-                    FLit::True
-                } else {
-                    FLit::False
-                }
-            })
+            .map(|w| if ((x >> w) & 1) != 0 { FLit::True } else { FLit::False })
             .collect();
         for l in 0..d {
             let nxt: Vec<FLit> = (0..n).map(|_| FLit::Lit(sat.new_var())).collect();
             for w in 0..n {
-                let id = FLit::Lit(idle_var[l][w]);
-                sat.add_fclause(&[id.neg(), nxt[w].neg(), cur[w]]);
-                sat.add_fclause(&[id.neg(), nxt[w], cur[w].neg()]);
-                for &(pi, role) in &inc[w] {
-                    let gv = g_var[l][pi];
-                    if gv == FLit::False {
-                        continue;
-                    }
-                    let (a, b) = pairs[pi];
-                    if role == 0 {
-                        sat.encode_imp_and(gv, nxt[w], cur[a], cur[b]);
-                    } else {
-                        sat.encode_imp_or(gv, nxt[w], cur[a], cur[b]);
-                    }
+                sat.encode_imp_eq(FLit::Lit(idle_var[l][w]), nxt[w], cur[w]);
+            }
+            for (pi, &(a, b)) in pairs.iter().enumerate() {
+                let gv = g_var[l][pi];
+                if gv != FLit::False {
+                    sat.encode_imp_and(gv, nxt[a], cur[a], cur[b]);
+                    sat.encode_imp_or(gv, nxt[b], cur[a], cur[b]);
                 }
             }
             cur = nxt;
@@ -686,22 +618,27 @@ fn synthesize_classical(cfg: &StreamForgeConfig, states: &[u64]) -> Option<Strea
     }
 
     let mut best: Option<StreamNetwork> = None;
+    let mut sinz_col: Option<Vec<i32>> = None;
     let mut iters = 0usize;
     let mut total_ex = seeds.len();
     loop {
-        let rem = cfg
-            .timeout_sec
-            .saturating_sub(t0.elapsed().as_secs())
-            .max(1);
-        sat.set_timeout_ms(rem * 1000);
+        let now = Instant::now();
+        if now >= deadline {
+            eprintln!(
+                "[stream-forge classical {} D={d}] TIMEOUT after {:.2}s ({iters} iters, {total_ex} ex)",
+                cfg.task.label(),
+                t0.elapsed().as_secs_f64()
+            );
+            return best;
+        }
+        sat.set_timeout_ms(deadline.saturating_duration_since(now).as_millis().max(1) as u64);
         let res = sat.solve();
         iters += 1;
         if res == 20 {
             if best.is_none() {
                 eprintln!(
-                    "[stream-forge classical {} D={}] PROVEN UNSAT in {:.2}s ({iters} iters, {total_ex} ex)",
+                    "[stream-forge classical {} D={d}] PROVEN UNSAT in {:.2}s ({iters} iters, {total_ex} ex)",
                     cfg.task.label(),
-                    d,
                     t0.elapsed().as_secs_f64()
                 );
             }
@@ -709,26 +646,26 @@ fn synthesize_classical(cfg: &StreamForgeConfig, states: &[u64]) -> Option<Strea
         }
         if res != 10 {
             eprintln!(
-                "[stream-forge classical {} D={}] TIMEOUT after {:.2}s ({iters} iters, {total_ex} ex)",
+                "[stream-forge classical {} D={d}] TIMEOUT after {:.2}s ({iters} iters, {total_ex} ex)",
                 cfg.task.label(),
-                d,
                 t0.elapsed().as_secs_f64()
             );
             return best;
         }
 
-        let mut layers = Vec::with_capacity(d);
-        for row in g_var.iter().take(d) {
-            let mut ly = Vec::new();
-            for (pi, &(a, b)) in pairs.iter().enumerate() {
-                if let FLit::Lit(v) = row[pi] {
-                    if sat.val_true(v) {
-                        ly.push(StreamGate::Ce(a, b));
-                    }
-                }
-            }
-            layers.push(ly);
-        }
+        let layers: Vec<Vec<StreamGate>> = g_var
+            .iter()
+            .map(|row| {
+                pairs
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(pi, &(a, b))| match row[pi] {
+                        FLit::Lit(v) if sat.val_true(v) => Some(StreamGate::Ce(a, b)),
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .collect();
         let cand = StreamNetwork {
             task: cfg.task,
             backend: StreamBackend::Classical,
@@ -739,9 +676,8 @@ fn synthesize_classical(cfg: &StreamForgeConfig, states: &[u64]) -> Option<Strea
         if cex.is_empty() {
             let (c2, _) = cand.gate_counts();
             eprintln!(
-                "[stream-forge classical {} D={}] VERIFIED ALL {} states! CEs={c2} ({:.2}s, {iters} iters, {total_ex} ex)",
+                "[stream-forge classical {} D={d}] VERIFIED ALL {} states! CEs={c2} ({:.2}s, {iters} iters, {total_ex} ex)",
                 cfg.task.label(),
-                d,
                 states.len(),
                 t0.elapsed().as_secs_f64()
             );
@@ -749,12 +685,10 @@ fn synthesize_classical(cfg: &StreamForgeConfig, states: &[u64]) -> Option<Strea
             if !cfg.min_gates || c2 <= 1 {
                 return best;
             }
-            let col = sat.build_sinz_counter(&all_g, c2);
+            // Build ONE Sinz counter on first solution, then tighten with single unit clauses!
+            let col = sinz_col.get_or_insert_with(|| sat.build_sinz_counter(&all_g, c2));
             if col.len() >= c2 {
                 sat.add_clause(&[-col[c2 - 1]]);
-            }
-            if t0.elapsed().as_secs() >= cfg.timeout_sec {
-                return best;
             }
         } else {
             for &x in &cex {
@@ -765,76 +699,116 @@ fn synthesize_classical(cfg: &StreamForgeConfig, states: &[u64]) -> Option<Strea
     }
 }
 
-/// Solve Pure-XOR with a FIXED mask schedule (15-31x smaller CNF, solves in milliseconds!).
-fn solve_xor_fixed_masks(
+/// Unified Pure-XOR CEGIS solver supporting both fixed per-layer masks (constant-folded!) and free masks.
+fn solve_xor_core(
     task: StreamTask,
     states: &[u64],
-    schedule: &[usize],
-    timeout_ms: u64,
-) -> Option<StreamNetwork> {
+    per_layer_masks: &[Vec<usize>],
+    deadline: Instant,
+    stop: Option<Arc<AtomicBool>>,
+) -> (SatOutcome<StreamNetwork>, usize, usize) {
     let n = task.n();
-    let d = schedule.len();
-    let t0 = Instant::now();
-    let mut sat = Sat::new(timeout_ms);
+    let d = per_layer_masks.len();
+    let rem0 = deadline.saturating_duration_since(Instant::now()).as_millis().max(1) as u64;
+    let mut sat = Sat::new(rem0);
+    if let Some(s) = stop {
+        sat.set_stop_flag(s);
+    }
 
+    let mut m_var: Vec<Vec<FLit>> = Vec::with_capacity(d);
     let mut dir_var = vec![vec![0i32; n]; d];
+
     for l in 0..d {
-        let m = schedule[l];
+        let ms = &per_layer_masks[l];
         for slot in &mut dir_var[l][..n] {
             *slot = sat.new_var();
         }
-        for i in 0..n {
-            let j = i ^ m;
-            if i < j {
-                sat.add_clause(&[dir_var[l][i], dir_var[l][j]]);
-                sat.add_clause(&[-dir_var[l][i], -dir_var[l][j]]);
+        if ms.len() == 1 {
+            m_var.push(vec![FLit::True]);
+            let m = ms[0];
+            for i in 0..n {
+                let j = i ^ m;
+                if i < j {
+                    sat.add_clause(&[dir_var[l][i], dir_var[l][j]]);
+                    sat.add_clause(&[-dir_var[l][i], -dir_var[l][j]]);
+                }
             }
+        } else {
+            let raw: Vec<i32> = (0..ms.len()).map(|_| sat.new_var()).collect();
+            sat.encode_exactly_one(&raw);
+            if l > 0 && per_layer_masks[l - 1].len() == ms.len() {
+                for (mi, &rv) in raw.iter().enumerate() {
+                    if let FLit::Lit(prev) = m_var[l - 1][mi] {
+                        sat.add_clause(&[-prev, -rv]);
+                    }
+                }
+            }
+            for (mi, &m) in ms.iter().enumerate() {
+                let mv = raw[mi];
+                for i in 0..n {
+                    let j = i ^ m;
+                    if i < j {
+                        sat.add_clause(&[-mv, dir_var[l][i], dir_var[l][j]]);
+                        sat.add_clause(&[-mv, -dir_var[l][i], -dir_var[l][j]]);
+                    }
+                }
+            }
+            m_var.push(raw.into_iter().map(FLit::Lit).collect());
         }
     }
 
     let add_example = |sat: &mut Sat, x: u64| {
         let mut cur: Vec<FLit> = (0..n)
-            .map(|w| {
-                if ((x >> w) & 1) != 0 {
-                    FLit::True
-                } else {
-                    FLit::False
-                }
-            })
+            .map(|w| if ((x >> w) & 1) != 0 { FLit::True } else { FLit::False })
             .collect();
         for l in 0..d {
-            let m = schedule[l];
+            let ms = &per_layer_masks[l];
             let mut nxt = vec![FLit::False; n];
-            for i in 0..n {
-                let j = i ^ m;
-                if i < j {
-                    let a = cur[i];
-                    let b = cur[j];
-                    if a == b {
-                        nxt[i] = a;
-                        nxt[j] = b;
-                        continue;
+            if ms.len() == 1 {
+                let m = ms[0];
+                for i in 0..n {
+                    let j = i ^ m;
+                    if i < j {
+                        let (a, b) = (cur[i], cur[j]);
+                        if a == b {
+                            nxt[i] = a;
+                            nxt[j] = b;
+                            continue;
+                        }
+                        let di = FLit::Lit(dir_var[l][i]);
+                        match (a, b) {
+                            (FLit::False, FLit::True) | (FLit::True, FLit::False) => {
+                                nxt[i] = di;
+                                nxt[j] = di.neg();
+                            }
+                            _ => {
+                                let ni = FLit::Lit(sat.new_var());
+                                let nj = FLit::Lit(sat.new_var());
+                                sat.encode_imp_or(di, ni, a, b);
+                                sat.encode_imp_and(di.neg(), ni, a, b);
+                                sat.encode_imp_and(di, nj, a, b);
+                                sat.encode_imp_or(di.neg(), nj, a, b);
+                                nxt[i] = ni;
+                                nxt[j] = nj;
+                            }
+                        }
                     }
-                    // When a != b (one is 0, one is 1):
-                    // lo = a & b, hi = a | b; if dir[i] then (hi, lo) else (lo, hi)
-                    // Notice: if a and b are concrete constants (0,1 or 1,0), lo=False, hi=True,
-                    // so nxt[i] = dir[i], nxt[j] = !dir[i]!
-                    let di = FLit::Lit(dir_var[l][i]);
-                    match (a, b) {
-                        (FLit::False, FLit::True) | (FLit::True, FLit::False) => {
-                            nxt[i] = di;
-                            nxt[j] = di.neg();
-                        }
-                        _ => {
-                            let ni = FLit::Lit(sat.new_var());
-                            let nj = FLit::Lit(sat.new_var());
-                            sat.encode_imp_or(di, ni, a, b);
-                            sat.encode_imp_and(di.neg(), ni, a, b);
-                            sat.encode_imp_and(di, nj, a, b);
-                            sat.encode_imp_or(di.neg(), nj, a, b);
-                            nxt[i] = ni;
-                            nxt[j] = nj;
-                        }
+                }
+            } else {
+                for slot in &mut nxt {
+                    *slot = FLit::Lit(sat.new_var());
+                }
+                for (mi, &m) in ms.iter().enumerate() {
+                    let mv = m_var[l][mi];
+                    for i in 0..n {
+                        let j = i ^ m;
+                        let di = FLit::Lit(dir_var[l][i]);
+                        sat.add_fclause(&[mv.neg(), di.neg(), nxt[i], cur[i].neg()]);
+                        sat.add_fclause(&[mv.neg(), di.neg(), nxt[i], cur[j].neg()]);
+                        sat.add_fclause(&[mv.neg(), di.neg(), nxt[i].neg(), cur[i], cur[j]]);
+                        sat.add_fclause(&[mv.neg(), di, nxt[i].neg(), cur[i]]);
+                        sat.add_fclause(&[mv.neg(), di, nxt[i].neg(), cur[j]]);
+                        sat.add_fclause(&[mv.neg(), di, nxt[i], cur[i].neg(), cur[j].neg()]);
                     }
                 }
             }
@@ -844,381 +818,237 @@ fn solve_xor_fixed_masks(
     };
 
     let seeds = initial_seed_states(task, states);
-    for &x in &seeds {
-        add_example(&mut sat, x);
-    }
-
-    loop {
-        let elapsed = t0.elapsed().as_millis() as u64;
-        if elapsed >= timeout_ms {
-            return None;
-        }
-        sat.set_timeout_ms((timeout_ms - elapsed).max(10));
-        let res = sat.solve();
-        if res != 10 {
-            return None;
-        }
-        let mut layers = Vec::with_capacity(d);
-        let mut xor_layers = Vec::with_capacity(d);
-        for l in 0..d {
-            let m = schedule[l];
-            let mut dmask = 0u64;
-            let mut ly = Vec::with_capacity(n / 2);
-            for (i, &dv) in dir_var[l].iter().enumerate().take(n) {
-                if sat.val_true(dv) {
-                    dmask |= 1u64 << i;
-                }
-                let j = i ^ m;
-                if i < j {
-                    if sat.val_true(dv) {
-                        ly.push(StreamGate::Ce(j, i));
-                    } else {
-                        ly.push(StreamGate::Ce(i, j));
-                    }
-                }
-            }
-            layers.push(ly);
-            xor_layers.push((m, dmask));
-        }
-        let cand = StreamNetwork {
-            task,
-            backend: StreamBackend::Xor,
-            layers,
-            xor_layers,
-        };
-        let cex = cand.find_counterexamples(states, 16);
-        if cex.is_empty() {
-            return Some(cand);
-        }
-        for &x in &cex {
-            add_example(&mut sat, x);
-        }
-    }
-}
-
-/// Multi-threaded fixed-mask schedule scanner for `stream-forge xor --scan T`.
-fn scan_xor_schedules(cfg: &StreamForgeConfig, states: &[u64]) -> Option<StreamNetwork> {
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-    use std::sync::{Arc, Mutex};
-
-    let n = cfg.task.n();
-    let d = cfg.depth;
-    let masks: Vec<usize> = if cfg.allowed_masks.is_empty() {
-        let mut v = Vec::new();
-        let mut b = 1usize;
-        while b < n {
-            v.push(b);
-            if b >= 4 {
-                v.push(b - 1);
-            }
-            b <<= 1;
-        }
-        v.push(n - 1);
-        v.sort_unstable();
-        v.dedup();
-        v
-    } else {
-        cfg.allowed_masks.clone()
-    };
-
-    let t0 = Instant::now();
-    let found = Arc::new(AtomicBool::new(false));
-    let tried = Arc::new(AtomicUsize::new(0));
-    let winner: Arc<Mutex<Option<StreamNetwork>>> = Arc::new(Mutex::new(None));
-    let nthreads = std::thread::available_parallelism()
-        .map(|x| x.get())
-        .unwrap_or(8);
-    let trials = cfg.scan_trials;
-    let timeout_sec = cfg.timeout_sec;
-    let task = cfg.task;
-
-    std::thread::scope(|s| {
-        for tid in 0..nthreads {
-            let found = Arc::clone(&found);
-            let tried = Arc::clone(&tried);
-            let winner = Arc::clone(&winner);
-            let masks = masks.clone();
-            s.spawn(move || {
-                let mut rng =
-                    0x9e3779b97f4a7c15u64 ^ (tid as u64 + 1).wrapping_mul(0xbf58476d1ce4e5b9);
-                let mut sched = vec![0usize; d];
-                while !found.load(Ordering::Relaxed)
-                    && t0.elapsed().as_secs() < timeout_sec
-                {
-                    let idx = tried.fetch_add(1, Ordering::Relaxed);
-                    if idx >= trials {
-                        break;
-                    }
-                    // Structured half-mirror / bitonic-tail schedules first, then random!
-                    if idx < 8 {
-                        // Tail ends in descending powers of 2 to finish sorting K_out!
-                        let mut tail = Vec::new();
-                        let mut b = (task.k_out().next_power_of_two()) >> 1;
-                        while b >= 1 {
-                            tail.push(b);
-                            b >>= 1;
-                        }
-                        let prefix_len = d.saturating_sub(tail.len());
-                        for (l, slot) in sched.iter_mut().enumerate().take(prefix_len) {
-                            let r = xorshift64(&mut rng) as usize;
-                            *slot = if l == 0 && idx % 2 == 0 {
-                                n - 1
-                            } else if l == 0 {
-                                n >> 1
-                            } else {
-                                masks[r % masks.len()]
-                            };
-                        }
-                        for (ti, &tm) in tail.iter().enumerate() {
-                            if prefix_len + ti < d {
-                                sched[prefix_len + ti] = tm;
-                            }
-                        }
-                    } else {
-                        for l in 0..d {
-                            loop {
-                                let m = masks[(xorshift64(&mut rng) as usize) % masks.len()];
-                                if l == 0 || m != sched[l - 1] {
-                                    sched[l] = m;
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                    let budget = if idx < 8 { 8_000 } else { 4_000 };
-                    let rem_ms = timeout_sec
-                        .saturating_sub(t0.elapsed().as_secs())
-                        .saturating_mul(1000)
-                        .min(budget);
-                    if rem_ms < 50 {
-                        break;
-                    }
-                    if let Some(net) = solve_xor_fixed_masks(task, states, &sched, rem_ms) {
-                        if !found.swap(true, Ordering::SeqCst) {
-                            let ms: Vec<usize> = net.xor_layers.iter().map(|&(m, _)| m).collect();
-                            eprintln!(
-                                "[stream-forge xor-scan {} D={d}] FOUND & VERIFIED ALL {} states! masks={ms:?} (trial #{idx}, {:.2}s)",
-                                task.label(),
-                                states.len(),
-                                t0.elapsed().as_secs_f64()
-                            );
-                            *winner.lock().unwrap() = Some(net);
-                        }
-                        break;
-                    }
-                }
-            });
-        }
-    });
-
-    let done_trials = tried.load(Ordering::Relaxed);
-    let res = winner.lock().unwrap().take();
-    if res.is_none() {
-        eprintln!(
-            "[stream-forge xor-scan {} D={d}] no hit in {done_trials} trials ({:.2}s)",
-            task.label(),
-            t0.elapsed().as_secs_f64()
-        );
-    }
-    res
-}
-
-/// Pure-XOR GPU Warp CEGIS synthesizer (`__shfl_xor_sync` uniform mask per layer).
-fn synthesize_xor(cfg: &StreamForgeConfig, states: &[u64]) -> Option<StreamNetwork> {
-    if cfg.scan_trials > 0 {
-        return scan_xor_schedules(cfg, states);
-    }
-    let n = cfg.task.n();
-    assert!(
-        n.is_power_of_two() && n <= 64,
-        "xor backend requires power-of-2 N <= 64"
-    );
-    let d = cfg.depth;
-    let t0 = Instant::now();
-    let masks: Vec<usize> = if cfg.allowed_masks.is_empty() {
-        (1..n).collect()
-    } else {
-        cfg.allowed_masks.clone()
-    };
-    let nm = masks.len();
-
-    let mut sat = Sat::new(cfg.timeout_sec * 1000);
-    // For each layer l:
-    //   m_var[l][mi]: layer l uses masks[mi] (exactly one)
-    //   dir_var[l][i]: lane i takes max (for each pair (i, i^m) with i < j, dir[i] = !dir[j])
-    //   Wait: allowing optional skip (pass-through) for individual pairs? No, in CUDA warp XOR
-    //   every lane does the shuffle, and per-lane direction bit `dir[i]` selects min or max
-    //   (note: pair (i,j) can have dir[i]==0, dir[j]==1 OR dir[i]==1, dir[j]==0; we also allow
-    //   pass-through? No, in hardware keeping 1-bit `take_max` per lane means complementary pairs
-    //   always preserve multiset! If a pair wants no-op, just don't support no-op unless needed —
-    //   Wait: for Streaming Top-K, sometimes a wire inside `0..K` MUST NOT swap with its XOR partner!
-    //   Actually in CUDA, `pass` costs 1 extra bit or `mask`? No! If `dir[i] != dir[j]` it ALWAYS
-    //   preserves the multiset (either `(min,max)` or `(max,min)`). If we allow `noop` on a pair,
-    //   `keep_self` is just `dir_i == dir_j`? No, if both take min you lose max! Real pass-through
-    //   in CUDA is `val = active ? (take_max ? max : min) : val`, only 1 pred bit!
-    //   Let's stick to pure 1-bit `dir` (pure-XOR standard matching `xor.rs`!) first: 0 extra insns!)
-    let mut m_var = vec![vec![0i32; nm]; d];
-    let mut dir_var = vec![vec![0i32; n]; d];
-
-    for l in 0..d {
-        for slot in &mut m_var[l][..nm] {
-            *slot = sat.new_var();
-        }
-        // Exactly one mask per layer (Sinz O(m) counter for large nm!)
-        sat.encode_exactly_one(&m_var[l]);
-        // Two consecutive identical XOR masks collapse into 1 layer (100% lossless symmetry cut!)
-        if l > 0 {
-            for mi in 0..nm {
-                sat.add_clause(&[-m_var[l - 1][mi], -m_var[l][mi]]);
-            }
-        }
-        for slot in &mut dir_var[l][..n] {
-            *slot = sat.new_var();
-        }
-        // Complementary directions for each XOR pair (i, j = i ^ m)
-        for (mi, &m) in masks.iter().enumerate() {
-            let mv = m_var[l][mi];
-            for i in 0..n {
-                let j = i ^ m;
-                if i < j {
-                    // mv -> (dir[i] != dir[j])
-                    sat.add_clause(&[-mv, dir_var[l][i], dir_var[l][j]]);
-                    sat.add_clause(&[-mv, -dir_var[l][i], -dir_var[l][j]]);
-                }
-            }
-        }
-    }
-
-    let add_example = |sat: &mut Sat, x: u64| {
-        let mut cur: Vec<FLit> = (0..n)
-            .map(|w| {
-                if ((x >> w) & 1) != 0 {
-                    FLit::True
-                } else {
-                    FLit::False
-                }
-            })
-            .collect();
-        for l in 0..d {
-            let nxt: Vec<FLit> = (0..n).map(|_| FLit::Lit(sat.new_var())).collect();
-            for (mi, &m) in masks.iter().enumerate() {
-                let mv = FLit::Lit(m_var[l][mi]);
-                for i in 0..n {
-                    let j = i ^ m;
-                    let di = FLit::Lit(dir_var[l][i]);
-                    // mv & di -> nxt[i] == cur[i] | cur[j]
-                    sat.add_fclause(&[mv.neg(), di.neg(), nxt[i], cur[i].neg()]);
-                    sat.add_fclause(&[mv.neg(), di.neg(), nxt[i], cur[j].neg()]);
-                    sat.add_fclause(&[mv.neg(), di.neg(), nxt[i].neg(), cur[i], cur[j]]);
-                    // mv & !di -> nxt[i] == cur[i] & cur[j]
-                    sat.add_fclause(&[mv.neg(), di, nxt[i].neg(), cur[i]]);
-                    sat.add_fclause(&[mv.neg(), di, nxt[i].neg(), cur[j]]);
-                    sat.add_fclause(&[mv.neg(), di, nxt[i], cur[i].neg(), cur[j].neg()]);
-                }
-            }
-            cur = nxt;
-        }
-        cfg.task.encode_postcond(sat, x, &cur);
-    };
-
-    let seeds = initial_seed_states(cfg.task, states);
+    let mut total_ex = seeds.len();
     for &x in &seeds {
         add_example(&mut sat, x);
     }
 
     let mut iters = 0usize;
-    let mut total_ex = seeds.len();
-    loop {
-        let rem = cfg
-            .timeout_sec
-            .saturating_sub(t0.elapsed().as_secs())
-            .max(1);
-        sat.set_timeout_ms(rem * 1000);
-        let res = sat.solve();
-        iters += 1;
-        if res == 20 {
-            eprintln!(
-                "[stream-forge xor {} D={}] PROVEN UNSAT in {:.2}s ({iters} iters, {total_ex} ex)",
-                cfg.task.label(),
-                d,
-                t0.elapsed().as_secs_f64()
-            );
-            return None;
-        }
-        if res != 10 {
-            eprintln!(
-                "[stream-forge xor {} D={}] TIMEOUT after {:.2}s ({iters} iters, {total_ex} ex)",
-                cfg.task.label(),
-                d,
-                t0.elapsed().as_secs_f64()
-            );
-            return None;
-        }
+    let outcome = cegis_loop(
+        &mut sat,
+        deadline,
+        |sat| {
+            iters += 1;
+            let mut layers = Vec::with_capacity(d);
+            let mut xor_layers = Vec::with_capacity(d);
+            for l in 0..d {
+                let mut chosen_m = per_layer_masks[l][0];
+                for (mi, &m) in per_layer_masks[l].iter().enumerate() {
+                    match m_var[l][mi] {
+                        FLit::True => {
+                            chosen_m = m;
+                            break;
+                        }
+                        FLit::Lit(v) if sat.val_true(v) => {
+                            chosen_m = m;
+                            break;
+                        }
+                        _ => {}
+                    }
+                }
+                let mut dmask = 0u64;
+                let mut ly = Vec::with_capacity(n / 2);
+                for (i, &dv) in dir_var[l].iter().enumerate().take(n) {
+                    if sat.val_true(dv) {
+                        dmask |= 1u64 << i;
+                    }
+                    let j = i ^ chosen_m;
+                    if i < j {
+                        if sat.val_true(dv) {
+                            ly.push(StreamGate::Ce(j, i));
+                        } else {
+                            ly.push(StreamGate::Ce(i, j));
+                        }
+                    }
+                }
+                layers.push(ly);
+                xor_layers.push((chosen_m, dmask));
+            }
+            StreamNetwork {
+                task,
+                backend: StreamBackend::Xor,
+                layers,
+                xor_layers,
+            }
+        },
+        |cand| Ok(cand.find_counterexamples(states, 16)),
+        |sat, x| {
+            add_example(sat, x);
+            total_ex += 1;
+        },
+    );
+    (outcome, iters, total_ex)
+}
 
-        let mut layers = Vec::with_capacity(d);
-        let mut xor_layers = Vec::with_capacity(d);
-        for l in 0..d {
-            let mut chosen_m = 0usize;
-            for (mi, &m) in masks.iter().enumerate() {
-                if sat.val_true(m_var[l][mi]) {
-                    chosen_m = m;
-                    break;
+/// Multi-threaded fixed-mask schedule scanner for `stream-forge xor --scan T`.
+fn scan_xor_schedules(
+    cfg: &StreamForgeConfig,
+    states: &[u64],
+    masks: &[usize],
+) -> Option<StreamNetwork> {
+    let n = cfg.task.n();
+    let d = cfg.depth;
+    let t0 = Instant::now();
+    let tried = AtomicUsize::new(0);
+    let nthreads = std::thread::available_parallelism()
+        .map(|x| x.get())
+        .unwrap_or(8);
+
+    // Pre-generate schedules respecting `masks` (even in structured trials 0..8 and single-mask pools!).
+    let mut tail = Vec::new();
+    let mut b = cfg.task.k_out().next_power_of_two() >> 1;
+    while b >= 1 {
+        if masks.contains(&b) {
+            tail.push(b);
+        }
+        b >>= 1;
+    }
+
+    let winner = parallel_scan_schedules(cfg.scan_trials, nthreads, cfg.timeout_sec, |idx, stop, deadline| {
+        tried.fetch_add(1, Ordering::Relaxed);
+        let mut rng = Rng::new(0x9e3779b97f4a7c15u64 ^ (idx as u64 + 1).wrapping_mul(0xbf58476d1ce4e5b9));
+        let mut sched = vec![0usize; d];
+        if idx < 8 {
+            let prefix_len = d.saturating_sub(tail.len());
+            for (l, slot) in sched.iter_mut().enumerate().take(prefix_len) {
+                let want = if l == 0 && idx % 2 == 0 {
+                    Some(n - 1)
+                } else if l == 0 {
+                    Some(n >> 1)
+                } else {
+                    None
+                };
+                *slot = match want {
+                    Some(w) if masks.contains(&w) => w,
+                    _ => masks[rng.usize(masks.len())],
+                };
+            }
+            for (ti, &tm) in tail.iter().enumerate() {
+                if prefix_len + ti < d {
+                    sched[prefix_len + ti] = tm;
                 }
             }
-            let mut dmask = 0u64;
-            let mut ly = Vec::with_capacity(n / 2);
-            for (i, &dv) in dir_var[l].iter().enumerate().take(n) {
-                if sat.val_true(dv) {
-                    dmask |= 1u64 << i;
-                }
-                let j = i ^ chosen_m;
-                if i < j {
-                    if sat.val_true(dv) {
-                        ly.push(StreamGate::Ce(j, i));
-                    } else {
-                        ly.push(StreamGate::Ce(i, j));
+        } else {
+            for l in 0..d {
+                loop {
+                    let m = masks[rng.usize(masks.len())];
+                    if l == 0 || m != sched[l - 1] || masks.len() == 1 {
+                        sched[l] = m;
+                        break;
                     }
                 }
             }
-            layers.push(ly);
-            xor_layers.push((chosen_m, dmask));
         }
-        let cand = StreamNetwork {
-            task: cfg.task,
-            backend: StreamBackend::Xor,
-            layers,
-            xor_layers,
+        let budget = Duration::from_millis(if idx < 8 { 8_000 } else { 4_000 });
+        let trial_deadline = (Instant::now() + budget).min(deadline);
+        if trial_deadline <= Instant::now() {
+            return None;
+        }
+        let per_layer: Vec<Vec<usize>> = sched.iter().map(|&m| vec![m]).collect();
+        let (out, _, _) = solve_xor_core(cfg.task, states, &per_layer, trial_deadline, Some(Arc::clone(stop)));
+        out.into_option().map(|net| (idx, net))
+    });
+
+    if let Some((idx, net)) = winner {
+        let ms: Vec<usize> = net.xor_layers.iter().map(|&(m, _)| m).collect();
+        eprintln!(
+            "[stream-forge xor-scan {} D={d}] FOUND & VERIFIED ALL {} states! masks={ms:?} (trial #{idx}, {:.2}s)",
+            cfg.task.label(),
+            states.len(),
+            t0.elapsed().as_secs_f64()
+        );
+        Some(net)
+    } else {
+        eprintln!(
+            "[stream-forge xor-scan {} D={d}] no hit in {} trials ({:.2}s)",
+            cfg.task.label(),
+            tried.load(Ordering::Relaxed),
+            t0.elapsed().as_secs_f64()
+        );
+        None
+    }
+}
+
+/// Pure-XOR GPU Warp CEGIS synthesizer (`__shfl_xor_sync` uniform mask per layer).
+fn synthesize_xor(cfg: &StreamForgeConfig, states: &[u64]) -> Option<StreamNetwork> {
+    let n = cfg.task.n();
+    assert!(
+        n.is_power_of_two() && (2..=64).contains(&n),
+        "xor backend requires power-of-2 N in 2..=64, got {n}"
+    );
+    for &m in &cfg.allowed_masks {
+        assert!(m >= 1 && m < n, "invalid XOR mask {m} for N={n} (requires 1 <= m < N)");
+    }
+
+    if cfg.scan_trials > 0 {
+        let masks: Vec<usize> = if cfg.allowed_masks.is_empty() {
+            let mut v = Vec::new();
+            let mut b = 1usize;
+            while b < n {
+                v.push(b);
+                if b >= 4 {
+                    v.push(b - 1);
+                }
+                b <<= 1;
+            }
+            v.push(n - 1);
+            v.sort_unstable();
+            v.dedup();
+            v
+        } else {
+            cfg.allowed_masks.clone()
         };
-        let cex = cand.find_counterexamples(states, 16);
-        if cex.is_empty() {
-            let ms: Vec<usize> = cand.xor_layers.iter().map(|&(m, _)| m).collect();
+        return scan_xor_schedules(cfg, states, &masks);
+    }
+
+    let d = cfg.depth;
+    let t0 = Instant::now();
+    let deadline = t0 + Duration::from_secs(cfg.timeout_sec);
+    let masks: Vec<usize> = if cfg.allowed_masks.is_empty() {
+        (1..n).collect()
+    } else {
+        cfg.allowed_masks.clone()
+    };
+    let per_layer = vec![masks; d];
+    let (outcome, iters, total_ex) = solve_xor_core(cfg.task, states, &per_layer, deadline, None);
+    match outcome {
+        SatOutcome::Sat(net) => {
+            let ms: Vec<usize> = net.xor_layers.iter().map(|&(m, _)| m).collect();
             eprintln!(
-                "[stream-forge xor {} D={}] VERIFIED ALL {} states! masks={ms:?} ({:.2}s, {iters} iters, {total_ex} ex)",
+                "[stream-forge xor {} D={d}] VERIFIED ALL {} states! masks={ms:?} ({:.2}s, {iters} iters, {total_ex} ex)",
                 cfg.task.label(),
-                d,
                 states.len(),
                 t0.elapsed().as_secs_f64()
             );
-            return Some(cand);
+            Some(net)
         }
-        for &x in &cex {
-            add_example(&mut sat, x);
+        SatOutcome::Unsat => {
+            eprintln!(
+                "[stream-forge xor {} D={d}] PROVEN UNSAT in {:.2}s ({iters} iters, {total_ex} ex)",
+                cfg.task.label(),
+                t0.elapsed().as_secs_f64()
+            );
+            None
         }
-        total_ex += cex.len();
+        SatOutcome::Timeout => {
+            eprintln!(
+                "[stream-forge xor {} D={d}] TIMEOUT after {:.2}s ({iters} iters, {total_ex} ex)",
+                cfg.task.label(),
+                t0.elapsed().as_secs_f64()
+            );
+            None
+        }
     }
 }
 
 /// Hopper/Blackwell SM90+ DPX 3-input (`Sort3` + `Sort2`) CEGIS synthesizer.
-/// Uses standard ascending wire order (`a < b < c`) for gates; supports arbitrary `StreamTask`.
 fn synthesize_dpx(cfg: &StreamForgeConfig, states: &[u64]) -> Option<StreamNetwork> {
     let n = cfg.task.n();
     let d = cfg.depth;
     let t0 = Instant::now();
-
+    let deadline = t0 + Duration::from_secs(cfg.timeout_sec);
     let mut sat = Sat::new(cfg.timeout_sec * 1000);
-    // Gate variables per layer:
-    //   g2[l]: (a, b) with a < b -> ascending Sort2(a, b)
-    //   g3[l]: (a, b, c) with a < b < c -> ascending Sort3(a, b, c)
+
     let mut pairs = Vec::new();
     for a in 0..n {
         for b in (a + 1)..n {
@@ -1234,40 +1064,48 @@ fn synthesize_dpx(cfg: &StreamForgeConfig, states: &[u64]) -> Option<StreamNetwo
         }
     }
 
-    let mut g2_var = vec![vec![0i32; pairs.len()]; d];
-    let mut g3_var = vec![vec![0i32; triples.len()]; d];
-    let mut idle_var = vec![vec![0i32; n]; d];
-
-    // Precompute incidence lists per wire
     let mut inc2 = vec![Vec::new(); n];
     for (pi, &(a, b)) in pairs.iter().enumerate() {
-        inc2[a].push((pi, 0u8)); // 0 = lo
-        inc2[b].push((pi, 1u8)); // 1 = hi
+        inc2[a].push(pi);
+        inc2[b].push(pi);
     }
     let mut inc3 = vec![Vec::new(); n];
     for (ti, &(a, b, c)) in triples.iter().enumerate() {
-        inc3[a].push((ti, 0u8)); // 0 = min
-        inc3[b].push((ti, 1u8)); // 1 = med
-        inc3[c].push((ti, 2u8)); // 2 = max
+        inc3[a].push(ti);
+        inc3[b].push(ti);
+        inc3[c].push(ti);
     }
 
+    // Layer-0 intra-run no-op pruning for both Sort2 and Sort3!
+    let mut g2_var = vec![vec![FLit::False; pairs.len()]; d];
+    let mut g3_var = vec![vec![FLit::False; triples.len()]; d];
+    let mut idle_var = vec![vec![0i32; n]; d];
+
     for l in 0..d {
-        for slot in &mut g2_var[l] {
-            *slot = sat.new_var();
+        for (pi, &(a, b)) in pairs.iter().enumerate() {
+            if l > 0 || !cfg.task.same_sorted_run(a, b) {
+                g2_var[l][pi] = FLit::Lit(sat.new_var());
+            }
         }
-        for slot in &mut g3_var[l] {
-            *slot = sat.new_var();
+        for (ti, &(a, _b, c)) in triples.iter().enumerate() {
+            if l > 0 || !cfg.task.same_sorted_run(a, c) {
+                g3_var[l][ti] = FLit::Lit(sat.new_var());
+            }
         }
         for w in 0..n {
             let id = sat.new_var();
             idle_var[l][w] = id;
             let mut inc = Vec::with_capacity(1 + inc2[w].len() + inc3[w].len());
             inc.push(id);
-            for &(pi, _) in &inc2[w] {
-                inc.push(g2_var[l][pi]);
+            for &pi in &inc2[w] {
+                if let FLit::Lit(v) = g2_var[l][pi] {
+                    inc.push(v);
+                }
             }
-            for &(ti, _) in &inc3[w] {
-                inc.push(g3_var[l][ti]);
+            for &ti in &inc3[w] {
+                if let FLit::Lit(v) = g3_var[l][ti] {
+                    inc.push(v);
+                }
             }
             sat.encode_exactly_one(&inc);
         }
@@ -1275,59 +1113,24 @@ fn synthesize_dpx(cfg: &StreamForgeConfig, states: &[u64]) -> Option<StreamNetwo
 
     let add_example = |sat: &mut Sat, x: u64| {
         let mut cur: Vec<FLit> = (0..n)
-            .map(|w| {
-                if ((x >> w) & 1) != 0 {
-                    FLit::True
-                } else {
-                    FLit::False
-                }
-            })
+            .map(|w| if ((x >> w) & 1) != 0 { FLit::True } else { FLit::False })
             .collect();
         for l in 0..d {
             let nxt: Vec<FLit> = (0..n).map(|_| FLit::Lit(sat.new_var())).collect();
             for w in 0..n {
-                let id = FLit::Lit(idle_var[l][w]);
-                sat.add_fclause(&[id.neg(), nxt[w].neg(), cur[w]]);
-                sat.add_fclause(&[id.neg(), nxt[w], cur[w].neg()]);
-                for &(pi, role) in &inc2[w] {
-                    let (a, b) = pairs[pi];
-                    let gv = FLit::Lit(g2_var[l][pi]);
-                    if role == 0 {
-                        sat.encode_imp_and(gv, nxt[w], cur[a], cur[b]);
-                    } else {
-                        sat.encode_imp_or(gv, nxt[w], cur[a], cur[b]);
-                    }
+                sat.encode_imp_eq(FLit::Lit(idle_var[l][w]), nxt[w], cur[w]);
+            }
+            for (pi, &(a, b)) in pairs.iter().enumerate() {
+                let gv = g2_var[l][pi];
+                if gv != FLit::False {
+                    sat.encode_imp_and(gv, nxt[a], cur[a], cur[b]);
+                    sat.encode_imp_or(gv, nxt[b], cur[a], cur[b]);
                 }
-                for &(ti, role) in &inc3[w] {
-                    let (a, b, c) = triples[ti];
-                    let gv = FLit::Lit(g3_var[l][ti]);
-                    let (va, vb, vc) = (cur[a], cur[b], cur[c]);
-                    match role {
-                        0 => {
-                            // nxt == va & vb & vc
-                            sat.add_fclause(&[gv.neg(), nxt[w].neg(), va]);
-                            sat.add_fclause(&[gv.neg(), nxt[w].neg(), vb]);
-                            sat.add_fclause(&[gv.neg(), nxt[w].neg(), vc]);
-                            sat.add_fclause(&[gv.neg(), nxt[w], va.neg(), vb.neg(), vc.neg()]);
-                        }
-                        1 => {
-                            // nxt == maj(va, vb, vc)
-                            sat.add_fclause(&[gv.neg(), nxt[w], va.neg(), vb.neg()]);
-                            sat.add_fclause(&[gv.neg(), nxt[w], va.neg(), vc.neg()]);
-                            sat.add_fclause(&[gv.neg(), nxt[w], vb.neg(), vc.neg()]);
-                            sat.add_fclause(&[gv.neg(), nxt[w].neg(), va, vb]);
-                            sat.add_fclause(&[gv.neg(), nxt[w].neg(), va, vc]);
-                            sat.add_fclause(&[gv.neg(), nxt[w].neg(), vb, vc]);
-                        }
-                        2 => {
-                            // nxt == va | vb | vc
-                            sat.add_fclause(&[gv.neg(), nxt[w], va.neg()]);
-                            sat.add_fclause(&[gv.neg(), nxt[w], vb.neg()]);
-                            sat.add_fclause(&[gv.neg(), nxt[w], vc.neg()]);
-                            sat.add_fclause(&[gv.neg(), nxt[w].neg(), va, vb, vc]);
-                        }
-                        _ => unreachable!(),
-                    }
+            }
+            for (ti, &(a, b, c)) in triples.iter().enumerate() {
+                let gv = g3_var[l][ti];
+                if gv != FLit::False {
+                    sat.encode_imp_sort3(gv, cur[a], cur[b], cur[c], nxt[a], nxt[b], nxt[c]);
                 }
             }
             cur = nxt;
@@ -1336,81 +1139,83 @@ fn synthesize_dpx(cfg: &StreamForgeConfig, states: &[u64]) -> Option<StreamNetwo
     };
 
     let seeds = initial_seed_states(cfg.task, states);
+    let mut total_ex = seeds.len();
     for &x in &seeds {
         add_example(&mut sat, x);
     }
 
     let mut iters = 0usize;
-    let mut total_ex = seeds.len();
-    loop {
-        let rem = cfg
-            .timeout_sec
-            .saturating_sub(t0.elapsed().as_secs())
-            .max(1);
-        sat.set_timeout_ms(rem * 1000);
-        let res = sat.solve();
-        iters += 1;
-        if res == 20 {
-            eprintln!(
-                "[stream-forge dpx {} D={}] PROVEN UNSAT in {:.2}s ({iters} iters, {total_ex} ex)",
-                cfg.task.label(),
-                d,
-                t0.elapsed().as_secs_f64()
-            );
-            return None;
-        }
-        if res != 10 {
-            eprintln!(
-                "[stream-forge dpx {} D={}] TIMEOUT after {:.2}s ({iters} iters, {total_ex} ex)",
-                cfg.task.label(),
-                d,
-                t0.elapsed().as_secs_f64()
-            );
-            return None;
-        }
+    let outcome = cegis_loop(
+        &mut sat,
+        deadline,
+        |sat| {
+            iters += 1;
+            let mut layers = Vec::with_capacity(d);
+            for l in 0..d {
+                let mut ly = Vec::new();
+                for (pi, &(a, b)) in pairs.iter().enumerate() {
+                    if let FLit::Lit(v) = g2_var[l][pi] {
+                        if sat.val_true(v) {
+                            ly.push(StreamGate::Ce(a, b));
+                        }
+                    }
+                }
+                for (ti, &(a, b, c)) in triples.iter().enumerate() {
+                    if let FLit::Lit(v) = g3_var[l][ti] {
+                        if sat.val_true(v) {
+                            ly.push(StreamGate::Sort3(a, b, c));
+                        }
+                    }
+                }
+                layers.push(ly);
+            }
+            StreamNetwork {
+                task: cfg.task,
+                backend: StreamBackend::Dpx,
+                layers,
+                xor_layers: Vec::new(),
+            }
+        },
+        |cand| Ok(cand.find_counterexamples(states, 16)),
+        |sat, x| {
+            add_example(sat, x);
+            total_ex += 1;
+        },
+    );
 
-        let mut layers = Vec::with_capacity(d);
-        for l in 0..d {
-            let mut ly = Vec::new();
-            for (pi, &(a, b)) in pairs.iter().enumerate() {
-                if sat.val_true(g2_var[l][pi]) {
-                    ly.push(StreamGate::Ce(a, b));
-                }
-            }
-            for (ti, &(a, b, c)) in triples.iter().enumerate() {
-                if sat.val_true(g3_var[l][ti]) {
-                    ly.push(StreamGate::Sort3(a, b, c));
-                }
-            }
-            layers.push(ly);
-        }
-        let cand = StreamNetwork {
-            task: cfg.task,
-            backend: StreamBackend::Dpx,
-            layers,
-            xor_layers: Vec::new(),
-        };
-        let cex = cand.find_counterexamples(states, 16);
-        if cex.is_empty() {
+    match outcome {
+        SatOutcome::Sat(cand) => {
             let (c2, c3) = cand.gate_counts();
             let live = cand.live_dpx_insns();
             eprintln!(
-                "[stream-forge dpx {} D={}] VERIFIED ALL {} states! Sort3={c3} Sort2={c2} live_insns={live} ({:.2}s, {iters} iters, {total_ex} ex)",
+                "[stream-forge dpx {} D={d}] VERIFIED ALL {} states! Sort3={c3} Sort2={c2} live_insns={live} ({:.2}s, {iters} iters, {total_ex} ex)",
                 cfg.task.label(),
-                d,
                 states.len(),
                 t0.elapsed().as_secs_f64()
             );
-            return Some(cand);
+            Some(cand)
         }
-        for &x in &cex {
-            add_example(&mut sat, x);
+        SatOutcome::Unsat => {
+            eprintln!(
+                "[stream-forge dpx {} D={d}] PROVEN UNSAT in {:.2}s ({iters} iters, {total_ex} ex)",
+                cfg.task.label(),
+                t0.elapsed().as_secs_f64()
+            );
+            None
         }
-        total_ex += cex.len();
+        SatOutcome::Timeout => {
+            eprintln!(
+                "[stream-forge dpx {} D={d}] TIMEOUT after {:.2}s ({iters} iters, {total_ex} ex)",
+                cfg.task.label(),
+                t0.elapsed().as_secs_f64()
+            );
+            None
+        }
     }
 }
 
 pub fn run_stream_forge(cfg: StreamForgeConfig) -> Option<StreamNetwork> {
+    cfg.task.validate();
     let total = cfg.task.state_count();
     eprintln!(
         "[stream-forge] task={} backend={} N={} K_out={} D={} states={total}",
@@ -1449,7 +1254,6 @@ mod tests {
         assert_eq!(t.state_count(), 144);
         let states = t.enum_states(1024);
         assert_eq!(states.len(), 144);
-        // Verify our discovered 19-insn depth-3 DPX 2x2+4 halves circuit exhaustively!
         let net = StreamNetwork {
             task: t,
             backend: StreamBackend::Dpx,

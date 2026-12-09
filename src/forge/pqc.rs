@@ -13,22 +13,23 @@
 //!
 //! | $N$ | PQC Target | SortForge `L` | Depth `D` | Batcher OE | `djbsort` Bitonic | Savings vs Bitonic |
 //! |---:|---|---:|---:|---:|---:|---:|
-//! | `512` | McEliece / Lattice | **9,397** | **54** | 9,727 (-330) | 11,520 | **-2,123 (-18.4%)** |
+//! | `512` | McEliece / Lattice | **9,397** | **52** | 9,727 (-330) | 11,520 | **-2,123 (-18.4%)** |
 //! | `761` | OpenSSH `sntrup761` | **16,155** | **57** | 16,762 (-607) | 19,469 | **-3,314 (-17.0%)** |
 //! | `768` | `sntrup761` (96×8 AVX2) | **16,269** | **57** | 16,895 (-626) | 19,712 | **-3,443 (-17.5%)** |
-//! | `1024` | Classic McEliece | **23,275** | **70** | 24,063 (-788) | 28,160 | **-4,885 (-17.3%)** |
-//! | `2048` | Classic McEliece | **56,579** | **81** | 58,367 (-1,788) | 67,584 | **-11,005 (-16.3%)** |
+//! | `1024` | Classic McEliece | **23,275** | **67** | 24,063 (-788) | 28,160 | **-4,885 (-17.3%)** |
+//! | `2048` | Classic McEliece | **56,579** | **79** | 58,367 (-1,788) | 67,584 | **-11,005 (-16.3%)** |
 //! | `4096` | Classic McEliece | **135,309** | **90** | 139,263 (-3,954) | 159,744 | **-24,435 (-15.3%)** |
 //!
-//! Note: Substituting the CaDiCaL-verified depth-20 `Sort_64` (`L = 521, D = 20`) improves
-//! parallel depth on `Sort_512` (`57 -> 54`) at the exact record comparator count `9,397`.
+//! Note: Substituting the CaDiCaL-verified depth-20 `Sort_64` (`L = 521, D = 20`) and
+//! depth-13 `M_8^{C8}(8)` (`L = 221, D = 13`) reduces parallel depth across `Sort_128/512/1024/2048`
+//! at the exact record comparator counts.
 //!
 //! ## Formal Verification Chain
 //! 1. **CaDiCaL `2^N` exact Tseitin UNSAT proofs**: `Sort_32` (`0.019s`), `Sort_48` (`0.044s`),
 //!    `Sort_64` (`0.125s`), `Sort_96` (`0.279s`), `Sort_128` (`1.12s`), `Sort_192` (`2.74s`),
 //!    and `Sort_256` (`9.23s`).
 //! 2. **100% exhaustive 0-1 merge kernel proofs**: `M_2(3)`, `M_2(12)`, `M_2(48)`, `M_4^{Q2}(3)`,
-//!    `M_4^{Q2}(4)`, `M_8^{none}(2)`, and `M_8^{none}(3)`.
+//!    `M_4^{Q2}(4)`, `M_8^{none}(2)`, `M_8^{none}(3)`, and `M_8^{C8}(8)`.
 //! 3. **Pure core Lean 4 (`proofs/PeriodicMerge.lean`, zero `sorry`)**: Row-Stride Composition
 //!    and Column-Doubling Lift theorems covering `F(2, 8)`, `F(4, 4)`, `F(4, 8)`, `F(4, 16)`,
 //!    and `F(8, 8)` for all row counts `R ∈ ℕ`.
@@ -43,59 +44,10 @@ use std::io;
 use std::path::Path;
 
 use super::periodic::{
-    build_promoted_f, compute_depth_pairs, instantiate_f, M4_Q2_3_15, M4_Q2_4_25, M8_C8_8_221,
-    M8_NONE_2_52, SORT_12_39, SORT_16_60, SORT_8_19,
+    apply_on_wires, build_mg_base_kernel, compute_depth_pairs, map_cols, stride_combine_mg,
+    MgBuilt, SORT_12_39, SORT_16_60,
 };
-use super::periodic_kernels::SORT_32_185;
-
-/// CaDiCaL `2^64` UNSAT-verified depth-20 `Sort_64` (`L = 521, D = 20`).
-#[rustfmt::skip]
-pub const SORT_64_521_D20: &[(usize, usize)] = &[
-    (0, 1), (2, 3), (4, 5), (6, 7), (8, 9), (10, 11), (12, 13), (14, 15), (16, 17), (18, 19), (20, 21), (22, 23),
-    (24, 25), (26, 27), (28, 29), (30, 31), (32, 33), (34, 35), (36, 37), (38, 39), (40, 41), (42, 43), (44, 45), (46, 47),
-    (48, 49), (50, 51), (52, 53), (54, 55), (56, 57), (58, 59), (60, 61), (62, 63), (0, 2), (1, 3), (4, 6), (5, 7),
-    (8, 10), (9, 11), (12, 14), (13, 15), (16, 18), (17, 19), (20, 22), (21, 23), (24, 26), (25, 27), (28, 30), (29, 31),
-    (32, 34), (33, 35), (36, 38), (37, 39), (40, 42), (41, 43), (44, 46), (45, 47), (48, 50), (49, 51), (52, 54), (53, 55),
-    (56, 58), (57, 59), (60, 62), (61, 63), (0, 52), (1, 53), (2, 54), (3, 55), (4, 48), (5, 49), (6, 50), (7, 51),
-    (8, 60), (9, 61), (10, 62), (11, 63), (12, 56), (13, 57), (14, 58), (15, 59), (16, 32), (17, 33), (18, 34), (19, 35),
-    (20, 24), (21, 25), (22, 26), (23, 27), (28, 44), (29, 45), (30, 46), (31, 47), (36, 40), (37, 41), (38, 42), (39, 43),
-    (0, 20), (1, 21), (2, 22), (3, 23), (4, 28), (5, 29), (6, 30), (7, 31), (8, 36), (9, 37), (10, 38), (11, 39),
-    (12, 16), (13, 17), (14, 18), (15, 19), (24, 52), (25, 53), (26, 54), (27, 55), (32, 56), (33, 57), (34, 58), (35, 59),
-    (40, 60), (41, 61), (42, 62), (43, 63), (44, 48), (45, 49), (46, 50), (47, 51), (0, 4), (1, 5), (2, 6), (3, 7),
-    (8, 12), (9, 13), (10, 14), (11, 15), (16, 20), (17, 21), (18, 22), (19, 23), (24, 32), (25, 33), (26, 34), (27, 35),
-    (28, 36), (29, 37), (30, 38), (31, 39), (40, 44), (41, 45), (42, 46), (43, 47), (48, 52), (49, 53), (50, 54), (51, 55),
-    (56, 60), (57, 61), (58, 62), (59, 63), (0, 8), (1, 9), (2, 10), (3, 11), (4, 12), (5, 13), (6, 14), (7, 15),
-    (16, 40), (17, 41), (18, 42), (19, 43), (20, 44), (21, 45), (22, 46), (23, 47), (24, 28), (25, 29), (26, 30), (27, 31),
-    (32, 36), (33, 37), (34, 38), (35, 39), (48, 56), (49, 57), (50, 58), (51, 59), (52, 60), (53, 61), (54, 62), (55, 63),
-    (1, 2), (4, 8), (5, 9), (6, 10), (7, 11), (12, 48), (13, 49), (14, 50), (15, 51), (16, 24), (17, 25), (18, 26),
-    (19, 27), (20, 28), (21, 29), (22, 30), (23, 31), (32, 40), (33, 41), (34, 42), (35, 43), (36, 44), (37, 45), (38, 46),
-    (39, 47), (52, 56), (53, 57), (54, 58), (55, 59), (61, 62), (4, 16), (5, 17), (6, 18), (7, 19), (8, 24), (9, 25),
-    (10, 26), (11, 27), (20, 32), (21, 33), (22, 34), (23, 35), (28, 40), (29, 41), (30, 42), (31, 43), (36, 52), (37, 53),
-    (38, 54), (39, 55), (44, 56), (45, 57), (46, 58), (47, 59), (5, 6), (8, 16), (9, 17), (10, 18), (11, 19), (12, 24),
-    (13, 25), (14, 26), (15, 27), (36, 48), (37, 49), (38, 50), (39, 51), (44, 52), (45, 53), (46, 54), (47, 55), (57, 58),
-    (9, 10), (12, 20), (13, 21), (14, 22), (15, 23), (24, 32), (25, 33), (26, 34), (27, 35), (28, 36), (29, 37), (30, 38),
-    (31, 39), (40, 48), (41, 49), (42, 50), (43, 51), (53, 54), (12, 16), (13, 17), (14, 18), (15, 19), (20, 24), (21, 25),
-    (22, 26), (23, 27), (28, 32), (29, 33), (30, 34), (31, 35), (36, 40), (37, 41), (38, 42), (39, 43), (44, 48), (45, 49),
-    (46, 50), (47, 51), (1, 16), (3, 17), (5, 20), (7, 21), (10, 40), (11, 41), (13, 14), (15, 45), (18, 48), (22, 52),
-    (23, 53), (24, 28), (25, 29), (26, 30), (27, 31), (32, 36), (33, 37), (34, 38), (35, 39), (42, 56), (43, 58), (46, 60),
-    (47, 62), (49, 50), (1, 4), (2, 32), (6, 36), (9, 24), (11, 25), (13, 28), (14, 44), (15, 29), (17, 33), (19, 49),
-    (21, 37), (26, 42), (27, 57), (30, 46), (31, 61), (34, 48), (35, 50), (38, 52), (39, 54), (59, 62), (2, 16), (3, 34),
-    (6, 20), (7, 38), (10, 24), (11, 42), (14, 28), (15, 46), (17, 48), (18, 32), (19, 33), (21, 52), (22, 36), (23, 37),
-    (25, 56), (26, 40), (27, 41), (29, 60), (30, 44), (31, 45), (35, 49), (39, 53), (43, 57), (47, 61), (2, 8), (3, 18),
-    (6, 12), (7, 22), (11, 26), (15, 30), (17, 32), (19, 34), (21, 36), (23, 38), (25, 40), (27, 42), (29, 44), (31, 46),
-    (33, 48), (37, 52), (41, 56), (45, 60), (51, 57), (55, 61), (2, 4), (3, 16), (5, 8), (7, 20), (11, 24), (15, 28),
-    (17, 18), (19, 32), (21, 22), (23, 36), (25, 26), (27, 40), (29, 30), (31, 44), (33, 34), (35, 48), (37, 38), (39, 52),
-    (41, 42), (43, 56), (45, 46), (47, 60), (55, 58), (59, 61), (3, 9), (7, 13), (10, 16), (11, 17), (14, 20), (15, 21),
-    (18, 24), (19, 25), (22, 28), (23, 29), (26, 32), (27, 33), (30, 36), (31, 37), (34, 40), (35, 41), (38, 44), (39, 45),
-    (42, 48), (43, 49), (46, 52), (47, 53), (50, 56), (54, 60), (3, 6), (7, 10), (9, 12), (11, 14), (13, 16), (15, 18),
-    (17, 20), (19, 22), (21, 24), (23, 26), (25, 28), (27, 30), (29, 32), (31, 34), (33, 36), (35, 38), (37, 40), (39, 42),
-    (41, 44), (43, 46), (45, 48), (47, 50), (49, 52), (51, 54), (53, 56), (57, 60), (3, 5), (6, 8), (7, 9), (10, 12),
-    (11, 13), (14, 16), (15, 17), (18, 20), (19, 21), (22, 24), (23, 25), (26, 28), (27, 29), (30, 32), (31, 33), (34, 36),
-    (35, 37), (38, 40), (39, 41), (42, 44), (43, 45), (46, 48), (47, 49), (50, 52), (51, 53), (54, 56), (55, 57), (58, 60),
-    (3, 4), (5, 6), (7, 8), (9, 10), (11, 12), (13, 14), (15, 16), (17, 18), (19, 20), (21, 22), (23, 24), (25, 26),
-    (27, 28), (29, 30), (31, 32), (33, 34), (35, 36), (37, 38), (39, 40), (41, 42), (43, 44), (45, 46), (47, 48), (49, 50),
-    (51, 52), (53, 54), (55, 56), (57, 58), (59, 60),
-];
+use super::periodic_kernels::{SORT_32_185, SORT_64_521_20};
 
 /// Exhaustively verified standard 2-way merger `M_2(3)` (`L = 6, D = 3`) on `[0..3]` + `[3..6]`.
 pub const M2_3_6: &[(usize, usize)] = &[(0, 3), (1, 4), (2, 5), (1, 3), (2, 4), (2, 3)];
@@ -112,25 +64,13 @@ pub struct PqcNetworkMeta {
     pub proof_method: &'static str,
 }
 
-fn apply_on_wires(sub: &[(usize, usize)], wires: &[usize], out: &mut Vec<(usize, usize)>) {
-    for &(a, b) in sub {
-        out.push((wires[a], wires[b]));
-    }
-}
-
-fn q2_layer_on_wires(m: usize, wires: &[usize], out: &mut Vec<(usize, usize)>) {
-    for r in 0..m {
-        let b = 4 * r;
-        out.push((wires[b], wires[b + 1]));
-        out.push((wires[b + 2], wires[b + 3]));
-        out.push((wires[b], wires[b + 2]));
-        out.push((wires[b + 1], wires[b + 3]));
-    }
-}
-
 /// Standard Batcher odd-even 2-way merger `M_2(m)` for `m = 3 * 2^k`.
 /// Returns `(in_a, in_b, gates)` with strictly increasing `in_a`, `in_b` and all `a < b`.
 pub fn build_m2_3pow2(m: usize, wires: &[usize]) -> (Vec<usize>, Vec<usize>, Vec<(usize, usize)>) {
+    assert!(
+        m > 0 && m.is_multiple_of(3) && (m / 3).is_power_of_two(),
+        "build_m2_3pow2 expects m = 3 * 2^k, got {m}"
+    );
     assert_eq!(wires.len(), 2 * m);
     if m == 3 {
         let in_a = vec![wires[0], wires[1], wires[2]];
@@ -139,7 +79,6 @@ pub fn build_m2_3pow2(m: usize, wires: &[usize]) -> (Vec<usize>, Vec<usize>, Vec
         apply_on_wires(M2_3_6, wires, &mut gates);
         return (in_a, in_b, gates);
     }
-    assert_eq!(m % 2, 0, "build_m2_3pow2 expects m = 3 * 2^k, got {m}");
     let e_w: Vec<usize> = wires.iter().step_by(2).copied().collect();
     let o_w: Vec<usize> = wires.iter().skip(1).step_by(2).copied().collect();
     let (ae, be, mut gates) = build_m2_3pow2(m / 2, &e_w);
@@ -161,63 +100,24 @@ pub fn build_m2_3pow2(m: usize, wires: &[usize]) -> (Vec<usize>, Vec<usize>, Vec
 
 /// Wire-tracked multi-way merge planner `M_g^{none}(m)` with exact DP-optimal branching factors
 /// covering all PQC sizes (`N = 48, 64, 96, 128, 192, 256, 512, 768, 1024, 2048, 4096`).
-fn build_pqc_mg_plan(
-    g: usize,
-    m: usize,
-    wires: &[usize],
-) -> (Vec<Vec<usize>>, Vec<(usize, usize)>) {
+fn build_pqc_mg_plan(g: usize, m: usize, wires: &[usize]) -> MgBuilt {
     assert_eq!(wires.len(), g * m);
-    if g == 4 && matches!(m, 3 | 4) {
-        let q2_net = if m == 3 { M4_Q2_3_15 } else { M4_Q2_4_25 };
-        let cols: Vec<Vec<usize>> = (0..4)
-            .map(|c| (0..m).map(|r| wires[r * 4 + c]).collect())
-            .collect();
-        let mut gates = Vec::with_capacity(4 * m + q2_net.len());
-        q2_layer_on_wires(m, wires, &mut gates);
-        apply_on_wires(q2_net, wires, &mut gates);
-        return (cols, gates);
-    }
-    if g == 8 && m == 2 {
-        let cols: Vec<Vec<usize>> = (0..8)
-            .map(|c| (0..2).map(|r| wires[r * 8 + c]).collect())
-            .collect();
-        let mut gates = Vec::with_capacity(M8_NONE_2_52.len());
-        apply_on_wires(M8_NONE_2_52, wires, &mut gates);
-        return (cols, gates);
+    if matches!((g, m), (4, 3 | 4) | (8, 2 | 8) | (16, 1)) {
+        let (bcols, bgates) = build_mg_base_kernel(g, m).expect("PQC base kernel");
+        let mut gates = Vec::with_capacity(bgates.len());
+        apply_on_wires(&bgates, wires, &mut gates);
+        return (map_cols(&bcols, wires), gates);
     }
     if g == 8 && m == 3 {
         // M_8^{none}(3) = 2 * M_4^{none}(3) [27] + M_2(12) [45] = 99 CEs
         let (in_a, in_b, m2_gates) = build_m2_3pow2(12, wires);
-        let (cols_a, ga) = build_pqc_mg_plan(4, 3, &in_a);
+        let (mut cols, mut gates) = build_pqc_mg_plan(4, 3, &in_a);
         let (cols_b, gb) = build_pqc_mg_plan(4, 3, &in_b);
-        let mut cols = Vec::with_capacity(8);
-        cols.extend(cols_a);
         cols.extend(cols_b);
-        let mut gates = Vec::with_capacity(ga.len() + gb.len() + m2_gates.len());
-        gates.extend(ga);
         gates.extend(gb);
         gates.extend(m2_gates);
         return (cols, gates);
     }
-    if g == 8 && m == 8 {
-        // Exhaustively verified SAT-LNS M_8^{C8}(8) = 221 + 8*Sort_8(19) = 373 CEs (-2 below 375)
-        let cols: Vec<Vec<usize>> = (0..8)
-            .map(|c| (0..8).map(|r| wires[r * 8 + c]).collect())
-            .collect();
-        let mut gates = Vec::with_capacity(19 * 8 + M8_C8_8_221.len());
-        for r in 0..8 {
-            apply_on_wires(SORT_8_19, &wires[8 * r..8 * r + 8], &mut gates);
-        }
-        apply_on_wires(M8_C8_8_221, wires, &mut gates);
-        return (cols, gates);
-    }
-    if g == 16 && m == 1 {
-        let cols: Vec<Vec<usize>> = (0..16).map(|c| vec![wires[c]]).collect();
-        let mut gates = Vec::with_capacity(SORT_16_60.len());
-        apply_on_wires(SORT_16_60, wires, &mut gates);
-        return (cols, gates);
-    }
-
     // DP-optimal branching factor `d`:
     //   - M_8(16)  -> d=2 -> M_8(8)[373] + F(2,8) => S(128)  = 1,411
     //   - M_8(64)  -> d=8 -> M_8(8)[373] + F(8,8)[sigma=59] => S(512) = 9,397
@@ -228,34 +128,11 @@ fn build_pqc_mg_plan(
         (8, 256) | (8, 32) | (8, 12) => 4,
         (8, 96) | (8, 64) => 8,
         (16, 256) | (16, 64) | (16, 16) | (16, 4) => 4,
-        _ if m % 4 == 0 => 4,
-        _ if m % 2 == 0 => 2,
+        _ if m.is_multiple_of(4) => 4,
+        _ if m.is_multiple_of(2) => 2,
         _ => panic!("unsupported PQC M_{g}({m}) recursion"),
     };
-    let r = (g * m) / d;
-    let mut sub_cols = Vec::with_capacity(d);
-    let mut gates = Vec::new();
-    for t in 0..d {
-        let sw: Vec<usize> = (0..r).map(|k| wires[k * d + t]).collect();
-        let (sc, sg) = build_pqc_mg_plan(g, m / d, &sw);
-        sub_cols.push(sc);
-        gates.extend(sg);
-    }
-    let mut cols = Vec::with_capacity(g);
-    for c in 0..g {
-        let mut col_c = Vec::with_capacity(m);
-        for q in 0..(m / d) {
-            for sc_t in &sub_cols {
-                col_c.push(sc_t[c][q]);
-            }
-        }
-        debug_assert!(col_c.windows(2).all(|w| w[0] < w[1]));
-        cols.push(col_c);
-    }
-    let f_tmpl = build_promoted_f(d, g);
-    let f_gates = instantiate_f(d, r, &f_tmpl);
-    apply_on_wires(&f_gates, wires, &mut gates);
-    (cols, gates)
+    stride_combine_mg(g, m, d, wires, |sw| build_pqc_mg_plan(g, m / d, sw))
 }
 
 fn build_sort_with_leaf(n: usize, g: usize, leaf: &[(usize, usize)]) -> Vec<(usize, usize)> {
@@ -302,7 +179,7 @@ pub fn build_pqc_sort(n: usize) -> Option<Vec<(usize, usize)>> {
     match n {
         32 => Some(SORT_32_185.to_vec()),
         48 => Some(build_sort_with_leaf(48, 4, SORT_12_39)),
-        64 => Some(SORT_64_521_D20.to_vec()),
+        64 => Some(SORT_64_521_20.to_vec()),
         96 => {
             let s48 = build_sort_with_leaf(48, 4, SORT_12_39);
             let wires: Vec<usize> = (0..96).collect();
@@ -319,7 +196,7 @@ pub fn build_pqc_sort(n: usize) -> Option<Vec<(usize, usize)>> {
             Some(build_sort_with_leaf(192, 4, &s48))
         }
         256 => Some(build_sort_with_leaf(256, 16, SORT_16_60)),
-        512 => Some(build_sort_with_leaf(512, 8, SORT_64_521_D20)),
+        512 => Some(build_sort_with_leaf(512, 8, SORT_64_521_20)),
         768 => {
             let s192 = build_pqc_sort(192)?;
             Some(build_sort_with_leaf(768, 4, &s192))
@@ -403,11 +280,8 @@ pub fn bitonic_djbsort_count(n: usize) -> usize {
     bsort(n)
 }
 
-/// Return metadata for a PQC target size.
-pub fn pqc_metadata(n: usize) -> Option<PqcNetworkMeta> {
-    let nw = build_pqc_sort(n)?;
-    let depth = compute_depth_pairs(n, &nw);
-    let (pqc_target, proof_method) = match n {
+fn pqc_target_and_proof(n: usize) -> Option<(&'static str, &'static str)> {
+    Some(match n {
         32 => (
             "Base kernel (Sort_32)",
             "CaDiCaL 2^32 exact Tseitin UNSAT (0.019s)",
@@ -438,7 +312,7 @@ pub fn pqc_metadata(n: usize) -> Option<PqcNetworkMeta> {
         ),
         512 => (
             "Classic McEliece / Lattice PQC",
-            "Lean 4 PeriodicMerge.lean + exhaustive M_8(2) + CaDiCaL 2^64 Sort_64",
+            "Lean 4 PeriodicMerge.lean + exhaustive M_8^C8(8) + CaDiCaL 2^64 Sort_64",
         ),
         761 => (
             "OpenSSH sntrup761 (exact zero-padding)",
@@ -450,27 +324,37 @@ pub fn pqc_metadata(n: usize) -> Option<PqcNetworkMeta> {
         ),
         1024 => (
             "Classic McEliece / Lattice PQC",
-            "Lean 4 PeriodicMerge.lean + CaDiCaL 2^64 Sort_64 + Sort_16",
+            "Lean 4 PeriodicMerge.lean + exhaustive M_8^C8(8) + CaDiCaL 2^128 Sort_128",
         ),
         2048 => (
             "Classic McEliece",
-            "Lean 4 PeriodicMerge.lean + exhaustive M_8(2) + CaDiCaL 2^256 Sort_256",
+            "Lean 4 PeriodicMerge.lean + exhaustive M_8^C8(8) + CaDiCaL 2^256 Sort_256",
         ),
         4096 => (
             "Classic McEliece (348864/460896/6688128/8192128)",
             "Lean 4 PeriodicMerge.lean + CaDiCaL 2^256 Sort_256 + Sort_16",
         ),
         _ => return None,
-    };
+    })
+}
+
+fn pqc_metadata_from_nw(n: usize, nw: &[(usize, usize)]) -> Option<PqcNetworkMeta> {
+    let (pqc_target, proof_method) = pqc_target_and_proof(n)?;
     Some(PqcNetworkMeta {
         n,
         size: nw.len(),
-        depth,
+        depth: compute_depth_pairs(n, nw),
         batcher_size: batcher_oddeven_count(n),
         bitonic_size: bitonic_djbsort_count(n),
         pqc_target,
         proof_method,
     })
+}
+
+/// Return metadata for a PQC target size.
+pub fn pqc_metadata(n: usize) -> Option<PqcNetworkMeta> {
+    let nw = build_pqc_sort(n)?;
+    pqc_metadata_from_nw(n, &nw)
 }
 
 /// Write a PQC sorting network JSON file compatible with both `scripts/verify_sat.py`
@@ -480,9 +364,7 @@ pub fn save_pqc_json(path: &Path, n: usize, nw: &[(usize, usize)]) -> io::Result
         fs::create_dir_all(parent)?;
     }
     let d = compute_depth_pairs(n, nw);
-    let meta = pqc_metadata(n);
-    let target = meta.as_ref().map_or("PQC", |m| m.pqc_target);
-    let proof = meta.as_ref().map_or("compositional", |m| m.proof_method);
+    let (target, proof) = pqc_target_and_proof(n).unwrap_or(("PQC", "compositional"));
     let batcher = batcher_oddeven_count(n);
     let bitonic = bitonic_djbsort_count(n);
 
@@ -516,7 +398,7 @@ pub fn export_all_pqc_records(dir: &Path) -> io::Result<Vec<PqcNetworkMeta>> {
     let mut metas = Vec::with_capacity(sizes.len());
     for n in sizes {
         let nw = build_pqc_sort(n).expect("canonical PQC size");
-        let meta = pqc_metadata(n).expect("canonical PQC metadata");
+        let meta = pqc_metadata_from_nw(n, &nw).expect("canonical PQC metadata");
         let filename = format!("Sort_{}_{}_{}.json", meta.n, meta.size, meta.depth);
         save_pqc_json(&dir.join(filename), n, &nw)?;
         metas.push(meta);
@@ -527,7 +409,7 @@ pub fn export_all_pqc_records(dir: &Path) -> io::Result<Vec<PqcNetworkMeta>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::forge::periodic::verify_periodic_exhaustive;
+    use crate::forge::periodic::{build_promoted_f, verify_periodic_exhaustive};
 
     fn apply_net_u8(nw: &[(usize, usize)], arr: &mut [u8]) {
         for &(a, b) in nw {
@@ -549,7 +431,7 @@ mod tests {
     fn pqc_exact_sizes_depths_and_beat_baselines() {
         #[rustfmt::skip]
         let expected = [
-            (32, 185, 14), (48, 349, 20), (64, 521, 20), (96, 971, 27), (128, 1411, 34), (192, 2541, 36), (256, 3693, 40), (512, 9397, 54), (761, 16155, 57), (768, 16269, 57), (1024, 23275, 70), (2048, 56579, 81),
+            (32, 185, 14), (48, 349, 20), (64, 521, 20), (96, 971, 27), (128, 1411, 32), (192, 2541, 36), (256, 3693, 40), (512, 9397, 52), (761, 16155, 57), (768, 16269, 57), (1024, 23275, 67), (2048, 56579, 79),
             (4096, 135309, 90),
         ];
         for (n, exp_l, exp_d) in expected {
@@ -578,6 +460,17 @@ mod tests {
         let s768_avx2 = build_pqc_sort_768_avx2_8x96();
         assert_eq!(s768_avx2.len(), 16437);
         assert!(s768_avx2.iter().all(|&(a, b)| a < b && b < 768));
+
+        // Verify accurate proof metadata strings for 512/1024/2048
+        assert!(pqc_metadata(512).unwrap().proof_method.contains("M_8^C8(8)"));
+        assert!(pqc_metadata(1024).unwrap().proof_method.contains("Sort_128"));
+        assert!(pqc_metadata(2048).unwrap().proof_method.contains("M_8^C8(8)"));
+    }
+
+    #[test]
+    #[should_panic(expected = "build_m2_3pow2 expects m = 3 * 2^k")]
+    fn pqc_m2_3pow2_rejects_zero() {
+        let _ = build_m2_3pow2(0, &[]);
     }
 
     #[test]

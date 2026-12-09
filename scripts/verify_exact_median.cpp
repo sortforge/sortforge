@@ -12,16 +12,20 @@
 
 struct CE { int i, j; };
 
-static void apply_ce_sorted(std::vector<uint64_t> &v, CE c) {
+static void apply_ce_sorted(std::vector<uint64_t> &v, CE c,
+                            std::vector<uint64_t> &sw,
+                            std::vector<uint64_t> &kp,
+                            std::vector<uint64_t> &out) {
     uint64_t p = 1ULL << c.i, q = 1ULL << c.j, m = p | q;
-    std::vector<uint64_t> sw, kp;
+    sw.clear();
+    kp.clear();
     kp.reserve(v.size());
     for (uint64_t x : v) {
         if ((x & m) == p) sw.push_back(x ^ m);
         else kp.push_back(x);
     }
     if (sw.empty()) return;
-    std::vector<uint64_t> out;
+    out.clear();
     out.reserve(kp.size() + sw.size());
     size_t a = 0, b = 0;
     while (a < kp.size() && b < sw.size()) {
@@ -37,6 +41,7 @@ static bool verify_exact_median_slice(int n, const std::vector<CE> &nw, int targ
     std::vector<std::vector<uint64_t>> cl(n);
     std::vector<uint64_t> mask(n);
     std::vector<int> own(n);
+    std::vector<uint64_t> scratch_sw, scratch_kp, scratch_out;
     for (int k = 0; k < n; k++) {
         cl[k] = {0ULL, 1ULL << k};
         mask[k] = 1ULL << k;
@@ -74,7 +79,7 @@ static bool verify_exact_median_slice(int n, const std::vector<CE> &nw, int targ
             mask[ci] |= mask[cj]; mask[cj] = 0;
             cl[ci].swap(merged); cl[cj].clear();
         }
-        apply_ce_sorted(cl[ci], c);
+        apply_ce_sorted(cl[ci], c, scratch_sw, scratch_kp, scratch_out);
     };
     std::vector<CE> todo = nw;
     while (!todo.empty()) {
@@ -137,6 +142,10 @@ static bool verify_exact_median_slice(int n, const std::vector<CE> &nw, int targ
 }
 
 int main(int argc, char **argv) {
+    if (argc < 2) {
+        fprintf(stderr, "Usage: %s <median_network.json> [...]\n", argv[0]);
+        return 1;
+    }
     int passed = 0;
     for (int f = 1; f < argc; f++) {
         std::ifstream in(argv[f]);
@@ -153,14 +162,46 @@ int main(int argc, char **argv) {
             fprintf(stderr, "ERROR: malformed network JSON %s\n", argv[f]);
             return 1;
         }
-        int n = std::atoi(s.c_str() + s.find(':', pN) + 1);
-        size_t pos = s.find('[', pNW) + 1;
+        auto pColon = s.find(':', pN);
+        auto arrStart = s.find('[', pNW);
+        if (pColon == std::string::npos || arrStart == std::string::npos) {
+            fprintf(stderr, "ERROR: malformed network JSON %s\n", argv[f]);
+            return 1;
+        }
+        int n = std::atoi(s.c_str() + pColon + 1);
+        if (n < 2 || n > 64) {
+            fprintf(stderr, "ERROR: N=%d out of supported range [2, 64] in %s\n", n, argv[f]);
+            return 1;
+        }
+        size_t arrEnd = arrStart;
+        int depth = 0;
+        for (size_t k = arrStart; k < s.size(); ++k) {
+            if (s[k] == '[') depth++;
+            else if (s[k] == ']') {
+                depth--;
+                if (depth == 0) { arrEnd = k; break; }
+            }
+        }
+        if (depth != 0) {
+            fprintf(stderr, "ERROR: unterminated \"nw\" array in %s\n", argv[f]);
+            return 1;
+        }
+        size_t pos = arrStart + 1;
         std::vector<CE> nw;
-        while (pos < s.size()) {
+        while (pos < arrEnd) {
             size_t b = s.find('[', pos);
-            if (b == std::string::npos) break;
+            if (b == std::string::npos || b >= arrEnd) break;
+            if (b + 1 < arrEnd && s[b + 1] == '[') { pos = b + 1; continue; }
             size_t c = s.find(',', b), e = s.find(']', c);
+            if (c == std::string::npos || e == std::string::npos || e > arrEnd) {
+                fprintf(stderr, "ERROR: malformed CE pair in %s\n", argv[f]);
+                return 1;
+            }
             int i = std::atoi(s.c_str() + b + 1), j = std::atoi(s.c_str() + c + 1);
+            if (i < 0 || i >= n || j < 0 || j >= n || i == j) {
+                fprintf(stderr, "ERROR: CE (%d,%d) out of range for N=%d in %s\n", i, j, n, argv[f]);
+                return 1;
+            }
             nw.push_back({i, j});
             pos = e + 1;
         }

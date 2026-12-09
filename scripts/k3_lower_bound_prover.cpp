@@ -1,5 +1,4 @@
-// Upgraded Unconditional Top-3 (k=3) Generalized All-Node Slop-Vault Lower-Bound Prover
-// Extends scripts/k3_lower_bound_prover.cpp with:
+// Unconditional Top-3 (k=3) Generalized All-Node Slop-Vault Lower-Bound Prover
 //   1. Exact P2_LB(m) up to m = 64 (from Van Voorhis / Tomar F(m) DP) and array bounds up to N = 64.
 //   2. Generalized All-Node Slop-Tolerant Level-1 Vault Theorem:
 //      Applies the exact opposite-half budget bound (`cost_w > L` => same-half constraint;
@@ -9,7 +8,7 @@
 //      Enumerates all valid depth-shortening assignments d'(s) <= cap[s] with sum 2^{-d'(s)} <= 1,
 //      applying exact Sealed-T2 when eps_rem == 0 and Generalized All-Node Slop Vault when eps_rem > 0.
 //
-// Build: g++ -O3 -std=c++17 -Wall -Wextra -Werror scripts/math_k3_slop_prover.cpp -o math_k3_slop_prover
+// Build: g++ -O3 -std=c++17 -Wall -Wextra -Werror scripts/k3_lower_bound_prover.cpp -o k3_lower_bound_prover
 #include <algorithm>
 #include <cassert>
 #include <cstdint>
@@ -69,7 +68,19 @@ static RealNet load_json_net(const string& path) {
     if (regex_search(s, m, rn)) net.n = stoi(m[1].str());
     size_t pos = s.find("\"nw\"");
     if (pos == string::npos) return net;
-    string sub = s.substr(pos);
+    size_t arrStart = s.find('[', pos);
+    if (arrStart == string::npos) return net;
+    size_t arrEnd = arrStart;
+    int depth = 0;
+    for (size_t i = arrStart; i < s.size(); ++i) {
+        if (s[i] == '[') depth++;
+        else if (s[i] == ']') {
+            depth--;
+            if (depth == 0) { arrEnd = i; break; }
+        }
+    }
+    if (depth != 0) return net;
+    string sub = s.substr(arrStart, arrEnd - arrStart + 1);
     regex rc("\\[\\s*(\\d+)\\s*,\\s*(\\d+)\\s*\\]");
     for (auto it = sregex_iterator(sub.begin(), sub.end(), rc); it != sregex_iterator(); ++it)
         net.cmps.push_back({stoi((*it)[1].str()), stoi((*it)[2].str())});
@@ -275,6 +286,11 @@ struct CertWriter {
     void writeHeader(int N_, int L_, int H_, int L12_, int shard_, int nshards_) {
         if (mode == CERT_NONE) return;
         if (mode == CERT_BIN) {
+            if (N_ < 0 || N_ > 255 || L_ < 0 || L_ > 255 || H_ < 0 || H_ > 255 ||
+                L12_ < 0 || L12_ > 255 || shard_ < 0 || shard_ > 255 || nshards_ < 1 || nshards_ > 255) {
+                fprintf(stderr, "ERROR: binary cert header fields exceed uint8_t range\n");
+                exit(1);
+            }
             putRaw("P3CB\x01", 5);
             putU8((uint8_t)N_); putU8((uint8_t)L_); putU8((uint8_t)H_); putU8((uint8_t)L12_);
             putU8(1); // slop
@@ -369,8 +385,18 @@ struct CertWriter {
         if (mode == CERT_NONE) return;
         writeSkelPrefix(kv);
         if (mode == CERT_BIN) {
+            if (order.size() > 255) {
+                fprintf(stderr, "ERROR: binary cert srcOrder length %zu > 255\n", order.size());
+                exit(1);
+            }
             putU8(0x17);
-            for (int s : order) putU8((uint8_t)s);
+            for (int s : order) {
+                if (s < 0 || s > 255) {
+                    fprintf(stderr, "ERROR: binary cert srcOrder entry %d > 255\n", s);
+                    exit(1);
+                }
+                putU8((uint8_t)s);
+            }
         } else {
             putStr("DFS_UNSAT ");
             for (size_t i = 0; i < order.size(); ++i) {
@@ -562,7 +588,7 @@ static void computeCapDirect() {
     }
 }
 
-static int memoR[MAX_TOT], lbMemo[MAX_TOT];
+static vector<int> memoR, lbMemo;
 static int curX, lbX;
 static bool bad;
 
@@ -607,7 +633,7 @@ static int lbRoute(int s) {
 static bool partialOK(int* wx = nullptr, int* wy = nullptr) {
     for (int x = 0; x < N; ++x) {
         lbX = x;
-        fill(lbMemo, lbMemo + NS, -1);
+        fill(lbMemo.begin(), lbMemo.begin() + NS, -1);
         for (int y = 0; y < N; ++y) {
             if (y == x) continue;
             int c = lcaTbl[x][y];
@@ -650,8 +676,9 @@ static void markRouteClimbsAndSegs(int s, int x, char* nm, char* segM) {
 
 static bool evalK3(int& maxL12, int& maxLB3, int* failKind = nullptr, int* wx = nullptr, int* wy = nullptr) {
     maxL12 = 0; maxLB3 = 0;
+    int e12Tbl[64][64];
     for (int x = 0; x < N; ++x) {
-        curX = x; fill(memoR, memoR + NS, -1); bad = false;
+        curX = x; fill(memoR.begin(), memoR.begin() + NS, -1); bad = false;
         for (int y = 0; y < N; ++y) {
             if (y == x) continue;
             int c = lcaTbl[x][y];
@@ -659,16 +686,16 @@ static bool evalK3(int& maxL12, int& maxLB3, int* failKind = nullptr, int* wx = 
             if (bad) { if (failKind) *failKind = 1; if (wx) *wx = x; if (wy) *wy = y; return false; }
             int e12 = delta[x] + preFTbl[y][c] + r;
             if (e12 > L12) { if (failKind) *failKind = 2; if (wx) *wx = x; if (wy) *wy = y; return false; }
+            e12Tbl[x][y] = e12;
             if (e12 > maxL12) maxL12 = e12;
         }
     }
     char nm[MAX_TOT];
     for (int x = 0; x < N; ++x) {
-        curX = x; fill(memoR, memoR + NS, -1); bad = false;
         for (int y = 0; y < N; ++y) {
             if (y == x) continue;
             int c = lcaTbl[x][y];
-            int e12 = delta[x] + preFTbl[y][c] + route(c - N);
+            int e12 = e12Tbl[x][y];
             fill(nm, nm + TOT, 0);
             for (int u = x; u >= 0; u = T.par[u]) nm[u] = 1;
             for (int u = y; u != c; u = T.par[u]) nm[u] = 1;
@@ -698,24 +725,29 @@ static bool checkSealedT2OnS0(const vector<int>& S0,
     vector<uint64_t> wts(m0);
     for (int i = 0; i < m0; ++i) {
         caps[i] = depOf[S0[i]];
+        if (caps[i] < 0 || caps[i] > MAX_D) {
+            fprintf(stderr, "ERROR: depOf out of range [0, MAX_D] in checkSealedT2OnS0\n");
+            exit(1);
+        }
         wts[i] = (KRAFT_ONE >> caps[i]);
     }
-    vector<vector<char>> prefix(m0);
+    vector<uint32_t> pBits(m0, 0);
+    vector<int> pLen(m0, 0);
 
     auto checkAll = [&]() -> bool {
         for (int ci = 0; ci < m0; ++ci) {
-            int lcl = (int)prefix[ci].size();
+            int lcl = pLen[ci];
             if (lcl == 0) continue;
+            uint32_t cb = pBits[ci];
             for (auto& [D3, unm] : byIdx[ci]) {
                 int maxB[24];
-                for (int b = 0; b < 24; ++b) maxB[b] = -1;
+                for (int b = 0; b < lcl; ++b) maxB[b] = -1;
                 uint64_t sameSum = 0;
                 for (auto& [ji, hj] : unm) {
-                    int ml = min(lcl, (int)prefix[ji].size());
-                    int diff = -1;
-                    for (int k = 0; k < ml; ++k)
-                        if (prefix[ci][k] != prefix[ji][k]) { diff = k; break; }
-                    if (diff >= 0) {
+                    int ml = min(lcl, pLen[ji]);
+                    uint32_t x = (cb ^ pBits[ji]) & ((1u << ml) - 1u);
+                    if (x != 0) {
+                        int diff = __builtin_ctz(x);
                         int val = hj + caps[ji] - diff - 1;
                         if (val > maxB[diff]) maxB[diff] = val;
                     } else {
@@ -739,6 +771,10 @@ static bool checkSealedT2OnS0(const vector<int>& S0,
         while (qi < q.size() && q[qi].second.size() <= 1) qi++;
         if (qi == q.size()) { if (checkAll()) found = true; return; }
         int d = q[qi].first;
+        if (d >= 24) {
+            fprintf(stderr, "ERROR: Sealed-T2 depth %d >= 24\n", d);
+            exit(1);
+        }
         vector<int> items = q[qi].second;
         vector<Bucket> rest(q.begin() + qi + 1, q.end());
         uint64_t half = (KRAFT_ONE >> (d + 1));
@@ -754,7 +790,7 @@ static bool checkSealedT2OnS0(const vector<int>& S0,
         if (curTot > (half << 1)) return;
         uint64_t needLw = (curTot > half) ? (curTot - half) : 0;
         vector<int> left = {first}, right;
-        prefix[first].push_back(0);
+        pLen[first]++;
         function<void(int, uint64_t)> splitBt = [&](int k, uint64_t lw) {
             if (found) return;
             if (lw > half || lw + rem[k] < needLw) return;
@@ -769,15 +805,17 @@ static bool checkSealedT2OnS0(const vector<int>& S0,
                 return;
             }
             int v = others[k];
-            prefix[v].push_back(0); left.push_back(v);
+            int lv = pLen[v];
+            pLen[v] = lv + 1; left.push_back(v);
             if (checkAll()) splitBt(k + 1, lw + wts[v]);
-            left.pop_back(); prefix[v].pop_back();
-            prefix[v].push_back(1); right.push_back(v);
+            left.pop_back();
+            pBits[v] |= (1u << lv); right.push_back(v);
             if (checkAll()) splitBt(k + 1, lw);
-            right.pop_back(); prefix[v].pop_back();
+            right.pop_back();
+            pBits[v] &= ~(1u << lv); pLen[v] = lv;
         };
         if (checkAll()) splitBt(0, wts[first]);
-        prefix[first].pop_back();
+        pLen[first]--;
     };
     vector<int> all(m0);
     for (int i = 0; i < m0; ++i) all[i] = i;
@@ -817,7 +855,10 @@ static bool checkAllNodeSlopLevel1Vault(uint64_t eps0, const vector<int>& minD, 
         if (rootOf[s] == 0) { sToIdx[s] = (int)S0.size(); S0.push_back(s); }
     }
     int m0 = (int)S0.size();
-    assert(m0 <= 64);
+    if (m0 > 64) {
+        fprintf(stderr, "ERROR: S0 size %d exceeds 64 in checkAllNodeSlopLevel1Vault\n", m0);
+        exit(1);
+    }
 
     vector<uint64_t> wMin(m0), wMax(m0);
     for (int i = 0; i < m0; ++i) {
@@ -836,7 +877,7 @@ static bool checkAllNodeSlopLevel1Vault(uint64_t eps0, const vector<int>& minD, 
     char nm[MAX_TOT], segM[MAX_TOT];
     int pathH[MAX_TOT];
     for (int x = 0; x < N; ++x) {
-        curX = x; fill(memoR, memoR + NS, -1); bad = false;
+        curX = x; fill(memoR.begin(), memoR.begin() + NS, -1); bad = false;
         for (int y = 0; y < N; ++y) {
             if (y == x) continue;
             int c = lcaTbl[x][y];
@@ -1016,7 +1057,7 @@ static bool runSealedCheckOnCurrentDep(const vector<int>& emptyPorts = {}) {
         for (int r : emptyPorts)
             if (!isAnc[pts[r - 1].v][x]) { blockedAll = false; break; }
         if (!blockedAll) continue;
-        curX = x; fill(memoR, memoR + NS, -1); bad = false;
+        curX = x; fill(memoR.begin(), memoR.begin() + NS, -1); bad = false;
         for (int y = 0; y < N; ++y) {
             if (y == x) continue;
             int c = lcaTbl[x][y];
@@ -1058,19 +1099,42 @@ static bool checkGlobalVaultNP() {
     for (int r = 1; r <= NP; ++r) {
         if (memCnt[r] == 0) emptyPorts.push_back(r);
     }
-    int ml12, mlb3;
+    // Single-pass O(N^2) exact slack computation (replaces O(NS * MAX_D * N^2) iterative depOf++ loop).
+    vector<int> slack(NS, 0);
+    for (int s = 0; s < NS; ++s) {
+        if (rootOf[s] >= 0) slack[s] = max(0, MAX_D - depOf[s]);
+    }
+    char nm[MAX_TOT];
+    for (int x = 0; x < N; ++x) {
+        curX = x; fill(memoR.begin(), memoR.begin() + NS, -1); bad = false;
+        for (int y = 0; y < N; ++y) {
+            if (y == x) continue;
+            int c = lcaTbl[x][y];
+            int e12 = delta[x] + preFTbl[y][c] + route(c - N);
+            fill(nm, nm + TOT, 0);
+            for (int u = x; u >= 0; u = T.par[u]) nm[u] = 1;
+            for (int u = y; u != c; u = T.par[u]) nm[u] = 1;
+            markRouteClimbs(c - N, x, nm);
+            uint64_t ks = closedAntichainKraft(nm);
+            int d3 = 0; while ((1ULL << d3) < ks) d3++;
+            int pSlack = min(L12 - e12, L - (e12 + d3));
+            int s = c - N;
+            while (true) {
+                if (pSlack < slack[s]) slack[s] = pSlack;
+                int rt = rootOf[s];
+                if (rt <= 0) break;
+                int p = rt - 1;
+                if (isAnc[pts[p].v][x]) s = NB + p;
+                else s = escNodeTbl[p][x] - N;
+            }
+        }
+    }
     vector<int> maxD(NS, 0);
     uint64_t eps0 = 0;
     vector<char> portHasSlop(1 + NP, 0);
     for (int s = 0; s < NS; ++s) {
         if (rootOf[s] < 0) continue;
-        int orig = depOf[s], md = orig;
-        while (md < MAX_D) {
-            depOf[s] = md + 1;
-            if (!evalK3(ml12, mlb3)) break;
-            md++;
-        }
-        depOf[s] = orig;
+        int orig = depOf[s], md = orig + slack[s];
         maxD[s] = md;
         if (md > orig) {
             if (rootOf[s] > 0) portHasSlop[rootOf[s]] = 1;
@@ -1132,15 +1196,19 @@ static bool checkCleanSlopVault(const vector<int>& caps, uint64_t ksum) {
     return anySurvives;
 }
 
+static vector<uint8_t> reachVis;
+static vector<int> reachSt;
+
 static bool reach(int a, int b) {
-    char vis[256] = {0};
-    int st[256], top = 0;
-    st[top++] = a; vis[a] = 1;
-    while (top > 0) {
-        int u = st[--top];
+    size_t sz = adjR.size();
+    reachVis.assign(sz, 0);
+    reachSt.clear();
+    reachSt.push_back(a); reachVis[a] = 1;
+    while (!reachSt.empty()) {
+        int u = reachSt.back(); reachSt.pop_back();
         if (u == b) return true;
         for (int w : adjR[u])
-            if (!vis[w]) { vis[w] = 1; st[top++] = w; }
+            if (!reachVis[w]) { reachVis[w] = 1; reachSt.push_back(w); }
     }
     return false;
 }
@@ -1326,6 +1394,7 @@ static void runConfig() {
 
     if (NP == 0) {
         NB = N - 1; NS = NB;
+        if ((int)memoR.size() < NS) { memoR.resize(NS); lbMemo.resize(NS); }
         rootOf.assign(NS, 0);
         depOf.assign(NS, 0);
         vector<int> caps(NS, 0);
@@ -1382,6 +1451,7 @@ static void runConfig() {
             if (!isAnc[pts[p].v][x]) escNodeTbl[p][x] = escNode_calc(p, x);
         }
     NB = N - 1; NS = NB + NP;
+    if ((int)memoR.size() < NS) { memoR.resize(NS); lbMemo.resize(NS); }
     srcComp.assign(NS, 0);
     for (int c = N; c < TOT; ++c) srcComp[c - N] = c;
     for (int p = 0; p < NP; ++p) srcComp[NB + p] = TOT + p;
@@ -1474,12 +1544,24 @@ int main(int argc, char** argv) {
     N = atoi(posArgs[0].c_str()); L = atoi(posArgs[1].c_str());
     int shard = (posArgs.size() >= 4) ? atoi(posArgs[2].c_str()) : 0;
     int nshards = (posArgs.size() >= 4) ? atoi(posArgs[3].c_str()) : 1;
+    if (N < 3 || N > 64) {
+        fprintf(stderr, "ERROR: N=%d out of supported range [3, 64]\n", N);
+        return 1;
+    }
+    if (nshards < 1 || shard < 0 || shard >= nshards) {
+        fprintf(stderr, "ERROR: invalid shard %d/%d\n", shard, nshards);
+        return 1;
+    }
+    H = L - P2_LB(N - 1);
+    L12 = L - ceil_log2(N - 2);
+    if (L12 > MAX_D) {
+        fprintf(stderr, "ERROR: L12=%d exceeds MAX_D=%d; raise MAX_D before running to avoid rounding 2^{-cap} up\n", L12, MAX_D);
+        return 1;
+    }
     if (reqCertMode != CERT_NONE) {
         if (certPath == "-") logOut = stderr;
         cert.open(reqCertMode, certPath);
     }
-    H = L - P2_LB(N - 1);
-    L12 = L - ceil_log2(N - 2);
     fprintf(logOut, "=== k=3 All-Node Slop-Vault Prover: N=%d L=%d | H=%d L12=%d (shard %d/%d) ===\n",
             N, L, H, L12, shard, nshards);
     cert.writeHeader(N, L, H, L12, shard, nshards);

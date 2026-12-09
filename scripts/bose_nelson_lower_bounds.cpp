@@ -254,17 +254,35 @@ struct RealStats {
 };
 
 RealStats measure_network(const string& path, int expected_N) {
+    assert(expected_N >= 2 && expected_N <= 64);
     ifstream f(path);
     assert(f.good());
     string s((istreambuf_iterator<char>(f)), istreambuf_iterator<char>());
     vector<pair<int,int>> nw;
     size_t p = s.find("\"nw\"");
-    p = s.find('[', p) + 1;
-    while (true) {
+    assert(p != string::npos);
+    size_t arrStart = s.find('[', p);
+    assert(arrStart != string::npos);
+    size_t arrEnd = arrStart;
+    int depth = 0;
+    for (size_t k = arrStart; k < s.size(); ++k) {
+        if (s[k] == '[') depth++;
+        else if (s[k] == ']') {
+            depth--;
+            if (depth == 0) { arrEnd = k; break; }
+        }
+    }
+    assert(depth == 0);
+    p = arrStart + 1;
+    while (p < arrEnd) {
         size_t b = s.find('[', p);
-        if (b == string::npos) break;
+        if (b == string::npos || b >= arrEnd) break;
+        if (b + 1 < arrEnd && s[b + 1] == '[') { p = b + 1; continue; }
         size_t c = s.find(',', b), e = s.find(']', c);
-        nw.push_back({stoi(s.substr(b+1, c-b-1)), stoi(s.substr(c+1, e-c-1))});
+        assert(c != string::npos && e != string::npos && e <= arrEnd);
+        int a = stoi(s.substr(b+1, c-b-1)), d = stoi(s.substr(c+1, e-c-1));
+        assert(a >= 0 && a < expected_N && d >= 0 && d < expected_N && a != d);
+        nw.push_back({a, d});
         p = e + 1;
     }
     int N = expected_N, m1 = 0, m2 = 0, mm = 0, m3 = 0;

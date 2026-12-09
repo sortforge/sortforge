@@ -6,25 +6,15 @@
 //!   state space `(k + 1)^k`.
 //! - Pillar-presorted 3D volume medians (`3D_3x3x3`): 9 sorted z-pillars of height 3 (`4^9 = 262,144` states).
 //! - Joint Multi-Pixel Shared-Window Forked-DAG medians (`Joint2_3x3`, `Joint4_3x3`, `Joint2_5x5`,
-//!   `Joint2_7x7`, `Joint2_3x3x3`): shared core comparator network + zero-cost SSA register fork into
-//!   exact read-once `MergeMed(S+1, S)` branches (`F = 0, L = H = ops = 2S`).
+//!   `Joint2_7x7`, `Joint2_3x3x3`).
 //! - 1D sliding-window medians (`W - 1` sorted + 1 new -> median or full sorted update; `W - 2` sorted + 2 new).
-//!
-//! # Key Structural Theorems
-//! 1. **Wire-Conservation Law of Half-CEs**: Every backward-pruned comparator network on `N` wires with
-//!    `|O|` live outputs using `N_used` distinct inputs has `H = N_used - |O|` Half-CEs, `F = L - H` Full-CEs,
-//!    and exact min/max instruction count `ops = 2F + H = 2L - (N_used - |O|)`.
-//! 2. **Value-Multiplicity Conservation Theorem**: No wire-preserving (fan-out-1) comparator network can
-//!    simultaneously output overlapping-window medians when a single shared element can be the unique
-//!    median of both windows; shared-core register forking is therefore necessary and hardware-optimal.
-//! 3. **Read-Once `MergeMed(S+1, S)` Optimality**: Merging two sorted runs of lengths `S+1` and `S` to
-//!    extract the exact median requires `F = 0` Full-CEs, `L* = H* = ops* = 2S`, and `D* = ceil(log2(2S+1))`.
 
-use crate::network::{compute_depth, split_layers, CE};
+use crate::forge::common::low_mask_u64;
+use crate::json::write_file_creating_parents;
+use crate::network::{compute_depth, split_layers, Rng, CE};
 use crate::sat::{FLit, Sat};
-use std::fs;
 use std::path::Path;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// 128-bit binary state supporting up to `N = 128` wires (covers `2D_9x9` at `N = 81`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -56,6 +46,11 @@ impl State128 {
     pub const fn popcount(self) -> usize {
         (self.lo.count_ones() + self.hi.count_ones()) as usize
     }
+
+    #[inline(always)]
+    pub const fn masked_popcount(self, mask: State128) -> usize {
+        ((self.lo & mask.lo).count_ones() + (self.hi & mask.hi).count_ones()) as usize
+    }
 }
 
 /// Output specification: exact 0-indexed `rank` (median for odd `window.len() == 2m + 1` has `rank == m`).
@@ -64,6 +59,22 @@ pub struct OutputSpec {
     pub window: Vec<usize>,
     pub rank: usize,
     pub label: String,
+    win_mask: State128,
+}
+
+impl OutputSpec {
+    fn new(window: Vec<usize>, rank: usize, label: String) -> Self {
+        let mut win_mask = State128::default();
+        for &w in &window {
+            win_mask.set(w);
+        }
+        Self {
+            window,
+            rank,
+            label,
+            win_mask,
+        }
+    }
 }
 
 /// Sliding-window precondition and postcondition specification.
@@ -72,13 +83,21 @@ pub struct WindowTask {
     pub name: String,
     pub family: String,
     pub n: usize,
-    /// Ascending sorted input runs (`x[r[0]] <= x[r[1]] <= ... <= x[r[len-1]]`).
     pub runs: Vec<Vec<usize>>,
-    /// Required rank outputs (empty iff `sort_all == true`).
     pub outputs: Vec<OutputSpec>,
-    /// True for full sorted-window update (`W-1` sorted + 1 new -> `W` sorted).
     pub sort_all: bool,
     pub total_states: u128,
+}
+
+fn parse_square_dim(grid: &str, ctx: &str) -> usize {
+    let (k1_s, k2_s) = grid.split_once('x').unwrap_or_else(|| panic!("{ctx}: expected KxK"));
+    let k1: usize = k1_s.parse().unwrap_or_else(|_| panic!("{ctx}: invalid K"));
+    let k2: usize = k2_s.parse().unwrap_or_else(|_| panic!("{ctx}: invalid K"));
+    assert!(
+        k1 > 0 && k1 == k2,
+        "{ctx}: square dimensions KxK with K > 0 required, got {k1}x{k2}"
+    );
+    k1
 }
 
 impl WindowTask {
@@ -86,221 +105,183 @@ impl WindowTask {
     /// `Joint2_3x3`, `Joint4_3x3`, `Joint2_5x5`, `Joint2_7x7`, `Joint2_3x3x3`,
     /// `1D_W5`, `1D_W5_2new`, `1D_W5_sort`, `1D_Joint2_W5`, `MergeMed_6_5`, `Core_4x5_Mid6`).
     pub fn parse(name: &str) -> Self {
-        if let Some(rest) = name.strip_prefix("2D_") {
-            let (k_s, _) = rest.split_once('x').expect("2D format: 2D_KxK");
-            let k: usize = k_s.parse().expect("invalid K");
-            let n = k * k;
-            let runs: Vec<Vec<usize>> = (0..k)
-                .map(|c| (0..k).map(|r| c * k + r).collect())
-                .collect();
-            let total_states = (k as u128 + 1).pow(k as u32);
-            return Self {
+        let task = if let Some(rest) = name.strip_prefix("2D_") {
+            let k = parse_square_dim(rest, "2D format: 2D_KxK");
+            let n = k.checked_mul(k).expect("2D N overflow");
+            let runs = (0..k).map(|c| (0..k).map(|r| c * k + r).collect()).collect();
+            Self {
                 name: name.to_string(),
                 family: "2d".to_string(),
                 n,
                 runs,
-                outputs: vec![OutputSpec {
-                    window: (0..n).collect(),
-                    rank: n / 2,
-                    label: "med".to_string(),
-                }],
+                outputs: vec![OutputSpec::new((0..n).collect(), n / 2, "med".into())],
                 sort_all: false,
-                total_states,
-            };
-        }
-        if name == "3D_3x3x3" {
-            let runs: Vec<Vec<usize>> = (0..9).map(|p| vec![3 * p, 3 * p + 1, 3 * p + 2]).collect();
-            return Self {
+                total_states: (k as u128 + 1).saturating_pow(k as u32),
+            }
+        } else if name == "3D_3x3x3" {
+            let runs = (0..9).map(|p| vec![3 * p, 3 * p + 1, 3 * p + 2]).collect();
+            Self {
                 name: name.to_string(),
                 family: "3d".to_string(),
                 n: 27,
                 runs,
-                outputs: vec![OutputSpec {
-                    window: (0..27).collect(),
-                    rank: 13,
-                    label: "med".to_string(),
-                }],
+                outputs: vec![OutputSpec::new((0..27).collect(), 13, "med".into())],
                 sort_all: false,
                 total_states: 4u128.pow(9),
-            };
-        }
-        if name == "Joint2_3x3x3" {
-            let runs: Vec<Vec<usize>> =
-                (0..12).map(|p| vec![3 * p, 3 * p + 1, 3 * p + 2]).collect();
-            return Self {
+            }
+        } else if name == "Joint2_3x3x3" {
+            let runs = (0..12).map(|p| vec![3 * p, 3 * p + 1, 3 * p + 2]).collect();
+            Self {
                 name: name.to_string(),
                 family: "joint3d".to_string(),
                 n: 36,
                 runs,
                 outputs: vec![
-                    OutputSpec {
-                        window: (0..27).collect(),
-                        rank: 13,
-                        label: "med0".to_string(),
-                    },
-                    OutputSpec {
-                        window: (9..36).collect(),
-                        rank: 13,
-                        label: "med1".to_string(),
-                    },
+                    OutputSpec::new((0..27).collect(), 13, "med0".into()),
+                    OutputSpec::new((9..36).collect(), 13, "med1".into()),
                 ],
                 sort_all: false,
                 total_states: 4u128.pow(12),
-            };
-        }
-        if let Some(rest) = name.strip_prefix("Joint") {
+            }
+        } else if let Some(rest) = name.strip_prefix("Joint") {
             let (p_s, grid) = rest.split_once('_').expect("Joint format: JointP_KxK");
             let pixels: usize = p_s.parse().expect("invalid P");
-            let (k_s, _) = grid.split_once('x').expect("Joint format: JointP_KxK");
-            let k: usize = k_s.parse().expect("invalid K");
+            assert!(pixels >= 1, "JointP_KxK requires P >= 1");
+            let k = parse_square_dim(grid, "Joint format: JointP_KxK");
             let cols = k + pixels - 1;
-            let n = cols * k;
-            let runs: Vec<Vec<usize>> = (0..cols)
-                .map(|c| (0..k).map(|r| c * k + r).collect())
-                .collect();
-            let outputs: Vec<OutputSpec> = (0..pixels)
-                .map(|p| OutputSpec {
-                    window: (p..(p + k))
+            let n = cols.checked_mul(k).expect("Joint N overflow");
+            let runs = (0..cols).map(|c| (0..k).map(|r| c * k + r).collect()).collect();
+            let outputs = (0..pixels)
+                .map(|p| {
+                    let win = (p..(p + k))
                         .flat_map(|c| (0..k).map(move |r| c * k + r))
-                        .collect(),
-                    rank: (k * k) / 2,
-                    label: format!("med{p}"),
+                        .collect();
+                    OutputSpec::new(win, (k * k) / 2, format!("med{p}"))
                 })
                 .collect();
-            return Self {
+            Self {
                 name: name.to_string(),
                 family: "joint2d".to_string(),
                 n,
                 runs,
                 outputs,
                 sort_all: false,
-                total_states: (k as u128 + 1).pow(cols as u32),
-            };
-        }
-        if let Some(rest) = name.strip_prefix("1D_Joint2_W") {
+                total_states: (k as u128 + 1).saturating_pow(cols as u32),
+            }
+        } else if let Some(rest) = name.strip_prefix("1D_Joint2_W") {
             let w: usize = rest.parse().expect("invalid W");
+            assert!(w >= 2, "1D_Joint2_W requires W >= 2, got {w}");
             let mut w0: Vec<usize> = (0..(w - 1)).collect();
             w0.push(w - 1);
             let mut w1: Vec<usize> = (0..(w - 1)).collect();
             w1.push(w);
-            return Self {
+            Self {
                 name: name.to_string(),
                 family: "1d".to_string(),
                 n: w + 1,
                 runs: vec![(0..(w - 1)).collect(), vec![w - 1], vec![w]],
                 outputs: vec![
-                    OutputSpec {
-                        window: w0,
-                        rank: w / 2,
-                        label: "med0".to_string(),
-                    },
-                    OutputSpec {
-                        window: w1,
-                        rank: w / 2,
-                        label: "med1".to_string(),
-                    },
+                    OutputSpec::new(w0, w / 2, "med0".into()),
+                    OutputSpec::new(w1, w / 2, "med1".into()),
                 ],
                 sort_all: false,
                 total_states: (w as u128) * 4,
-            };
-        }
-        if let Some(rest) = name.strip_prefix("1D_W") {
+            }
+        } else if let Some(rest) = name.strip_prefix("1D_W") {
             let (w_s, suf) = rest.split_once('_').unwrap_or((rest, ""));
             let w: usize = w_s.parse().expect("invalid W");
-            return match suf {
-                "sort" => Self {
-                    name: name.to_string(),
-                    family: "1d_sort".to_string(),
-                    n: w,
-                    runs: vec![(0..(w - 1)).collect(), vec![w - 1]],
-                    outputs: Vec::new(),
-                    sort_all: true,
-                    total_states: (w as u128) * 2,
-                },
-                "2new" => Self {
-                    name: name.to_string(),
-                    family: "1d".to_string(),
-                    n: w,
-                    runs: vec![(0..(w - 2)).collect(), vec![w - 2], vec![w - 1]],
-                    outputs: vec![OutputSpec {
-                        window: (0..w).collect(),
-                        rank: w / 2,
-                        label: "med".to_string(),
-                    }],
-                    sort_all: false,
-                    total_states: ((w - 1) as u128) * 4,
-                },
-                "" => Self {
-                    name: name.to_string(),
-                    family: "1d".to_string(),
-                    n: w,
-                    runs: vec![(0..(w - 1)).collect(), vec![w - 1]],
-                    outputs: vec![OutputSpec {
-                        window: (0..w).collect(),
-                        rank: w / 2,
-                        label: "med".to_string(),
-                    }],
-                    sort_all: false,
-                    total_states: (w as u128) * 2,
-                },
+            match suf {
+                "sort" => {
+                    assert!(w >= 2, "1D_W_sort requires W >= 2, got {w}");
+                    Self {
+                        name: name.to_string(),
+                        family: "1d_sort".to_string(),
+                        n: w,
+                        runs: vec![(0..(w - 1)).collect(), vec![w - 1]],
+                        outputs: Vec::new(),
+                        sort_all: true,
+                        total_states: (w as u128) * 2,
+                    }
+                }
+                "2new" => {
+                    assert!(w >= 3, "1D_W_2new requires W >= 3, got {w}");
+                    Self {
+                        name: name.to_string(),
+                        family: "1d".to_string(),
+                        n: w,
+                        runs: vec![(0..(w - 2)).collect(), vec![w - 2], vec![w - 1]],
+                        outputs: vec![OutputSpec::new((0..w).collect(), w / 2, "med".into())],
+                        sort_all: false,
+                        total_states: ((w - 1) as u128) * 4,
+                    }
+                }
+                "" => {
+                    assert!(w >= 2, "1D_W requires W >= 2, got {w}");
+                    Self {
+                        name: name.to_string(),
+                        family: "1d".to_string(),
+                        n: w,
+                        runs: vec![(0..(w - 1)).collect(), vec![w - 1]],
+                        outputs: vec![OutputSpec::new((0..w).collect(), w / 2, "med".into())],
+                        sort_all: false,
+                        total_states: (w as u128) * 2,
+                    }
+                }
                 other => panic!("unknown 1D suffix: {other}"),
-            };
-        }
-        if let Some(rest) = name.strip_prefix("MergeMed_") {
+            }
+        } else if let Some(rest) = name.strip_prefix("MergeMed_") {
             let (a_s, b_s) = rest.split_once('_').expect("MergeMed format: MergeMed_A_B");
             let a: usize = a_s.parse().expect("invalid A");
             let b: usize = b_s.parse().expect("invalid B");
-            let n = a + b;
-            return Self {
+            let n = a.checked_add(b).expect("MergeMed N overflow");
+            assert!(a > 0 && b > 0, "MergeMed_A_B requires A > 0 and B > 0");
+            Self {
                 name: name.to_string(),
                 family: "merge_med".to_string(),
                 n,
                 runs: vec![(0..a).collect(), (a..n).collect()],
-                outputs: vec![OutputSpec {
-                    window: (0..n).collect(),
-                    rank: n / 2,
-                    label: "med".to_string(),
-                }],
+                outputs: vec![OutputSpec::new((0..n).collect(), n / 2, "med".into())],
                 sort_all: false,
                 total_states: (a as u128 + 1) * (b as u128 + 1),
-            };
-        }
-        if let Some(rest) = name.strip_prefix("Core_") {
+            }
+        } else if let Some(rest) = name.strip_prefix("Core_") {
             let (mk, mid_s) = rest.split_once("_Mid").expect("Core format: Core_MxK_MidR");
             let (m_s, k_s) = mk.split_once('x').expect("Core format: Core_MxK_MidR");
             let m: usize = m_s.parse().expect("invalid M");
             let k: usize = k_s.parse().expect("invalid K");
             let r: usize = mid_s.parse().expect("invalid R");
-            let n = m * k;
+            let n = m.checked_mul(k).expect("Core N overflow");
+            assert!(m > 0 && k > 0 && r > 0 && r <= n, "Core_{m}x{k}_Mid{r}: requires M,K > 0 and 1 <= R <= M*K");
             let lo = (n - r) / 2;
-            let runs: Vec<Vec<usize>> = (0..m)
-                .map(|c| (0..k).map(|row| c * k + row).collect())
+            let runs = (0..m).map(|c| (0..k).map(|row| c * k + row).collect()).collect();
+            let outputs = (0..r)
+                .map(|i| OutputSpec::new((0..n).collect(), lo + i, format!("r{}", lo + i)))
                 .collect();
-            let outputs: Vec<OutputSpec> = (0..r)
-                .map(|i| OutputSpec {
-                    window: (0..n).collect(),
-                    rank: lo + i,
-                    label: format!("r{}", lo + i),
-                })
-                .collect();
-            return Self {
+            Self {
                 name: name.to_string(),
                 family: "joint_core".to_string(),
                 n,
                 runs,
                 outputs,
                 sort_all: false,
-                total_states: (k as u128 + 1).pow(m as u32),
-            };
-        }
-        panic!("unknown window task: {name}");
+                total_states: (k as u128 + 1).saturating_pow(m as u32),
+            }
+        } else {
+            panic!("unknown window task: {name}");
+        };
+        assert!(
+            (1..=128).contains(&task.n),
+            "WindowTask '{}' requires 1 <= N <= 128 for State128, got N={}",
+            task.name,
+            task.n
+        );
+        task
     }
 
     #[inline(always)]
     pub fn expected_out_bit(&self, s: State128, out_idx: usize) -> bool {
         let os = &self.outputs[out_idx];
-        let ones: usize = os.window.iter().filter(|&&w| s.get(w)).count();
-        ones >= (os.window.len() - os.rank)
+        s.masked_popcount(os.win_mask) >= (os.window.len() - os.rank)
     }
 
     pub fn same_run(&self, a: usize, b: usize) -> bool {
@@ -332,7 +313,7 @@ impl WindowTask {
         res
     }
 
-    /// Enumerate critical boundary states (weight `m` or `m+1` for at least one output window).
+    /// Enumerate critical boundary states (weight `thresh` or `thresh - 1` for at least one output window).
     pub fn enum_critical_states(&self, limit: usize) -> Vec<State128> {
         let all = self.enum_all_states(limit);
         if self.sort_all {
@@ -341,12 +322,30 @@ impl WindowTask {
         all.into_iter()
             .filter(|&s| {
                 self.outputs.iter().any(|os| {
-                    let ones = os.window.iter().filter(|&&w| s.get(w)).count();
+                    let ones = s.masked_popcount(os.win_mask);
                     let thresh = os.window.len() - os.rank;
                     ones == thresh || ones + 1 == thresh
                 })
             })
             .collect()
+    }
+
+    /// Sample `count` random valid precondition states without enumerating the full state space.
+    fn sample_random_states(&self, count: usize, seed: u64) -> Vec<State128> {
+        let mut rng = Rng::new(seed);
+        let mut out = Vec::with_capacity(count);
+        for _ in 0..count {
+            let mut st = State128::default();
+            for run in &self.runs {
+                let len = run.len();
+                let ones = rng.usize(len + 1);
+                for j in 0..ones {
+                    st.set(run[len - 1 - j]);
+                }
+            }
+            out.push(st);
+        }
+        out
     }
 }
 
@@ -383,7 +382,6 @@ pub struct PrunedWindow {
 }
 
 /// Backward liveness pruning from `output_wires` (or all wires when `sort_all` is true).
-/// Drops completely dead comparators and marks single-live-output comparators as `MinOnly`/`MaxOnly`.
 pub fn analyze_and_prune(
     n: usize,
     nw: &[CE],
@@ -399,23 +397,16 @@ pub fn analyze_and_prune(
     let mut raw_kinds: Vec<Option<OpKind>> = vec![None; nw.len()];
     for (idx, &ce) in nw.iter().enumerate().rev() {
         let (a, b) = (ce.i as usize, ce.j as usize);
-        match (live[a], live[b]) {
-            (false, false) => {}
-            (true, false) => {
-                raw_kinds[idx] = Some(OpKind::MinOnly);
-                live[a] = true;
-                live[b] = true;
-            }
-            (false, true) => {
-                raw_kinds[idx] = Some(OpKind::MaxOnly);
-                live[a] = true;
-                live[b] = true;
-            }
-            (true, true) => {
-                raw_kinds[idx] = Some(OpKind::Full);
-                live[a] = true;
-                live[b] = true;
-            }
+        let kind = match (live[a], live[b]) {
+            (false, false) => None,
+            (true, false) => Some(OpKind::MinOnly),
+            (false, true) => Some(OpKind::MaxOnly),
+            (true, true) => Some(OpKind::Full),
+        };
+        if kind.is_some() {
+            raw_kinds[idx] = kind;
+            live[a] = true;
+            live[b] = true;
         }
     }
 
@@ -447,44 +438,108 @@ pub fn analyze_and_prune(
     }
 }
 
-/// Closed-form optimal read-once Half-CE tree for `MergeMed(S+1, S)`:
-/// `med(c[0..=S], a[0..S]) = min_{0<=i<=S} max(c[i], a[S-1-i])`.
-/// Achieves exact information-theoretic minimum `F = 0, L* = H* = ops* = 2S, D* = ceil(log2(2S+1))`.
-#[cfg(test)]
-pub fn build_read_once_merge_med(s: usize) -> (Vec<CE>, usize) {
-    assert!(s >= 1);
-    let mut nw = Vec::with_capacity(2 * s);
-    // Stage 0: parallel pairwise max(c[i], a[s-1-i]) for i in 0..s; output lands on wire a[s-1-i] = s+1+(s-1-i).
-    let mut leaves: Vec<usize> = Vec::with_capacity(s + 1);
-    leaves.push(s); // c[s] (no pairing needed since a[-1] = -inf)
-    for i in 0..s {
-        let ci = i;
-        let ai = (s + 1) + (s - 1 - i);
-        nw.push(CE::new(ci, ai)); // max lands on ai (since ci < ai)
-        leaves.push(ai);
-    }
-    // Balanced binary min-reduction tree over `leaves` (min lands on min(u, v)):
-    let mut cur = leaves;
-    while cur.len() > 1 {
-        let mut nxt = Vec::with_capacity(cur.len().div_ceil(2));
-        let mut idx = 0;
-        while idx + 1 < cur.len() {
-            let u = cur[idx];
-            let v = cur[idx + 1];
-            let ce = CE::new(u, v);
-            nw.push(ce);
-            nxt.push(ce.i as usize); // min lands on smaller wire index
-            idx += 2;
-        }
-        if idx < cur.len() {
-            nxt.push(cur[idx]);
-        }
-        cur = nxt;
-    }
-    (nw, cur[0])
+/// Pre-packed 64-way SWAR state batch (packed ONCE before the CEGIS loop for ~50x faster verification!).
+struct SwarChunk {
+    base: usize,
+    valid_mask: u64,
+    in_planes: Vec<u64>,
+    exp_planes: Vec<u64>,
 }
 
-/// Exhaustive 64-way SWAR verification across ALL `states` (supports arbitrary `N <= 128`!).
+struct PackedSwarStates {
+    n: usize,
+    sort_all: bool,
+    chunks: Vec<SwarChunk>,
+}
+
+impl PackedSwarStates {
+    fn pack(task: &WindowTask, states: &[State128]) -> Self {
+        let n = task.n;
+        let nout = if task.sort_all { n } else { task.outputs.len() };
+        let mut chunks = Vec::with_capacity(states.len().div_ceil(64));
+        let mut base = 0usize;
+        while base < states.len() {
+            let chunk = (states.len() - base).min(64);
+            let mut in_planes = vec![0u64; n];
+            let mut exp_planes = vec![0u64; nout];
+            for (b, &st) in states[base..(base + chunk)].iter().enumerate() {
+                let bit = 1u64 << b;
+                for (wi, slot) in in_planes.iter_mut().enumerate().take(n) {
+                    if st.get(wi) {
+                        *slot |= bit;
+                    }
+                }
+                if task.sort_all {
+                    let zeros = n - st.popcount();
+                    for slot in exp_planes.iter_mut().take(n).skip(zeros) {
+                        *slot |= bit;
+                    }
+                } else {
+                    for (p, slot) in exp_planes.iter_mut().enumerate().take(nout) {
+                        if task.expected_out_bit(st, p) {
+                            *slot |= bit;
+                        }
+                    }
+                }
+            }
+            chunks.push(SwarChunk {
+                base,
+                valid_mask: low_mask_u64(chunk),
+                in_planes,
+                exp_planes,
+            });
+            base += chunk;
+        }
+        Self {
+            n,
+            sort_all: task.sort_all,
+            chunks,
+        }
+    }
+
+    /// Evaluate `nw` across all pre-packed chunks (no re-packing, no pruning!) and return up to `max_cex` failures.
+    fn find_counterexamples(
+        &self,
+        nw: &[CE],
+        output_wires: &[usize],
+        states: &[State128],
+        max_cex: usize,
+    ) -> Vec<State128> {
+        let mut w = vec![0u64; self.n];
+        let mut bad = Vec::new();
+        for ch in &self.chunks {
+            w.copy_from_slice(&ch.in_planes);
+            for &ce in nw {
+                let (i, j) = (ce.i as usize, ce.j as usize);
+                let (a, b) = (w[i], w[j]);
+                w[i] = a & b;
+                w[j] = a | b;
+            }
+            let mut bm = 0u64;
+            if self.sort_all {
+                for p in 0..self.n {
+                    bm |= w[p] ^ ch.exp_planes[p];
+                }
+            } else {
+                for (p, &ow) in output_wires.iter().enumerate() {
+                    bm |= w[ow] ^ ch.exp_planes[p];
+                }
+            }
+            bm &= ch.valid_mask;
+            while bm != 0 {
+                let lane = bm.trailing_zeros() as usize;
+                bm &= bm - 1;
+                bad.push(states[ch.base + lane]);
+                if bad.len() >= max_cex {
+                    return bad;
+                }
+            }
+        }
+        bad
+    }
+}
+
+/// Exhaustive 64-way SWAR verification across ALL `states` (supports arbitrary `N <= 128`).
 /// Independently verifies BOTH full-CE execution AND Half-CE pruned execution (writing only live outputs).
 pub fn verify_exhaustive_swar(
     task: &WindowTask,
@@ -493,53 +548,20 @@ pub fn verify_exhaustive_swar(
     states: &[State128],
 ) -> Option<State128> {
     let pruned = analyze_and_prune(task.n, nw, output_wires, task.sort_all);
-    let n = task.n;
-    let nout = if task.sort_all { n } else { task.outputs.len() };
-    let mut w_full = vec![0u64; n];
-    let mut w_half = vec![0u64; n];
-    let mut exp = vec![0u64; nout];
+    let packed = PackedSwarStates::pack(task, states);
+    let mut w_full = vec![0u64; task.n];
+    let mut w_half = vec![0u64; task.n];
 
-    let mut base = 0usize;
-    while base < states.len() {
-        let chunk = (states.len() - base).min(64);
-        w_full.fill(0);
-        exp.fill(0);
-        let valid_mask = if chunk == 64 {
-            u64::MAX
-        } else {
-            (1u64 << chunk) - 1
-        };
+    for ch in &packed.chunks {
+        w_full.copy_from_slice(&ch.in_planes);
+        w_half.copy_from_slice(&ch.in_planes);
 
-        for (b, &st) in states[base..(base + chunk)].iter().enumerate() {
-            let bit = 1u64 << b;
-            for (wi, slot) in w_full.iter_mut().enumerate().take(n) {
-                if st.get(wi) {
-                    *slot |= bit;
-                }
-            }
-            if task.sort_all {
-                let zeros = n - st.popcount();
-                for slot in exp.iter_mut().take(n).skip(zeros) {
-                    *slot |= bit;
-                }
-            } else {
-                for (p, slot) in exp.iter_mut().enumerate().take(nout) {
-                    if task.expected_out_bit(st, p) {
-                        *slot |= bit;
-                    }
-                }
-            }
-        }
-        w_half.copy_from_slice(&w_full);
-
-        // Execute full CEs
         for &ce in nw {
             let (i, j) = (ce.i as usize, ce.j as usize);
             let (a, b) = (w_full[i], w_full[j]);
             w_full[i] = a & b;
             w_full[j] = a | b;
         }
-        // Execute Half-CE pruned network (only writes live outputs!)
         for (&ce, &kind) in pruned.nw.iter().zip(pruned.kinds.iter()) {
             let (i, j) = (ce.i as usize, ce.j as usize);
             let (a, b) = (w_half[i], w_half[j]);
@@ -555,20 +577,19 @@ pub fn verify_exhaustive_swar(
 
         let mut bad_mask = 0u64;
         if task.sort_all {
-            for p in 0..n {
-                bad_mask |= ((w_full[p] ^ exp[p]) | (w_half[p] ^ exp[p])) & valid_mask;
+            for p in 0..task.n {
+                bad_mask |= (w_full[p] ^ ch.exp_planes[p]) | (w_half[p] ^ ch.exp_planes[p]);
             }
         } else {
-            for p in 0..nout {
-                let ow = output_wires[p];
-                bad_mask |= ((w_full[ow] ^ exp[p]) | (w_half[ow] ^ exp[p])) & valid_mask;
+            for (p, &ow) in output_wires.iter().enumerate() {
+                bad_mask |= (w_full[ow] ^ ch.exp_planes[p]) | (w_half[ow] ^ ch.exp_planes[p]);
             }
         }
+        bad_mask &= ch.valid_mask;
         if bad_mask != 0 {
             let lane = bad_mask.trailing_zeros() as usize;
-            return Some(states[base + lane]);
+            return Some(states[ch.base + lane]);
         }
-        base += chunk;
     }
     None
 }
@@ -647,8 +668,6 @@ fn encode_runs_at_most(
 }
 
 /// Exact CaDiCaL Tseitin UNSAT verifier over ALL precondition states (supports `N <= 128`).
-/// Uses live-only Half-CE Tseitin encoding and Column-Unary DP cardinality bounds.
-/// Returns `Some(Ok(()))` on 100% UNSAT proof, `Some(Err(cex))` on counterexample, or `None` on timeout.
 pub fn verify_cadical_window(
     task: &WindowTask,
     nw: &[CE],
@@ -670,23 +689,29 @@ pub fn verify_cadical_window(
         let mut cur = in_v.clone();
         for (&ce, &kind) in pruned.nw.iter().zip(pruned.kinds.iter()) {
             let (i, j) = (ce.i as usize, ce.j as usize);
-            let (a, b) = (cur[i], cur[j]);
+            let (a, b) = (FLit::Lit(cur[i]), FLit::Lit(cur[j]));
             if matches!(kind, OpKind::MinOnly | OpKind::Full) {
                 let lo = sat.new_var();
-                sat.add_clause(&[-lo, a]);
-                sat.add_clause(&[-lo, b]);
-                sat.add_clause(&[-a, -b, lo]);
+                sat.encode_imp_and(FLit::True, FLit::Lit(lo), a, b);
                 cur[i] = lo;
             }
             if matches!(kind, OpKind::MaxOnly | OpKind::Full) {
                 let hi = sat.new_var();
-                sat.add_clause(&[-a, hi]);
-                sat.add_clause(&[-b, hi]);
-                sat.add_clause(&[-hi, a, b]);
+                sat.encode_imp_or(FLit::True, FLit::Lit(hi), a, b);
                 cur[j] = hi;
             }
         }
         (in_v, cur)
+    };
+
+    let extract_cex = |sat: &Sat, in_v: &[i32]| -> State128 {
+        let mut cex = State128::default();
+        for (w, &v) in in_v.iter().enumerate() {
+            if sat.val_true(v) {
+                cex.set(w);
+            }
+        }
+        cex
     };
 
     if task.sort_all {
@@ -702,15 +727,7 @@ pub fn verify_cadical_window(
         sat.add_clause(&bad);
         return match sat.solve() {
             20 => Some(Ok(())),
-            10 => {
-                let mut cex = State128::default();
-                for (w, &v) in in_v.iter().enumerate() {
-                    if sat.val_true(v) {
-                        cex.set(w);
-                    }
-                }
-                Some(Err(cex))
-            }
+            10 => Some(Err(extract_cex(&sat, &in_v))),
             _ => None,
         };
     }
@@ -718,17 +735,13 @@ pub fn verify_cadical_window(
     for (oi, os) in task.outputs.iter().enumerate() {
         let sz = os.window.len();
         let thresh = sz - os.rank;
-        let mut in_win = vec![false; task.n];
-        for &w in &os.window {
-            in_win[w] = true;
-        }
         let win_runs: Vec<Vec<usize>> = task
             .runs
             .iter()
             .map(|run| {
                 run.iter()
                     .copied()
-                    .filter(|&w| in_win[w])
+                    .filter(|&w| os.win_mask.get(w))
                     .collect::<Vec<_>>()
             })
             .filter(|sub| !sub.is_empty())
@@ -746,15 +759,7 @@ pub fn verify_cadical_window(
             }
             match sat.solve() {
                 20 => {}
-                10 => {
-                    let mut cex = State128::default();
-                    for (w, &v) in in_v.iter().enumerate() {
-                        if sat.val_true(v) {
-                            cex.set(w);
-                        }
-                    }
-                    return Some(Err(cex));
-                }
+                10 => return Some(Err(extract_cex(&sat, &in_v))),
                 _ => return None,
             }
         }
@@ -785,17 +790,26 @@ pub enum SatSynthOutcome {
     Timeout,
 }
 
+const SWAR_EXHAUSTIVE_LIMIT: u128 = 2_500_000;
+
 /// Exact layered CaDiCaL CEGIS synthesizer with optional `max_ce` and exact `2F + H` (`max_ops`) bounds.
-/// Standard-form `i < j` gates with existential output wire selection is 100% lossless over all directed networks.
 pub fn synthesize_sat_layered(cfg: &WindowForgeConfig) -> SatSynthOutcome {
     let task = &cfg.task;
     let n = task.n;
     let d = cfg.depth;
     let nout = if task.sort_all { 0 } else { task.outputs.len() };
-    let t0 = Instant::now();
-
-    let verify_states = task.enum_critical_states(2_500_000);
+    let deadline = Instant::now() + Duration::from_secs(cfg.timeout_sec);
     let mut sat = Sat::new(cfg.timeout_sec * 1000);
+
+    // Pre-pack exhaustive critical SWAR states when <= 2.5M, else fall back cleanly to CaDiCaL Tseitin!
+    let swar_oracle: Option<(Vec<State128>, PackedSwarStates)> =
+        if task.total_states <= SWAR_EXHAUSTIVE_LIMIT {
+            let states = task.enum_critical_states(SWAR_EXHAUSTIVE_LIMIT as usize);
+            let packed = PackedSwarStates::pack(task, &states);
+            Some((states, packed))
+        } else {
+            None
+        };
 
     let mut pairs = Vec::new();
     for i in 0..n {
@@ -805,8 +819,8 @@ pub fn synthesize_sat_layered(cfg: &WindowForgeConfig) -> SatSynthOutcome {
     }
     let mut inc = vec![Vec::new(); n];
     for (pi, &ce) in pairs.iter().enumerate() {
-        inc[ce.i as usize].push((pi, 0u8));
-        inc[ce.j as usize].push((pi, 1u8));
+        inc[ce.i as usize].push(pi);
+        inc[ce.j as usize].push(pi);
     }
 
     let mut g_var = vec![vec![FLit::False; pairs.len()]; d];
@@ -826,7 +840,7 @@ pub fn synthesize_sat_layered(cfg: &WindowForgeConfig) -> SatSynthOutcome {
             idle_var[l][w] = iv;
             let mut e1 = Vec::with_capacity(1 + inc[w].len());
             e1.push(iv);
-            for &(pi, _) in &inc[w] {
+            for &pi in &inc[w] {
                 if let FLit::Lit(v) = g_var[l][pi] {
                     e1.push(v);
                 }
@@ -844,19 +858,13 @@ pub fn synthesize_sat_layered(cfg: &WindowForgeConfig) -> SatSynthOutcome {
             sat.encode_exactly_one(row);
         }
         for w in 0..n {
-            for p in 0..nout {
-                for q in (p + 1)..nout {
-                    sat.add_clause(&[-out_sel[p][w], -out_sel[q][w]]);
-                }
-            }
+            let col: Vec<i32> = out_sel.iter().map(|row| row[w]).collect();
+            sat.encode_at_most_one(&col);
         }
     }
 
     if let Some(max_ce) = cfg.max_ce {
-        let col = sat.build_sinz_counter(&all_g, max_ce + 1);
-        if col.len() > max_ce {
-            sat.add_clause(&[-col[max_ce]]);
-        }
+        sat.encode_at_most_k(&all_g, max_ce);
     }
 
     if let Some(max_ops) = cfg.max_ops {
@@ -896,10 +904,7 @@ pub fn synthesize_sat_layered(cfg: &WindowForgeConfig) -> SatSynthOutcome {
                 }
             }
         }
-        let col = sat.build_sinz_counter(&all_ops, max_ops + 1);
-        if col.len() > max_ops {
-            sat.add_clause(&[-col[max_ops]]);
-        }
+        sat.encode_at_most_k(&all_ops, max_ops);
     }
 
     let add_example = |sat: &mut Sat, st: State128| {
@@ -909,21 +914,14 @@ pub fn synthesize_sat_layered(cfg: &WindowForgeConfig) -> SatSynthOutcome {
         for l in 0..d {
             let nxt: Vec<FLit> = (0..n).map(|_| FLit::Lit(sat.new_var())).collect();
             for w in 0..n {
-                let id = FLit::Lit(idle_var[l][w]);
-                sat.add_fclause(&[id.neg(), nxt[w].neg(), cur[w]]);
-                sat.add_fclause(&[id.neg(), nxt[w], cur[w].neg()]);
-                for &(pi, role) in &inc[w] {
-                    let gv = g_var[l][pi];
-                    if gv == FLit::False {
-                        continue;
-                    }
-                    let ce = pairs[pi];
+                sat.encode_imp_eq(FLit::Lit(idle_var[l][w]), nxt[w], cur[w]);
+            }
+            for (pi, &ce) in pairs.iter().enumerate() {
+                let gv = g_var[l][pi];
+                if gv != FLit::False {
                     let (a, b) = (ce.i as usize, ce.j as usize);
-                    if role == 0 {
-                        sat.encode_imp_and(gv, nxt[w], cur[a], cur[b]);
-                    } else {
-                        sat.encode_imp_or(gv, nxt[w], cur[a], cur[b]);
-                    }
+                    sat.encode_imp_and(gv, nxt[a], cur[a], cur[b]);
+                    sat.encode_imp_or(gv, nxt[b], cur[a], cur[b]);
                 }
             }
             cur = nxt;
@@ -943,19 +941,33 @@ pub fn synthesize_sat_layered(cfg: &WindowForgeConfig) -> SatSynthOutcome {
         }
     };
 
-    let step = (verify_states.len() / 24).max(1);
-    let mut i = 0;
-    while i < verify_states.len() {
-        add_example(&mut sat, verify_states[i]);
-        i += step;
+    // Seed initial CEGIS examples (sampled from pre-packed critical states or random valid runs)
+    if let Some((ref states, _)) = swar_oracle {
+        let step = (states.len() / 24).max(1);
+        for &st in states.iter().step_by(step) {
+            add_example(&mut sat, st);
+        }
+    } else {
+        for st in task.sample_random_states(32, 0x517cc1b727220a95 ^ (n as u64)) {
+            add_example(&mut sat, st);
+        }
     }
 
+    // Optional pre-packed random SWAR pre-filter for large state spaces (> 2.5M) before Tseitin!
+    let large_swar_prefilter: Option<(Vec<State128>, PackedSwarStates)> = if swar_oracle.is_none() {
+        let sample = task.sample_random_states(1024, 0x9e3779b97f4a7c15 ^ (n as u64));
+        let packed = PackedSwarStates::pack(task, &sample);
+        Some((sample, packed))
+    } else {
+        None
+    };
+
     loop {
-        let rem = cfg
-            .timeout_sec
-            .saturating_sub(t0.elapsed().as_secs())
-            .max(1);
-        sat.set_timeout_ms(rem * 1000);
+        let now = Instant::now();
+        if now >= deadline {
+            return SatSynthOutcome::Timeout;
+        }
+        sat.set_timeout_ms(deadline.saturating_duration_since(now).as_millis().max(1) as u64);
         match sat.solve() {
             20 => return SatSynthOutcome::ProvenUnsat,
             10 => {
@@ -969,20 +981,47 @@ pub fn synthesize_sat_layered(cfg: &WindowForgeConfig) -> SatSynthOutcome {
                         }
                     }
                 }
-                let mut ow = Vec::with_capacity(nout);
-                for row in &out_sel {
-                    let chosen = (0..n).find(|&w| sat.val_true(row[w])).unwrap_or(0);
-                    ow.push(chosen);
-                }
-                if let Some(cex) = verify_exhaustive_swar(task, &cand, &ow, &verify_states) {
-                    add_example(&mut sat, cex);
+                let ow: Vec<usize> = out_sel
+                    .iter()
+                    .map(|row| (0..n).find(|&w| sat.val_true(row[w])).unwrap_or(0))
+                    .collect();
+
+                if let Some((ref states, ref packed)) = swar_oracle {
+                    let cexs = packed.find_counterexamples(&cand, &ow, states, 16);
+                    if cexs.is_empty() {
+                        let pruned = analyze_and_prune(n, &cand, &ow, task.sort_all);
+                        return SatSynthOutcome::Found {
+                            nw: pruned.nw.clone(),
+                            output_wires: ow,
+                            pruned,
+                        };
+                    }
+                    for cex in cexs {
+                        add_example(&mut sat, cex);
+                    }
                 } else {
-                    let pruned = analyze_and_prune(n, &cand, &ow, task.sort_all);
-                    return SatSynthOutcome::Found {
-                        nw: pruned.nw.clone(),
-                        output_wires: ow,
-                        pruned,
-                    };
+                    if let Some((ref sample, ref packed)) = large_swar_prefilter {
+                        let pre = packed.find_counterexamples(&cand, &ow, sample, 16);
+                        if !pre.is_empty() {
+                            for cex in pre {
+                                add_example(&mut sat, cex);
+                            }
+                            continue;
+                        }
+                    }
+                    let rem_ms = deadline.saturating_duration_since(Instant::now()).as_millis().max(1) as u64;
+                    match verify_cadical_window(task, &cand, &ow, rem_ms) {
+                        Some(Ok(())) => {
+                            let pruned = analyze_and_prune(n, &cand, &ow, task.sort_all);
+                            return SatSynthOutcome::Found {
+                                nw: pruned.nw.clone(),
+                                output_wires: ow,
+                                pruned,
+                            };
+                        }
+                        Some(Err(cex)) => add_example(&mut sat, cex),
+                        None => return SatSynthOutcome::Timeout,
+                    }
                 }
             }
             _ => return SatSynthOutcome::Timeout,
@@ -998,9 +1037,6 @@ pub fn save_window_json(
     output_wires: &[usize],
     proof_method: &str,
 ) {
-    if let Some(parent) = path.parent() {
-        let _ = fs::create_dir_all(parent);
-    }
     let st0 = analyze_and_prune(task.n, nw, output_wires, task.sort_all);
     let mut layers = split_layers(&st0.nw);
     for ly in &mut layers {
@@ -1010,22 +1046,7 @@ pub fn save_window_json(
     let st = analyze_and_prune(task.n, &flat, output_wires, task.sort_all);
     let layers2 = split_layers(&st.nw);
 
-    let mut s = String::new();
-    s.push_str("{\n");
-    s.push_str(&format!("  \"task\": \"{}\",\n", task.name));
-    s.push_str(&format!("  \"family\": \"{}\",\n", task.family));
-    s.push_str(&format!("  \"N\": {},\n", task.n));
-    s.push_str(&format!("  \"L\": {},\n", st.nw.len()));
-    s.push_str(&format!("  \"D\": {},\n", st.depth));
-    s.push_str(&format!("  \"full_ces\": {},\n", st.full_ces));
-    s.push_str(&format!("  \"half_ces\": {},\n", st.half_ces));
-    s.push_str(&format!("  \"half_min\": {},\n", st.half_min));
-    s.push_str(&format!("  \"half_max\": {},\n", st.half_max));
-    s.push_str(&format!("  \"ops_2F_plus_H\": {},\n", st.ops_2f_plus_h));
-    s.push_str(&format!("  \"verified_states\": {},\n", task.total_states));
-    s.push_str(&format!("  \"proof_method\": \"{proof_method}\",\n"));
     let ow_s: Vec<String> = output_wires.iter().map(ToString::to_string).collect();
-    s.push_str(&format!("  \"output_wires\": [{}],\n", ow_s.join(", ")));
     let runs_s: Vec<String> = task
         .runs
         .iter()
@@ -1034,70 +1055,30 @@ pub fn save_window_json(
             format!("[{}]", items.join(","))
         })
         .collect();
-    s.push_str(&format!("  \"sorted_runs\": [{}],\n", runs_s.join(", ")));
-    s.push_str("  \"nw\": [\n");
+    let mut s = format!(
+        "{{\n  \"task\": \"{}\",\n  \"family\": \"{}\",\n  \"N\": {},\n  \"L\": {},\n  \"D\": {},\n  \"full_ces\": {},\n  \"half_ces\": {},\n  \"half_min\": {},\n  \"half_max\": {},\n  \"ops_2F_plus_H\": {},\n  \"verified_states\": {},\n  \"proof_method\": \"{proof_method}\",\n  \"output_wires\": [{}],\n  \"sorted_runs\": [{}],\n  \"nw\": [\n",
+        task.name,
+        task.family,
+        task.n,
+        st.nw.len(),
+        st.depth,
+        st.full_ces,
+        st.half_ces,
+        st.half_min,
+        st.half_max,
+        st.ops_2f_plus_h,
+        task.total_states,
+        ow_s.join(", "),
+        runs_s.join(", ")
+    );
     for (li, ly) in layers2.iter().enumerate() {
         let row: Vec<String> = ly.iter().map(|c| format!("[{},{}]", c.i, c.j)).collect();
         let comma = if li + 1 < layers2.len() { "," } else { "" };
         s.push_str(&format!("    {}{comma}\n", row.join(", ")));
     }
-    s.push_str("  ],\n");
-    let kinds_s: Vec<String> = st
-        .kinds
-        .iter()
-        .map(|k| format!("\"{}\"", k.as_str()))
-        .collect();
-    s.push_str(&format!("  \"op_kinds\": [{}]\n", kinds_s.join(",")));
-    s.push_str("}\n");
-    fs::write(path, s).expect("failed to write window JSON");
-}
-
-/// Load `(nw, output_wires)` from a flat `experimental/records/window/*.json` file.
-#[cfg(test)]
-pub fn load_window_json(path: &Path) -> (Vec<CE>, Vec<usize>) {
-    let s = fs::read_to_string(path).expect("failed to read window JSON");
-    let mut ow = Vec::new();
-    if let Some(pos) = s.find("\"output_wires\"") {
-        if let Some(rel_b) = s[pos..].find('[') {
-            let b = pos + rel_b;
-            let e = b + s[b..].find(']').expect("unterminated output_wires");
-            for tok in s[(b + 1)..e].split(',') {
-                let t = tok.trim();
-                if !t.is_empty() {
-                    ow.push(t.parse::<usize>().expect("invalid output wire"));
-                }
-            }
-        }
-    }
-    let nw_pos = s.find("\"nw\"").expect("missing nw field");
-    let arr = nw_pos + s[nw_pos..].find('[').unwrap();
-    let (mut nw, mut depth, mut nums, mut cur) = (Vec::new(), 0usize, Vec::new(), String::new());
-    for ch in s[arr..].chars() {
-        match ch {
-            '[' => depth += 1,
-            ']' => {
-                if !cur.is_empty() {
-                    nums.push(cur.parse::<usize>().unwrap());
-                    cur.clear();
-                }
-                if depth == 2 && nums.len() == 2 {
-                    nw.push(CE::new(nums[0], nums[1]));
-                    nums.clear();
-                }
-                depth -= 1;
-                if depth == 0 {
-                    break;
-                }
-            }
-            '0'..='9' => cur.push(ch),
-            _ if !cur.is_empty() => {
-                nums.push(cur.parse::<usize>().unwrap());
-                cur.clear();
-            }
-            _ => {}
-        }
-    }
-    (nw, ow)
+    let kinds_s: Vec<String> = st.kinds.iter().map(|k| format!("\"{}\"", k.as_str())).collect();
+    s.push_str(&format!("  ],\n  \"op_kinds\": [{}]\n}}\n", kinds_s.join(",")));
+    write_file_creating_parents(path, &s).expect("failed to write window JSON");
 }
 
 /// Top-level CLI runner for `window-forge`.
@@ -1109,8 +1090,8 @@ pub fn run_window_forge(cfg: WindowForgeConfig) {
             output_wires,
             pruned,
         } => {
-            if cfg.task.total_states <= 2_500_000 {
-                let all = cfg.task.enum_all_states(2_500_000);
+            if cfg.task.total_states <= SWAR_EXHAUSTIVE_LIMIT {
+                let all = cfg.task.enum_all_states(SWAR_EXHAUSTIVE_LIMIT as usize);
                 assert!(
                     verify_exhaustive_swar(&cfg.task, &nw, &output_wires, &all).is_none(),
                     "exhaustive verification failed"
@@ -1133,7 +1114,7 @@ pub fn run_window_forge(cfg: WindowForgeConfig) {
                 t0.elapsed().as_secs_f64()
             );
             if let Some(ref p) = cfg.out_path {
-                let pm = if cfg.task.total_states <= 2_500_000 {
+                let pm = if cfg.task.total_states <= SWAR_EXHAUSTIVE_LIMIT {
                     "exhaustive_swar+cadical_unsat"
                 } else {
                     "cadical_tseitin_unsat"
@@ -1163,6 +1144,57 @@ pub fn run_window_forge(cfg: WindowForgeConfig) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::json::parse_json;
+
+    fn build_read_once_merge_med(s: usize) -> (Vec<CE>, usize) {
+        assert!(s >= 1);
+        let mut nw = Vec::with_capacity(2 * s);
+        let mut leaves: Vec<usize> = Vec::with_capacity(s + 1);
+        leaves.push(s);
+        for i in 0..s {
+            let ai = (s + 1) + (s - 1 - i);
+            nw.push(CE::new(i, ai));
+            leaves.push(ai);
+        }
+        let mut cur = leaves;
+        while cur.len() > 1 {
+            let mut nxt = Vec::with_capacity(cur.len().div_ceil(2));
+            let mut idx = 0;
+            while idx + 1 < cur.len() {
+                let ce = CE::new(cur[idx], cur[idx + 1]);
+                nw.push(ce);
+                nxt.push(ce.i as usize);
+                idx += 2;
+            }
+            if idx < cur.len() {
+                nxt.push(cur[idx]);
+            }
+            cur = nxt;
+        }
+        (nw, cur[0])
+    }
+
+    fn load_window_json(path: &Path) -> (Vec<CE>, Vec<usize>) {
+        let s = std::fs::read_to_string(path).expect("failed to read window JSON");
+        let doc = parse_json(&s).expect("invalid window JSON");
+        let ow = doc
+            .get("output_wires")
+            .and_then(|v| v.as_usize_vec())
+            .unwrap_or_default();
+        let nw_arr = doc
+            .get("nw")
+            .and_then(|v| v.as_arr())
+            .expect("missing nw field");
+        let nw = nw_arr
+            .iter()
+            .map(|pair| {
+                let ab = pair.as_usize_vec().expect("invalid CE pair");
+                assert_eq!(ab.len(), 2, "invalid CE pair length");
+                CE::new(ab[0], ab[1])
+            })
+            .collect();
+        (nw, ow)
+    }
 
     #[test]
     fn test_read_once_merge_med_optimal_and_wire_conservation() {
@@ -1170,7 +1202,6 @@ mod tests {
             let task = WindowTask::parse(&format!("MergeMed_{}_{}", s + 1, s));
             let (nw, ow) = build_read_once_merge_med(s);
             let pr = analyze_and_prune(task.n, &nw, &[ow], false);
-            // Exact Read-Once Optimality Theorem: F = 0, L = H = ops = 2S, D = ceil(log2(2S+1))
             assert_eq!(pr.full_ces, 0, "MergeMed({},{}) must have F=0", s + 1, s);
             assert_eq!(pr.half_ces, 2 * s);
             assert_eq!(pr.nw.len(), 2 * s);
@@ -1179,17 +1210,13 @@ mod tests {
             assert_eq!(pr.depth, exp_d);
             let states = task.enum_all_states(10_000);
             assert!(verify_exhaustive_swar(&task, &nw, &[ow], &states).is_none());
-            assert_eq!(
-                verify_cadical_window(&task, &nw, &[ow], 10_000),
-                Some(Ok(()))
-            );
+            assert_eq!(verify_cadical_window(&task, &nw, &[ow], 10_000), Some(Ok(())));
         }
     }
 
     #[test]
     fn test_exact_2d_3x3_depth_and_ops_optimality() {
         let task = WindowTask::parse("2D_3x3");
-        // D = 4 is UNSAT
         let r4 = synthesize_sat_layered(&WindowForgeConfig {
             task: task.clone(),
             depth: 4,
@@ -1200,7 +1227,6 @@ mod tests {
         });
         assert!(matches!(r4, SatSynthOutcome::ProvenUnsat));
 
-        // D = 5 SAT synthesis + exact Wire-Conservation check on optimal L=10 record
         let r5 = synthesize_sat_layered(&WindowForgeConfig {
             task: task.clone(),
             depth: 5,
@@ -1226,27 +1252,17 @@ mod tests {
         let (nw10, ow10) = load_window_json(Path::new("experimental/records/window/2D_3x3_L10_D5.json"));
         let pr10 = analyze_and_prune(9, &nw10, &ow10, false);
         assert_eq!(
-            (
-                pr10.nw.len(),
-                pr10.depth,
-                pr10.full_ces,
-                pr10.half_ces,
-                pr10.ops_2f_plus_h
-            ),
+            (pr10.nw.len(), pr10.depth, pr10.full_ces, pr10.half_ces, pr10.ops_2f_plus_h),
             (10, 5, 2, 8, 12)
         );
-        assert_eq!(
-            verify_cadical_window(&task, &nw10, &ow10, 10_000),
-            Some(Ok(()))
-        );
+        assert_eq!(verify_cadical_window(&task, &nw10, &ow10, 10_000), Some(Ok(())));
     }
 
     #[test]
     fn test_1d_exact_median_and_value_multiplicity_impossibility() {
-        // 1D_W7: L*=2, D*=2, F=0, H=2, ops*=2
         let t1 = WindowTask::parse("1D_W7");
         let r1 = synthesize_sat_layered(&WindowForgeConfig {
-            task: t1.clone(),
+            task: t1,
             depth: 2,
             max_ce: Some(2),
             max_ops: Some(2),
@@ -1255,7 +1271,6 @@ mod tests {
         });
         assert!(matches!(r1, SatSynthOutcome::Found { .. }));
 
-        // 1D_Joint2_W5: Value-Multiplicity Conservation Theorem => UNSAT for fan-out-1 networks!
         let tj = WindowTask::parse("1D_Joint2_W5");
         let rj = synthesize_sat_layered(&WindowForgeConfig {
             task: tj,
@@ -1276,11 +1291,7 @@ mod tests {
             ("3D_3x3x3", "experimental/records/window/3D_3x3x3_L76_D16.json", false),
             ("1D_W5", "experimental/records/window/1D_W5_L2_D2.json", true),
             ("1D_W15_2new", "experimental/records/window/1D_W15_2new_L5_D3.json", true),
-            (
-                "1D_W15_sort",
-                "experimental/records/window/1D_W15_sort_L14_D4.json",
-                true,
-            ),
+            ("1D_W15_sort", "experimental/records/window/1D_W15_sort_L14_D4.json", true),
         ] {
             let p = Path::new(rel);
             if !p.exists() {
@@ -1301,5 +1312,11 @@ mod tests {
                 "CaDiCaL verify failed for {rel}"
             );
         }
+    }
+
+    #[test]
+    #[should_panic]
+    fn test_window_parse_rejects_non_square_2d() {
+        let _ = WindowTask::parse("2D_3x5");
     }
 }

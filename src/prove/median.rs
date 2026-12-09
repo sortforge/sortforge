@@ -18,7 +18,9 @@ use crate::network::{
 };
 use crate::sat::{verify_cadical_exact, FLit, Sat};
 use crate::search::super_sat::{permute_suffix_standard, state_window};
-use crate::verify::cluster::{apply_ce_sorted_bufs, compute_prefix_outputs_u64};
+use crate::verify::cluster::{
+    apply_ce_sorted_bufs, compute_prefix_outputs_u64, verify_selection_cg64,
+};
 use std::collections::{HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -219,10 +221,13 @@ impl PrefixRec {
     fn total_states(&self) -> usize {
         self.o_lo.len() + self.o_hi.len()
     }
+}
 
-    fn nw_key(&self) -> Vec<(u8, u8)> {
-        self.nw.iter().map(|e| (e.i, e.j)).collect()
-    }
+#[inline]
+fn cmp_nw(a: &[CE], b: &[CE]) -> std::cmp::Ordering {
+    a.iter()
+        .map(|e| (e.i, e.j))
+        .cmp(b.iter().map(|e| (e.i, e.j)))
 }
 
 #[inline(always)]
@@ -590,9 +595,17 @@ fn prune_frontier_parallel(
     // immediately receives the strongest small-state dominators (eliminating ~98% of candidates
     // in parallel before the tiny final merge pass!).
     if size_bounded {
-        recs.sort_by_key(|r| (r.nw.len(), r.total_states(), r.nw_key()));
+        recs.sort_by(|a, b| {
+            (a.nw.len(), a.total_states())
+                .cmp(&(b.nw.len(), b.total_states()))
+                .then_with(|| cmp_nw(&a.nw, &b.nw))
+        });
     } else {
-        recs.sort_by_key(|r| (r.total_states(), r.nw.len(), r.nw_key()));
+        recs.sort_by(|a, b| {
+            (a.total_states(), a.nw.len())
+                .cmp(&(b.total_states(), b.nw.len()))
+                .then_with(|| cmp_nw(&a.nw, &b.nw))
+        });
     }
     let mut stripes: Vec<Vec<PrefixRec>> = (0..threads)
         .map(|_| Vec::with_capacity(recs.len().div_ceil(threads)))
@@ -617,9 +630,17 @@ fn prune_frontier_parallel(
 /// Prune a list of prefixes to an exact minimal non-subsumed frontier (deterministic order).
 fn prune_frontier(n: usize, mut recs: Vec<PrefixRec>, size_bounded: bool) -> Vec<PrefixRec> {
     if size_bounded {
-        recs.sort_by_key(|r| (r.nw.len(), r.total_states(), r.nw_key()));
+        recs.sort_by(|a, b| {
+            (a.nw.len(), a.total_states())
+                .cmp(&(b.nw.len(), b.total_states()))
+                .then_with(|| cmp_nw(&a.nw, &b.nw))
+        });
     } else {
-        recs.sort_by_key(|r| (r.total_states(), r.nw.len(), r.nw_key()));
+        recs.sort_by(|a, b| {
+            (a.total_states(), a.nw.len())
+                .cmp(&(b.total_states(), b.nw.len()))
+                .then_with(|| cmp_nw(&a.nw, &b.nw))
+        });
     }
     let mut kept: Vec<PrefixRec> = Vec::new();
     for cand in recs {
@@ -653,20 +674,6 @@ fn prune_frontier(n: usize, mut recs: Vec<PrefixRec>, size_bounded: bool) -> Vec
     kept
 }
 
-fn or_flit(sat: &mut Sat, a: FLit, b: FLit) -> FLit {
-    match (a, b) {
-        (FLit::False, x) | (x, FLit::False) => x,
-        (FLit::True, _) | (_, FLit::True) => FLit::True,
-        _ => {
-            let v = FLit::Lit(sat.new_var());
-            sat.add_fclause(&[a.neg(), v]);
-            sat.add_fclause(&[b.neg(), v]);
-            sat.add_fclause(&[v.neg(), a, b]);
-            v
-        }
-    }
-}
-
 #[derive(Clone, Default)]
 struct CubeSpec {
     /// Forced comparators `(layer_k, u, v)` (`u < v`) on tail layers `0..d_rem`
@@ -675,6 +682,55 @@ struct CubeSpec {
     unmatched: Vec<(usize, usize)>,
     /// Forbidden comparators `(layer_k, u, v)` (`u < v`) on tail layers `0..d_rem`
     forbidden: Vec<(usize, usize, usize)>,
+}
+
+/// Shared exact list of allowed partner edges `(a, b)` for `(layer k, wire w)` with `v < v_hi`,
+/// enforcing busy-wire, forbidden-edge, Layer-0 active-pattern, even-N last-layer, and adjacent-dup rules.
+fn allowed_partners(
+    n: usize,
+    d_rem: usize,
+    rec: &PrefixRec,
+    cube: &CubeSpec,
+    k: usize,
+    w: usize,
+    v_hi: usize,
+) -> Vec<(usize, usize)> {
+    let mid = n >> 1;
+    let is_busy = |wire: usize| {
+        cube.unmatched.iter().any(|&(lk, lw)| lk == k && lw == wire)
+            || cube
+                .forced
+                .iter()
+                .any(|&(lk, u, v)| lk == k && (u == wire || v == wire))
+    };
+    if is_busy(w) {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for v in 0..v_hi {
+        if v == w || is_busy(v) {
+            continue;
+        }
+        let (a, b) = if w < v { (w, v) } else { (v, w) };
+        if cube.forbidden.contains(&(k, a, b)) {
+            continue;
+        }
+        if k == 0 && ((rec.lo_pats[a][b] | rec.hi_pats[a][b]) & 4) == 0 {
+            continue;
+        }
+        if k == d_rem - 1 && (n & 1) == 0 && a == mid - 1 && b == mid {
+            continue;
+        }
+        let adj_dup = cube
+            .forced
+            .iter()
+            .any(|&(lk, fa, fb)| fa == a && fb == b && lk.abs_diff(k) == 1);
+        if adj_dup {
+            continue;
+        }
+        out.push((a, b));
+    }
+    out
 }
 
 /// Exact 100%-sound Wang/Codish Median tail solver for a fixed prefix (`d_rem` remaining layers),
@@ -698,13 +754,12 @@ fn solve_median_prefix_exact(
     // reaches at most `2^d_rem` wires per output wire (`2^(d_rem+1)` for even `n`), so exceeding
     // that cap proves UNSAT in microseconds without building CNF. (Skipped when DRAT proof is requested.)
     if drat_path.is_none() && d_rem < 6 {
-        let hi_set: std::collections::HashSet<u64> = o_hi.iter().copied().collect();
         let mut essential_mask = 0u64;
         for &x in o_lo {
             let mut zeros = (!x) & crate::network::full_wire_mask_u64(n);
             while zeros != 0 {
                 let bit = 1u64 << zeros.trailing_zeros();
-                if hi_set.contains(&(x | bit)) {
+                if rec.contains_hi(x | bit) {
                     essential_mask |= bit;
                 }
                 zeros ^= bit;
@@ -858,16 +913,14 @@ fn solve_median_prefix_exact(
 
     for gk in &g {
         for i in 0..n {
-            let inc: Vec<FLit> = (0..n)
+            let inc: Vec<i32> = (0..n)
                 .filter(|&j| j != i)
-                .map(|j| if i < j { gk[i][j] } else { gk[j][i] })
-                .filter(|&lit| lit != FLit::False)
+                .filter_map(|j| match if i < j { gk[i][j] } else { gk[j][i] } {
+                    FLit::Lit(v) => Some(v),
+                    _ => None,
+                })
                 .collect();
-            for a in 0..inc.len() {
-                for b in (a + 1)..inc.len() {
-                    sat.add_fclause(&[inc[a].neg(), inc[b].neg()]);
-                }
-            }
+            sat.encode_at_most_one(&inc);
         }
     }
 
@@ -893,7 +946,7 @@ fn solve_median_prefix_exact(
                     }
                     let lit = if w < u { g[k][w][u] } else { g[k][u][w] };
                     if lit != FLit::False {
-                        acc = or_flit(&mut sat, acc, lit);
+                        acc = sat.mk_or(acc, lit);
                     }
                 }
                 live_before[w] = acc;
@@ -916,12 +969,12 @@ fn solve_median_prefix_exact(
     for k in 0..d_rem {
         for i in 0..n {
             for j in (i + 1)..n {
-                one_down[k][i][j] = or_flit(&mut sat, one_down[k][i][j - 1], g[k][i][j]);
+                one_down[k][i][j] = sat.mk_or(one_down[k][i][j - 1], g[k][i][j]);
             }
         }
         for j in 0..n {
             for i in (0..j).rev() {
-                one_up[k][i][j] = or_flit(&mut sat, one_up[k][i + 1][j], g[k][i][j]);
+                one_up[k][i][j] = sat.mk_or(one_up[k][i + 1][j], g[k][i][j]);
             }
         }
     }
@@ -934,7 +987,7 @@ fn solve_median_prefix_exact(
         let mut used = vec![vec![FLit::False; n]; d_rem - 1];
         for k in 0..(d_rem - 1) {
             for i in 0..n {
-                used[k][i] = or_flit(&mut sat, one_down[k][i][n - 1], one_up[k][0][i]);
+                used[k][i] = sat.mk_or(one_down[k][i][n - 1], one_up[k][0][i]);
             }
         }
         for k in 0..(d_rem - 1) {
@@ -1433,6 +1486,8 @@ pub fn run_prove_median_depth(cfg: ProveMedianConfig) {
 
     // Precompute exact Layer-1 output states ONCE per Layer-1 pair count `r in 1..=n/2`,
     // then expand each Layer-2 candidate by applying only its <= n/2 Layer-2 CEs with reusable buffers!
+    // Raise state cap for N >= 18 (e.g. N=20 with r=1 under --max-ce has >200k intermediate DP states).
+    let state_cap = if cfg.n >= 18 { 2_000_000 } else { 200_000 };
     let k_max = cfg.n / 2;
     let mut l1_cache: Vec<Option<(Vec<u64>, Vec<u64>)>> = vec![None; k_max + 1];
     let r_start = if size_bounded { 1 } else { k_max };
@@ -1444,7 +1499,7 @@ pub fn run_prove_median_depth(cfg: ProveMedianConfig) {
     {
         let l1: Vec<CE> = (0..r).map(|i| CE::new(2 * i, 2 * i + 1)).collect();
         *slot = Some(
-            compute_prefix_outputs_u64(cfg.n, Mode::Median, false, &l1, 200_000)
+            compute_prefix_outputs_u64(cfg.n, Mode::Median, false, &l1, state_cap)
                 .expect("L1 prefix state overflow"),
         );
     }
@@ -1478,7 +1533,7 @@ pub fn run_prove_median_depth(cfg: ProveMedianConfig) {
                     let (mut o_lo, mut o_hi) = if let Some(Some((b_lo, b_hi))) = l1_ref.get(r) {
                         (b_lo.clone(), b_hi.clone())
                     } else {
-                        compute_prefix_outputs_u64(cfg.n, Mode::Median, false, &nw, 200_000)
+                        compute_prefix_outputs_u64(cfg.n, Mode::Median, false, &nw, state_cap)
                             .expect("L2 prefix state overflow")
                     };
                     if l1_ref.get(r).and_then(|o| o.as_ref()).is_some() {
@@ -1506,13 +1561,40 @@ pub fn run_prove_median_depth(cfg: ProveMedianConfig) {
         t0.elapsed().as_secs_f64()
     );
 
-    // Apply 100%-exact channel-permutation window optimization to every surviving prefix!
-    let mut frontier = Vec::with_capacity(raw_frontier.len());
-    let mut prefix_perms: Vec<Vec<usize>> = Vec::with_capacity(raw_frontier.len());
+    // Apply 100%-exact channel-permutation window optimization to every surviving prefix in parallel!
+    let opt_next = Arc::new(AtomicUsize::new(0));
+    let opt_results = Arc::new(Mutex::new(Vec::<(usize, PrefixRec, Vec<usize>, usize, usize)>::with_capacity(raw_frontier.len())));
+    std::thread::scope(|s| {
+        let n_workers = cfg.threads.min(raw_frontier.len().max(1));
+        for _ in 0..n_workers {
+            let rf = &raw_frontier;
+            let opt_next = Arc::clone(&opt_next);
+            let opt_results = Arc::clone(&opt_results);
+            s.spawn(move || {
+                let mut local = Vec::new();
+                loop {
+                    let idx = opt_next.fetch_add(1, Ordering::Relaxed);
+                    if idx >= rf.len() {
+                        break;
+                    }
+                    let (opt, perm, os, bs) = optimize_prefix_window(cfg.n, &rf[idx]);
+                    local.push((idx, opt, perm, os, bs));
+                }
+                opt_results.lock().unwrap().extend(local);
+            });
+        }
+    });
+    let mut opt_all = Arc::try_unwrap(opt_results)
+        .ok()
+        .unwrap()
+        .into_inner()
+        .unwrap();
+    opt_all.sort_unstable_by_key(|t| t.0);
+    let mut frontier = Vec::with_capacity(opt_all.len());
+    let mut prefix_perms: Vec<Vec<usize>> = Vec::with_capacity(opt_all.len());
     let mut sum_orig_w2 = 0usize;
     let mut sum_opt_w2 = 0usize;
-    for rec in &raw_frontier {
-        let (opt, perm, os, bs) = optimize_prefix_window(cfg.n, rec);
+    for (_, opt, perm, os, bs) in opt_all {
         sum_orig_w2 += os;
         sum_opt_w2 += bs;
         frontier.push(opt);
@@ -1590,6 +1672,7 @@ pub fn run_prove_median_depth(cfg: ProveMedianConfig) {
     }
     let mut init_q = VecDeque::with_capacity(total);
     let mut shard_total = 0usize;
+    let mut resumed_in_shard = 0usize;
     let mut prefix_rem_counts = vec![0usize; total];
     for (idx, rem_cnt) in prefix_rem_counts.iter_mut().enumerate() {
         let in_shard = cfg.shard_mod.map(|(rem, m)| idx % m == rem).unwrap_or(true);
@@ -1598,6 +1681,7 @@ pub fn run_prove_median_depth(cfg: ProveMedianConfig) {
         }
         shard_total += 1;
         if resumed_done.contains(&idx) {
+            resumed_in_shard += 1;
             continue;
         }
         if presplit_odd_last && mid >= 2 {
@@ -1708,7 +1792,7 @@ pub fn run_prove_median_depth(cfg: ProveMedianConfig) {
         Condvar::new(),
     ));
     let done_unsat = Arc::new(AtomicUsize::new(0));
-    let done_prefixes = Arc::new(AtomicUsize::new(resumed_done.len()));
+    let done_prefixes = Arc::new(AtomicUsize::new(resumed_in_shard));
     let total_cubes = Arc::new(AtomicUsize::new(init_len));
     let done_timeout = Arc::new(AtomicUsize::new(0));
     let found_sat = Arc::new(AtomicBool::new(false));
@@ -1723,49 +1807,7 @@ pub fn run_prove_median_depth(cfg: ProveMedianConfig) {
             return None;
         }
         let has_allowed_edge = |k: usize, w: usize| -> bool {
-            if item
-                .cube
-                .unmatched
-                .iter()
-                .any(|&(lk, lw)| lk == k && lw == w)
-                || item
-                    .cube
-                    .forced
-                    .iter()
-                    .any(|&(lk, u, v)| lk == k && (u == w || v == w))
-            {
-                return false;
-            }
-            for v in 0..cfg.n {
-                if v == w {
-                    continue;
-                }
-                let v_busy = item
-                    .cube
-                    .unmatched
-                    .iter()
-                    .any(|&(lk, lw)| lk == k && lw == v)
-                    || item
-                        .cube
-                        .forced
-                        .iter()
-                        .any(|&(lk, a, b)| lk == k && (a == v || b == v));
-                if v_busy {
-                    continue;
-                }
-                let (a, b) = if w < v { (w, v) } else { (v, w) };
-                if item.cube.forbidden.contains(&(k, a, b)) {
-                    continue;
-                }
-                if k == 0 && ((rec.lo_pats[a][b] | rec.hi_pats[a][b]) & 4) == 0 {
-                    continue;
-                }
-                if k == d_rem - 1 && (cfg.n & 1) == 0 && a == mid - 1 && b == mid {
-                    continue;
-                }
-                return true;
-            }
-            false
+            !allowed_partners(cfg.n, d_rem, rec, &item.cube, k, w, cfg.n).is_empty()
         };
         let mut candidates: Vec<(usize, usize)> = Vec::new();
         if (cfg.n & 1) == 1 {
@@ -1788,26 +1830,15 @@ pub fn run_prove_median_depth(cfg: ProveMedianConfig) {
         let mut best_w = 0usize;
         let mut best_deg = 0usize;
         for w in 0..cfg.n {
-            if !has_allowed_edge(0, w) {
-                continue;
-            }
-            let mut deg = 0usize;
-            for v in 0..cfg.n {
-                if v != w {
-                    let (a, b) = if w < v { (w, v) } else { (v, w) };
-                    if !item.cube.forbidden.contains(&(0, a, b))
-                        && ((rec.lo_pats[a][b] | rec.hi_pats[a][b]) & 4) != 0
-                    {
-                        deg += 1;
-                    }
-                }
-            }
+            let deg = allowed_partners(cfg.n, d_rem, rec, &item.cube, 0, w, cfg.n).len();
             if deg > best_deg {
                 best_deg = deg;
                 best_w = w;
             }
         }
-        candidates.push((0, best_w));
+        if best_deg > 0 {
+            candidates.push((0, best_w));
+        }
 
         for (k, w) in candidates {
             if has_allowed_edge(k, w) {
@@ -1906,7 +1937,8 @@ pub fn run_prove_median_depth(cfg: ProveMedianConfig) {
                     Some(Some(tail)) => {
                         let full =
                             permute_suffix_standard(cfg.n, &rec.nw, &perms_ref[idx], &tail);
-                        let ok = verify_cadical_exact(cfg.n, Mode::Median, &full, 30_000);
+                        let ok = verify_selection_cg64(cfg.n, Mode::Median, &full)
+                            .or_else(|| verify_cadical_exact(cfg.n, Mode::Median, &full, 30_000));
                         println!(
                             "  [T{:02} P{:04}{}] *** SAT FOUND! *** N={} L={} D={} verified={:?} ({:.2}s)",
                             tid,
@@ -1921,6 +1953,15 @@ pub fn run_prove_median_depth(cfg: ProveMedianConfig) {
                         if ok == Some(true) {
                             *sat_witness.lock().unwrap() = Some(full);
                             found_sat.store(true, Ordering::Relaxed);
+                        } else {
+                            let to = done_timeout.fetch_add(1, Ordering::Relaxed) + 1;
+                            eprintln!(
+                                "  [T{:02} P{:04}] WARNING: SAT witness verification returned {:?} (counted as incomplete/timeout #{})",
+                                tid,
+                                idx + 1,
+                                ok,
+                                to
+                            );
                         }
                         let (lock, cvar) = &*shared;
                         let mut st = lock.lock().unwrap();
@@ -1944,9 +1985,9 @@ pub fn run_prove_median_depth(cfg: ProveMedianConfig) {
                                     let _ = writeln!(f, "{idx}");
                                 }
                             }
-                            if dp == total || dp % 10 == 0 || !item.cube_id.is_empty() || tp.elapsed().as_secs_f64() > 3.0 {
+                            if dp == shard_total || dp % 10 == 0 || !item.cube_id.is_empty() || tp.elapsed().as_secs_f64() > 3.0 {
                                 println!(
-                                    "  [T{:02} P{:04}] *** PREFIX CLOSED UNSAT *** ({dp}/{total} prefixes done, {u}/{tot} cubes, {:.1}s elapsed)",
+                                    "  [T{:02} P{:04}] *** PREFIX CLOSED UNSAT *** ({dp}/{shard_total} prefixes done, {u}/{tot} cubes, {:.1}s elapsed)",
                                     tid,
                                     idx + 1,
                                     t0.elapsed().as_secs_f64()
@@ -1988,43 +2029,8 @@ pub fn run_prove_median_depth(cfg: ProveMedianConfig) {
                                 && item.cube.unmatched.is_empty()
                                 && item.cube.forbidden.is_empty();
                             let v_hi = if half_dual_last { mid } else { cfg.n };
-                            let mut cands: Vec<(usize, usize)> = Vec::new();
-                            for v in 0..v_hi {
-                                if v == bw {
-                                    continue;
-                                }
-                                let v_busy = item
-                                    .cube
-                                    .unmatched
-                                    .iter()
-                                    .any(|&(lk, lw)| lk == bk && lw == v)
-                                    || item
-                                        .cube
-                                        .forced
-                                        .iter()
-                                        .any(|&(lk, a, b)| lk == bk && (a == v || b == v));
-                                if v_busy {
-                                    continue;
-                                }
-                                let (a, b) = if bw < v { (bw, v) } else { (v, bw) };
-                                if item.cube.forbidden.contains(&(bk, a, b)) {
-                                    continue;
-                                }
-                                if bk == 0 && ((rec.lo_pats[a][b] | rec.hi_pats[a][b]) & 4) == 0 {
-                                    continue;
-                                }
-                                if bk == d_rem - 1 && (cfg.n & 1) == 0 && a == mid - 1 && b == mid {
-                                    continue;
-                                }
-                                // Skip consecutive duplicate of an already-forced edge in adjacent layer
-                                let adj_dup = item.cube.forced.iter().any(|&(lk, fa, fb)| {
-                                    fa == a && fb == b && lk.abs_diff(bk) == 1
-                                });
-                                if adj_dup {
-                                    continue;
-                                }
-                                cands.push((a, b));
-                            }
+                            let mut cands =
+                                allowed_partners(cfg.n, d_rem, rec, &item.cube, bk, bw, v_hi);
                             let mut children = Vec::new();
                             if presplit_odd_last && cands.len() > 3 {
                                 // Hot-edge peeling: peel only the 2 centermost edges + 1 "rest" cube
@@ -2157,24 +2163,26 @@ pub fn run_prove_median_depth(cfg: ProveMedianConfig) {
         let tot = total_cubes.load(Ordering::Relaxed);
         let to = done_timeout.load(Ordering::Relaxed);
         if u == tot && to == 0 {
-            if let Some(mc) = cfg.max_ce {
+            let dp = done_prefixes.load(Ordering::Relaxed);
+            if let Some((rem, m)) = cfg.shard_mod.filter(|&(_, m)| m > 1) {
                 println!(
-                    "=== RESULT ({:.2}s): *** PROVEN OPTIMAL LOWER BOUND *** NO Median(N={}, L<={}, D<={}) EXISTS (ALL {}/{} prefixes/cubes PROVEN UNSAT!) ===",
+                    "=== RESULT ({:.2}s): SHARD {rem}/{m} COMPLETE (ALL {u}/{tot} exact prefixes/cubes PROVEN UNSAT; {dp}/{shard_total} shard prefixes of {total} total) ===",
+                    elapsed
+                );
+            } else if let Some(mc) = cfg.max_ce {
+                println!(
+                    "=== RESULT ({:.2}s): *** PROVEN OPTIMAL LOWER BOUND *** NO Median(N={}, L<={}, D<={}) EXISTS (ALL {u}/{tot} exact prefixes/cubes PROVEN UNSAT; {dp}/{total} prefixes) ===",
                     elapsed,
                     cfg.n,
                     mc,
-                    cfg.target_depth,
-                    done_prefixes.load(Ordering::Relaxed),
-                    total
+                    cfg.target_depth
                 );
             } else {
                 println!(
-                    "=== RESULT ({:.2}s): *** PROVEN OPTIMAL LOWER BOUND *** DM({}) >= {} (ALL {}/{} exact prefixes/cubes PROVEN UNSAT!) ===",
+                    "=== RESULT ({:.2}s): *** PROVEN OPTIMAL LOWER BOUND *** DM({}) >= {} (ALL {u}/{tot} exact prefixes/cubes PROVEN UNSAT!) ===",
                     elapsed,
                     cfg.n,
-                    cfg.target_depth + 1,
-                    u,
-                    tot
+                    cfg.target_depth + 1
                 );
             }
         } else {

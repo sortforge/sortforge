@@ -69,9 +69,18 @@ fn optimize_window_size(n: usize, outputs: &[u64], sym: bool, seed: u64) -> Vec<
     if outputs.is_empty() {
         return (0..n).collect();
     }
+    const MAX_SAMPLE: usize = 16_384;
+    let sample_slice: Vec<u64>;
+    let work: &[u64] = if outputs.len() > MAX_SAMPLE {
+        let step = outputs.len() / MAX_SAMPLE;
+        sample_slice = outputs.iter().step_by(step).take(MAX_SAMPLE).copied().collect();
+        &sample_slice
+    } else {
+        outputs
+    };
     let mut rng = Rng(seed ^ 0x9e3779b97f4a7c15);
     let mut col_sums = vec![0usize; n];
-    for &x in outputs {
+    for &x in work {
         let mut m = x;
         while m != 0 {
             col_sums[m.trailing_zeros() as usize] += 1;
@@ -104,7 +113,7 @@ fn optimize_window_size(n: usize, outputs: &[u64], sym: bool, seed: u64) -> Vec<
         }
     }
 
-    let mut cur: Vec<u64> = outputs.iter().map(|&x| permute_u64(x, &perm)).collect();
+    let mut cur: Vec<u64> = work.iter().map(|&x| permute_u64(x, &perm)).collect();
     let mut best_sum = total_window_sum(n, &cur);
     let mut slots: Vec<usize> = (0..n).collect();
 
@@ -236,24 +245,16 @@ mod inner {
         kept
     }
 
-    fn or_flit(sat: &mut Sat, a: FLit, b: FLit) -> FLit {
-        match (a, b) {
-            (FLit::False, x) | (x, FLit::False) => x,
-            (FLit::True, _) | (_, FLit::True) => FLit::True,
-            _ => {
-                let v = FLit::Lit(sat.new_var());
-                sat.add_fclause(&[a.neg(), v]);
-                sat.add_fclause(&[b.neg(), v]);
-                sat.add_fclause(&[v.neg(), a, b]);
-                v
-            }
-        }
-    }
-
     pub(super) fn solve_tail(cfg: &SuperSatConfig, states: &[(u64, u8)]) -> SolveOutcome {
         let t0 = Instant::now();
         let (n, d, sym) = (cfg.n, cfg.d_layers, cfg.sym && cfg.n % 2 == 0);
-        let mut sat = Sat::new(cfg.timeout_ms);
+        // Never use one-shot Kissat when incremental solving (`--min-size` or `--cegis`) is active.
+        let incremental = cfg.minimize_size || (cfg.use_cegis && states.len() > 64);
+        let mut sat = if incremental {
+            Sat::new(cfg.timeout_ms)
+        } else {
+            Sat::new_unsat_oneshot(cfg.timeout_ms, false)
+        };
 
         // Exact Active-Pair matrix: a comparator (i, j) outside every state's unsorted window is a no-op.
         let mut pair_active = vec![vec![false; n]; n];
@@ -319,19 +320,17 @@ mod inner {
             }
         }
 
-        // 2. At-most-one comparator per wire per layer
+        // 2. At-most-one comparator per wire per layer (Sinz O(m) sequential counter)
         for gk in &g {
             for i in 0..n {
-                let inc: Vec<FLit> = (0..n)
+                let inc: Vec<i32> = (0..n)
                     .filter(|&j| j != i)
-                    .map(|j| if i < j { gk[i][j] } else { gk[j][i] })
-                    .filter(|&lit| lit != FLit::False)
+                    .filter_map(|j| match if i < j { gk[i][j] } else { gk[j][i] } {
+                        FLit::Lit(v) => Some(v),
+                        _ => None,
+                    })
                     .collect();
-                for a in 0..inc.len() {
-                    for b in (a + 1)..inc.len() {
-                        sat.add_fclause(&[inc[a].neg(), inc[b].neg()]);
-                    }
-                }
+                sat.encode_at_most_one(&inc);
             }
         }
 
@@ -341,7 +340,7 @@ mod inner {
         for k in 0..d {
             for i in 0..n {
                 for j in (i + 1)..n {
-                    one_down[k][i][j] = or_flit(&mut sat, one_down[k][i][j - 1], g[k][i][j]);
+                    one_down[k][i][j] = sat.mk_or(one_down[k][i][j - 1], g[k][i][j]);
                 }
             }
             for j in 0..n {
@@ -349,7 +348,7 @@ mod inner {
                     one_up[k][i][j] = if sym {
                         one_down[k][n - 1 - j][n - 1 - i]
                     } else {
-                        or_flit(&mut sat, one_up[k][i + 1][j], g[k][i][j])
+                        sat.mk_or(one_up[k][i + 1][j], g[k][i][j])
                     };
                 }
             }
@@ -372,6 +371,11 @@ mod inner {
             }
             if !cfg.minimize_size && cfg.max_ce.is_none() {
                 for i in 0..(n - 1) {
+                    // Only enforce last-layer maximality for edges actually allowed by `pair_active`;
+                    // otherwise inactive windows emit an empty clause (false UNSAT!).
+                    if g[d - 1][i][i + 1] == FLit::False {
+                        continue;
+                    }
                     let mut cl = Vec::with_capacity(3);
                     if i > 0 {
                         cl.push(g[d - 1][i - 1][i]);

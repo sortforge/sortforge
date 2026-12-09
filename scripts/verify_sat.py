@@ -49,8 +49,10 @@ def encode_network(n: int, nw: list[list[int]]) -> tuple[Cnf, list[int], list[in
     inputs = list(range(1, n + 1))
     wires = inputs[:]
     for a, b in nw:
-        i, j = (a, b) if a < b else (b, a)
-        wires[i], wires[j] = cnf.ce(wires[i], wires[j])
+        if not (0 <= a < n and 0 <= b < n) or a == b:
+            raise ValueError(f"invalid comparator [{a}, {b}] for N={n}")
+        # Preserve comparator direction [a, b]: min -> wire a, max -> wire b.
+        wires[a], wires[b] = cnf.ce(wires[a], wires[b])
     return cnf, inputs, wires
 
 
@@ -136,7 +138,13 @@ def verify_sort(cadical: str, n: int, nw: list[list[int]], drat: str | None) -> 
     return False
 
 
-def verify_median(cadical: str, n: int, nw: list[list[int]], check_mid: bool = False) -> bool:
+def verify_median(
+    cadical: str,
+    n: int,
+    nw: list[list[int]],
+    check_mid: bool = False,
+    drat: str | None = None,
+) -> bool:
     """Exact Tseitin SAT verification for median networks across all 2^N binary inputs.
 
     For even N = 2m, comparator networks are monotone and Hamming-weight preserving (1-Lipschitz),
@@ -170,7 +178,8 @@ def verify_median(cadical: str, n: int, nw: list[list[int]], check_mid: bool = F
             cnf.add(-b1, wires[m - 1])
             cnf.add(-b1, wires[m])
             cnf.add(b0, b1)
-        rc, dt = solve_cnf(cadical, cnf)
+        slice_drat = f"{drat}.{kind}" if drat else None
+        rc, dt = solve_cnf(cadical, cnf, slice_drat)
         t_sum += dt
         if rc != 20:
             print(f"FAIL on median slice w={wt} ({kind}, rc={rc}, {dt:.3f}s)")
@@ -189,8 +198,16 @@ def main() -> None:
     args = ap.parse_args()
 
     cadical = find_cadical(args.cadical)
-    data = json.load(open(args.network_json))
-    ok = verify_sort(cadical, data["N"], data["nw"], args.drat) if args.mode == "sort" else verify_median(cadical, data["N"], data["nw"], args.check_mid_slice)
+    with open(args.network_json, encoding="utf-8") as fh:
+        data = json.load(fh)
+    n = data.get("N", data.get("n"))
+    if n is None:
+        sys.exit("missing 'N' or 'n' key in network JSON")
+    ok = (
+        verify_sort(cadical, n, data["nw"], args.drat)
+        if args.mode == "sort"
+        else verify_median(cadical, n, data["nw"], args.check_mid_slice, args.drat)
+    )
     sys.exit(0 if ok else 1)
 
 

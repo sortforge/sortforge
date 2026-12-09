@@ -38,6 +38,7 @@ pub struct CE {
 impl CE {
     #[inline(always)]
     pub const fn new(a: usize, b: usize) -> Self {
+        assert!(a < 256 && b < 256, "CE wire index must be < 256");
         if a < b {
             Self {
                 i: a as u8,
@@ -183,7 +184,7 @@ pub fn pack_states_64(n: usize, states: &[u64], wires: &mut [u64; 64]) {
 }
 
 /// Unpack `wires[0..n]` back into `chunk` `n`-bit output states (`out[b]` has bit `w` = bit `b` of `wires[w]`).
-#[cfg(any(feature = "sat", test))]
+#[cfg(test)]
 #[inline]
 pub fn unpack_states_64(n: usize, chunk: usize, wires: &[u64; 64], out: &mut [u64; 64]) {
     let mut mat = [0u64; 64];
@@ -191,16 +192,6 @@ pub fn unpack_states_64(n: usize, chunk: usize, wires: &[u64; 64], out: &mut [u6
     transpose_64x64(&mut mat);
     out[..chunk].copy_from_slice(&mat[..chunk]);
 }
-
-/// Compile-time 64-lane basis masks for wires `0..6` when sweeping `0..(1 << n)` 64 inputs at a time.
-pub const BASIS_64: [u64; 6] = [
-    0xAAAA_AAAA_AAAA_AAAA,
-    0xCCCC_CCCC_CCCC_CCCC,
-    0xF0F0_F0F0_F0F0_F0F0,
-    0xFF00_FF00_FF00_FF00,
-    0xFFFF_0000_FFFF_0000,
-    0xFFFF_FFFF_0000_0000,
-];
 
 #[inline(always)]
 pub const fn sorted_target_u64(n: usize, wt: usize) -> u64 {
@@ -226,14 +217,14 @@ pub const fn full_wire_mask_u64(n: usize) -> u64 {
 /// Precomputed wire depths after a fixed prefix so inner-loop depth checks never re-walk it.
 #[derive(Clone, Copy)]
 pub struct PrefixDepth {
-    pub wl: [u8; 64],
-    pub base_d: u8,
+    pub wl: [u16; 64],
+    pub base_d: u16,
 }
 
 impl PrefixDepth {
     pub fn from_prefix(prefix: &[CE]) -> Self {
-        let mut wl = [0u8; 64];
-        let mut base_d = 0u8;
+        let mut wl = [0u16; 64];
+        let mut base_d = 0u16;
         for &ce in prefix {
             let ly = wl[ce.i as usize].max(wl[ce.j as usize]) + 1;
             wl[ce.i as usize] = ly;
@@ -278,15 +269,15 @@ pub fn compute_depth(nw: &[CE]) -> usize {
 /// Zero-allocation critical-path op index finder using precomputed prefix wire depths.
 #[inline]
 pub fn critical_op_indices_into(
-    prefix_wl: &[u8; 64],
+    prefix_wl: &[u16; 64],
     ops: &[Op],
-    op_ly: &mut Vec<u8>,
+    op_ly: &mut Vec<u16>,
     crit: &mut Vec<usize>,
 ) {
     let mut wl = *prefix_wl;
     op_ly.clear();
     op_ly.resize(ops.len(), 0);
-    let mut max_d = 0u8;
+    let mut max_d = 0u16;
     for (idx, &op) in ops.iter().enumerate() {
         let mut ly = wl[op.a.i as usize].max(wl[op.a.j as usize]) + 1;
         wl[op.a.i as usize] = ly;
@@ -325,7 +316,7 @@ pub fn critical_op_indices_into(
 
 pub fn split_layers(nw: &[CE]) -> Vec<Vec<CE>> {
     let mut layers: Vec<Vec<CE>> = Vec::new();
-    let mut wl = [0usize; 64];
+    let mut wl = [0usize; 256];
     for &ce in nw {
         let ly = wl[ce.i as usize].max(wl[ce.j as usize]);
         if layers.len() <= ly {
@@ -385,44 +376,35 @@ pub fn nw_to_ops(n: usize, nw: &[CE], sym: bool) -> Vec<Op> {
 
 pub fn load_json<P: AsRef<Path>>(path: P) -> Network {
     let s = fs::read_to_string(path).expect("failed to read network JSON");
-    let n = s
-        .find("\"N\"")
-        .or_else(|| s.find("\"n\""))
-        .and_then(|p| s[p + 3..].find(':').map(|c| &s[p + 4 + c..]))
-        .map(|r| {
-            r.trim_start()
-                .chars()
-                .take_while(|c| c.is_ascii_digit())
-                .collect::<String>()
-        })
-        .and_then(|d| d.parse().ok())
+    let root = crate::json::parse_json(&s).expect("failed to parse network JSON");
+    let n = root
+        .get("N")
+        .or_else(|| root.get("n"))
+        .and_then(|v| v.as_usize())
         .expect("missing N/n in JSON");
-    let nw_pos = s.find("\"nw\"").expect("missing nw in JSON");
-    let arr = nw_pos + s[nw_pos..].find('[').unwrap();
-    let (mut nw, mut depth, mut nums, mut cur) = (Vec::new(), 0usize, Vec::new(), String::new());
-    for ch in s[arr..].chars() {
-        match ch {
-            '[' => depth += 1,
-            ']' => {
-                if !cur.is_empty() {
-                    nums.push(cur.parse().unwrap());
-                    cur.clear();
-                }
-                if depth == 2 && nums.len() == 2 {
-                    nw.push(CE::new(nums[0], nums[1]));
-                    nums.clear();
-                }
-                depth -= 1;
-                if depth == 0 {
-                    break;
-                }
+    assert!(n <= 256, "load_json supports N <= 256, got {n}");
+    let nw_arr = root
+        .get("nw")
+        .and_then(|v| v.as_arr())
+        .expect("missing nw array in JSON");
+    let mut nw = Vec::new();
+    let mut push_pair = |item: &crate::json::JsonVal| {
+        let pair = item.as_arr().expect("invalid CE pair in nw");
+        assert_eq!(pair.len(), 2, "CE pair must have 2 elements");
+        let a = pair[0].as_usize().expect("invalid CE wire");
+        let b = pair[1].as_usize().expect("invalid CE wire");
+        assert!(a < n && b < n, "CE wire ({a},{b}) out of range for N={n}");
+        nw.push(CE::new(a, b));
+    };
+    for elem in nw_arr {
+        let sub = elem.as_arr().expect("invalid entry in nw");
+        if sub.first().and_then(|x| x.as_arr()).is_some() {
+            // Layer-nested format: [[[a,b], ...], ...]
+            for pair in sub {
+                push_pair(pair);
             }
-            '0'..='9' => cur.push(ch),
-            _ if !cur.is_empty() => {
-                nums.push(cur.parse().unwrap());
-                cur.clear();
-            }
-            _ => {}
+        } else {
+            push_pair(elem);
         }
     }
     Network { n, nw }
@@ -469,9 +451,14 @@ pub fn write_gpu_bin<P: AsRef<Path>>(
     let mut buf =
         Vec::with_capacity(32 + 4 * (prefix.len() + seed_ops.len()) + 8 * (s1.len() + s2.len()));
     let push_u32 = |b: &mut Vec<u8>, v: u32| b.extend_from_slice(&v.to_le_bytes());
+    let mode_tag = match mode {
+        Mode::Sort => 0,
+        Mode::Median => 1,
+        other => panic!("write_gpu_bin only supports Sort and Median, got {other:?}"),
+    };
     push_u32(&mut buf, 0x53464732);
     push_u32(&mut buf, n as u32);
-    push_u32(&mut buf, if mode == Mode::Sort { 0 } else { 1 });
+    push_u32(&mut buf, mode_tag);
     push_u32(&mut buf, if sym { 1 } else { 0 });
     push_u32(&mut buf, prefix.len() as u32);
     push_u32(&mut buf, seed_ops.len() as u32);

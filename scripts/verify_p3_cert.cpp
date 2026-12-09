@@ -2,8 +2,7 @@
 //
 // Independently checks both human-readable text certificates (`CERT_P3 ...`) and high-speed
 // streaming binary certificates (`P3CB\x01...`) emitted by:
-//   - scripts/k3_lower_bound_prover.cpp   (mode = zero_slop)
-//   - scripts/math_k3_slop_prover.cpp     (mode = slop)
+//   - scripts/k3_lower_bound_prover.cpp   (modes: zero_slop, slop)
 //
 // Guarantees verified from first principles (zero trust in solver heuristics or enumeration):
 //   1. Parameter soundness: H = L - P2_LB(N - 1), L12 = L - ceil_log2(N - 2).
@@ -415,11 +414,14 @@ struct Verifier {
     vector<int> srcComp;
     vector<vector<int>> maxdSR;
 
-    // DFS state
+    // DFS state & reusable scratch buffers (prevents fixed-size NS / TOT+NP overflows)
     vector<int> srcOrder, rootOf, depOf, memCnt;
     vector<uint64_t> kraft;
     vector<uint8_t> closedR;
     vector<vector<int>> adjR;
+    mutable vector<uint8_t> routeVis;
+    mutable vector<uint8_t> reachVis;
+    mutable vector<int> reachSt;
 
     // Coverage tracking
     set<string> unseenShapes;
@@ -443,6 +445,9 @@ struct Verifier {
         if (L12 != expL12)
             fail("L12 mismatch: cert=" + to_string(L12) + " expected=" + to_string(expL12));
         MAX_D = (mode == MODE_SLOP) ? 18 : 16;
+        if (L12 > MAX_D)
+            fail("L12=" + to_string(L12) + " exceeds MAX_D=" + to_string(MAX_D) +
+                 "; cannot safely represent 2^{-cap} without rounding up");
         KRAFT_ONE = (1ULL << MAX_D);
         TOT = 2 * N - 1;
         NB = N - 1;
@@ -722,12 +727,11 @@ struct Verifier {
 
     inline bool routeSingle(int s, int x, int& outCost, int* outLastSrc0 = nullptr,
                             uint8_t* nm = nullptr, uint8_t* segM = nullptr) const {
-        uint8_t vis[MAX_TOT];
-        memset(vis, 0, NS);
+        routeVis.assign(NS, 0);
         int cost = 0;
         while (true) {
-            if (vis[s]) return false;
-            vis[s] = 1;
+            if (routeVis[s]) return false;
+            routeVis[s] = 1;
             int rt = rootOf[s];
             if (rt < 0) return false;
             if (rt == 0) {
@@ -795,24 +799,26 @@ struct Verifier {
         vector<uint64_t> wts(m0);
         for (int i = 0; i < m0; ++i) {
             caps[i] = depOf[S0[i]];
+            if (caps[i] < 0 || caps[i] > MAX_D) fail("depOf out of [0, MAX_D] in sealed vault");
             wts[i] = (KRAFT_ONE >> caps[i]);
         }
-        vector<vector<uint8_t>> prefix(m0);
+        vector<uint32_t> pBits(m0, 0);
+        vector<int> pLen(m0, 0);
 
         auto partialPrefixOK = [&]() -> bool {
             for (int ci = 0; ci < m0; ++ci) {
-                int lcl = (int)prefix[ci].size();
+                int lcl = pLen[ci];
                 if (lcl == 0) continue;
+                uint32_t cb = pBits[ci];
                 for (const auto& [D3, unm] : byIdx[ci]) {
                     int maxB[24];
-                    for (int b = 0; b < 24; ++b) maxB[b] = -1;
+                    for (int b = 0; b < lcl; ++b) maxB[b] = -1;
                     uint64_t sameSum = 0;
                     for (const auto& [ji, hj] : unm) {
-                        int ml = min(lcl, (int)prefix[ji].size());
-                        int diff = -1;
-                        for (int k = 0; k < ml; ++k)
-                            if (prefix[ci][k] != prefix[ji][k]) { diff = k; break; }
-                        if (diff >= 0) {
+                        int ml = min(lcl, pLen[ji]);
+                        uint32_t x = (cb ^ pBits[ji]) & ((1u << ml) - 1u);
+                        if (x != 0) {
+                            int diff = __builtin_ctz(x);
                             int val = hj + caps[ji] - diff - 1;
                             if (val > maxB[diff]) maxB[diff] = val;
                         } else {
@@ -836,6 +842,7 @@ struct Verifier {
             while (qi < q.size() && q[qi].second.size() <= 1) qi++;
             if (qi == q.size()) { if (partialPrefixOK()) found = true; return; }
             int d = q[qi].first;
+            if (d >= 24) fail("Sealed-T2 depth >= 24");
             vector<int> items = q[qi].second;
             vector<Bucket> rest(q.begin() + qi + 1, q.end());
             uint64_t half = (KRAFT_ONE >> (d + 1));
@@ -851,7 +858,7 @@ struct Verifier {
             if (curTot > (half << 1)) return;
             uint64_t needLw = allowSlop ? ((curTot > half) ? (curTot - half) : 0) : half;
             vector<int> left = {first}, right;
-            prefix[first].push_back(0);
+            pLen[first]++;
             function<void(int, uint64_t)> splitBt = [&](int k, uint64_t lw) {
                 if (found) return;
                 if (lw > half || lw + rem[k] < needLw) return;
@@ -867,15 +874,17 @@ struct Verifier {
                     return;
                 }
                 int v = others[k];
-                prefix[v].push_back(0); left.push_back(v);
+                int lv = pLen[v];
+                pLen[v] = lv + 1; left.push_back(v);
                 if (partialPrefixOK()) splitBt(k + 1, lw + wts[v]);
-                left.pop_back(); prefix[v].pop_back();
-                prefix[v].push_back(1); right.push_back(v);
+                left.pop_back();
+                pBits[v] |= (1u << lv); right.push_back(v);
                 if (partialPrefixOK()) splitBt(k + 1, lw);
-                right.pop_back(); prefix[v].pop_back();
+                right.pop_back();
+                pBits[v] &= ~(1u << lv); pLen[v] = lv;
             };
             if (partialPrefixOK()) splitBt(0, wts[first]);
-            prefix[first].pop_back();
+            pLen[first]--;
         };
         vector<int> all(m0);
         for (int i = 0; i < m0; ++i) all[i] = i;
@@ -941,6 +950,7 @@ struct Verifier {
         for (int s = 0; s < NS; ++s)
             if (rootOf[s] == 0) { sToIdx[s] = (int)S0.size(); S0.push_back(s); }
         int m0 = (int)S0.size();
+        if (m0 > 64) fail("S0 size > 64 in root slop vault");
         int rootIdx = sToIdx[c0_src];
         vector<uint64_t> wts(m0);
         for (int i = 0; i < m0; ++i) wts[i] = (KRAFT_ONE >> depOf[S0[i]]);
@@ -1173,18 +1183,40 @@ struct Verifier {
             if (memCnt[r] == 0) emptyPorts.push_back(r);
         if (mode == MODE_ZERO_SLOP && !emptyPorts.empty()) return false;
 
+        // Single-pass O(N^2) exact slack computation (100% equivalent to iterative depOf++ loop).
+        vector<int> slack(NS, 0);
+        for (int s = 0; s < NS; ++s)
+            if (rootOf[s] >= 0) slack[s] = max(0, MAX_D - depOf[s]);
+        uint8_t nm[MAX_TOT];
+        for (int x = 0; x < N; ++x) {
+            for (int y = 0; y < N; ++y) {
+                if (y == x) continue;
+                int c = T.lca[x][y];
+                int r = 0;
+                memset(nm, 0, TOT);
+                for (int u = x; u >= 0; u = T.par[u]) nm[u] = 1;
+                for (int u = y; u != c; u = T.par[u]) nm[u] = 1;
+                if (!routeSingle(c - N, x, r, nullptr, nm)) fail("Unexpected route failure in vault slack");
+                int e12 = delta[x] + preF[y][c] + r;
+                int d3 = ceilLog2(closedAntichainKraft(nm));
+                int pSlack = min(L12 - e12, L - (e12 + d3));
+                int s = c - N;
+                while (true) {
+                    if (pSlack < slack[s]) slack[s] = pSlack;
+                    int rt = rootOf[s];
+                    if (rt <= 0) break;
+                    int p = rt - 1;
+                    if (T.isAnc[pts[p].v][x]) s = NB + p;
+                    else s = escNode[p][x] - N;
+                }
+            }
+        }
         vector<int> maxD(NS, 0);
         uint64_t eps0 = 0;
         vector<uint8_t> portHasSlop(1 + NP, 0);
         for (int s = 0; s < NS; ++s) {
             if (rootOf[s] < 0) continue;
-            int orig = depOf[s], md = orig;
-            while (md < MAX_D) {
-                depOf[s] = md + 1;
-                if (!evalK3All()) break;
-                md++;
-            }
-            depOf[s] = orig;
+            int orig = depOf[s], md = orig + slack[s];
             maxD[s] = md;
             if (md > orig) {
                 if (rootOf[s] > 0) portHasSlop[rootOf[s]] = 1;
@@ -1290,15 +1322,16 @@ struct Verifier {
     // ---- DFS Proof Tree Verification ----
 
     inline bool reach(int a, int b) const {
-        uint8_t vis[256] = {0};
-        int st[256], top = 0;
-        st[top++] = a;
-        vis[a] = 1;
-        while (top > 0) {
-            int u = st[--top];
+        reachVis.assign(adjR.size(), 0);
+        reachSt.clear();
+        reachSt.push_back(a);
+        reachVis[a] = 1;
+        while (!reachSt.empty()) {
+            int u = reachSt.back();
+            reachSt.pop_back();
             if (u == b) return true;
             for (int w : adjR[u])
-                if (!vis[w]) { vis[w] = 1; st[top++] = w; }
+                if (!reachVis[w]) { reachVis[w] = 1; reachSt.push_back(w); }
         }
         return false;
     }

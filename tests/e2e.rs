@@ -85,18 +85,65 @@ fn find_json(dir: &Path) -> String {
         .to_string()
 }
 
+/// Drop the last gate `[a, b]` (or `[a, b, c]`) from either a `"layers"` or `"nw"` JSON array.
+/// Safe on both multi-gate arrays and single-gate final layers (e.g. `[[2, 4]]` -> `[]`).
+fn corrupt_last_gate_str(s: &str) -> String {
+    let key_pos = s
+        .find("\"layers\"")
+        .or_else(|| s.find("\"nw\""))
+        .expect("missing layers/nw key");
+    let arr_start = key_pos + s[key_pos..].find('[').expect("missing array start");
+    let mut depth = 0usize;
+    let mut arr_end = arr_start;
+    for (rel, b) in s[arr_start..].bytes().enumerate() {
+        match b {
+            b'[' => depth += 1,
+            b']' => {
+                depth -= 1;
+                if depth == 0 {
+                    arr_end = arr_start + rel;
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let slice = &s[arr_start..=arr_end];
+    let open = arr_start + slice.rfind('[').expect("missing inner gate '['");
+    let close = open + s[open..].find(']').expect("missing inner gate ']'");
+    // If preceded by a comma (ignoring whitespace), drop the comma too; if preceded by `[`
+    // (single-gate final layer), drop only the `[a, b]` pair so the layer becomes `[]`.
+    let mut cut_start = open;
+    let bytes = s.as_bytes();
+    let mut i = open;
+    while i > arr_start {
+        i -= 1;
+        if bytes[i].is_ascii_whitespace() {
+            continue;
+        }
+        if bytes[i] == b',' {
+            cut_start = i;
+        }
+        break;
+    }
+    format!("{}{}", &s[..cut_start], &s[close + 1..])
+}
+
 fn corrupt_last_gate(src_rel: &str, dst: &str) {
     let s = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(src_rel)).unwrap();
-    let end = s.rfind(']').unwrap();
-    let close = s[..end].rfind(']').unwrap();
-    let open = s[..close].rfind('[').unwrap();
-    let comma = s[..open].rfind(',').unwrap();
-    fs::write(dst, format!("{}{}", &s[..comma], &s[close + 1..])).unwrap();
+    fs::write(dst, corrupt_last_gate_str(&s)).unwrap();
 }
 
 #[test]
 fn e2e_verify_and_corrupt_rejection() {
     let tmp = TempDir::new("verify");
+
+    // Verify corrupt_last_gate_str handles single-gate final layers cleanly without mangling JSON.
+    let single_gate_layer = r#"{"N": 4, "layers": [[[0, 1], [2, 3]], [[1, 2]]]}"#;
+    assert_eq!(
+        corrupt_last_gate_str(single_gate_layer),
+        r#"{"N": 4, "layers": [[[0, 1], [2, 3]], []]}"#
+    );
 
     for (cmd, needle) in [
         (
@@ -111,6 +158,14 @@ fn e2e_verify_and_corrupt_rejection() {
             "verify median records/median/Median_29_115_14.json",
             "EXACT_CG64_PASS",
         ),
+        (
+            "verify topk:4 experimental/records/oblivious/Top4_12_27_6.json",
+            "EXACT_CG64_PASS",
+        ),
+        (
+            "verify trimmed:2 experimental/records/oblivious/Trimmed2_16_36_5.json",
+            "EXACT_CG64_PASS",
+        ),
     ] {
         ok(cmd, needle);
     }
@@ -123,6 +178,17 @@ fn e2e_verify_and_corrupt_rejection() {
     let bad_med = tmp.p("bad_med.json");
     corrupt_last_gate("records/median/Median_29_115_14.json", &bad_med);
     fail(&format!("verify median {bad_med}"));
+
+    let bad_topk = tmp.p("bad_topk.json");
+    corrupt_last_gate("experimental/records/oblivious/Top4_12_27_6.json", &bad_topk);
+    fail(&format!("verify topk:4 {bad_topk}"));
+
+    let bad_trim = tmp.p("bad_trim.json");
+    corrupt_last_gate(
+        "experimental/records/oblivious/Trimmed2_16_36_5.json",
+        &bad_trim,
+    );
+    fail(&format!("verify trimmed:2 {bad_trim}"));
 
     #[cfg(feature = "sat")]
     {
@@ -244,7 +310,26 @@ fn e2e_surf_and_cegis_roundtrip() {
         "EXACT_CG64_PASS",
     );
 
-    ok(&format!("cegis-surf sort 6 0.05 --seed data/optimal_sort/Sort_6_12_5.json --prefix-len 3 --sym 1 --threads 2 --out {} --tag c", cd.display()), "cegis-surf");
+    // Seed cegis-surf with a valid suboptimal 6-wire bubble-sort (L=15, D=9, no single-redundant gate)
+    // so it strictly improves the Pareto front, saves a JSON, and we verify that JSON with SAT!
+    let bubble6 = tmp.p("bubble6.json");
+    fs::write(
+        &bubble6,
+        r#"{"N": 6, "nw": [[0,1],[1,2],[2,3],[3,4],[4,5],[0,1],[1,2],[2,3],[3,4],[0,1],[1,2],[2,3],[0,1],[1,2],[0,1]]}"#,
+    )
+    .unwrap();
+    ok(
+        &format!(
+            "cegis-surf sort 6 0.25 --seed {bubble6} --prefix-len 0 --sym 0 --threads 2 --out {} --tag c",
+            cd.display()
+        ),
+        "cegis-surf",
+    );
+    #[cfg(feature = "sat")]
+    ok(
+        &format!("verify sort {}", find_json(&cd)),
+        "EXACT_SAT_UNSAT_PASS",
+    );
 }
 
 #[cfg(feature = "sat")]
@@ -273,7 +358,10 @@ fn e2e_sat_forges_and_provers() {
         "VERIFIED",
     );
     ok(
-        &format!("xor-forge sort 4 2 --pow2 --timeout 10 --out {}", tmp.p("xor_unsat")),
+        &format!(
+            "xor-forge sort 4 2 --pow2 --timeout 10 --out {}",
+            tmp.p("xor_unsat")
+        ),
         "UNSAT",
     );
     ok(
@@ -284,7 +372,10 @@ fn e2e_sat_forges_and_provers() {
         "VERIFIED",
     );
     ok(
-        &format!("stride-forge sort 4 2 --std --timeout 10 --out {}", tmp.p("str_unsat")),
+        &format!(
+            "stride-forge sort 4 2 --std --timeout 10 --out {}",
+            tmp.p("str_unsat")
+        ),
         "UNSAT",
     );
 
@@ -375,18 +466,50 @@ fn e2e_sat_forges_and_provers() {
         "EXACT_CG64_PASS",
     );
 
-    // super-sat & xpollinate
+    // super-sat (default + --min-size + --cegis) & xpollinate (sort + median)
     let ss = tmp.0.join("ss");
-    ok(&format!("super-sat sort 6 3 10 --seed data/optimal_sort/Sort_6_12_5.json --prefix-len 5 --out {}", ss.display()), "Some(true)");
+    ok(
+        &format!(
+            "super-sat sort 6 3 10 --seed data/optimal_sort/Sort_6_12_5.json --prefix-len 5 --out {}",
+            ss.display()
+        ),
+        "Some(true)",
+    );
     ok(
         &format!("verify sort {}", find_json(&ss)),
         "EXACT_SAT_UNSAT_PASS",
     );
+
+    let ss_mc = tmp.0.join("ss_mc");
+    ok(
+        &format!(
+            "super-sat sort 6 3 10 --seed data/optimal_sort/Sort_6_12_5.json --prefix-len 5 --min-size --cegis --out {}",
+            ss_mc.display()
+        ),
+        "Some(true)",
+    );
+    ok(
+        &format!("verify sort {}", find_json(&ss_mc)),
+        "EXACT_SAT_UNSAT_PASS",
+    );
+
     ok(
         &format!(
             "xpollinate sort data/optimal_sort/Sort_6_12_5.json --out {}",
-            tmp.p("xp")
+            tmp.p("xp_sort")
         ),
         "verified=Some(true)",
+    );
+    let xp_med = tmp.0.join("xp_med");
+    ok(
+        &format!(
+            "xpollinate median experimental/records/oblivious/Median_16_50_8.json --out {}",
+            xp_med.display()
+        ),
+        "verified=Some(true)",
+    );
+    ok(
+        &format!("verify median {}", find_json(&xp_med)),
+        "EXACT_CG64_PASS",
     );
 }

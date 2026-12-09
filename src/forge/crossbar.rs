@@ -18,12 +18,15 @@
 //!    Directly minimizes exact `2F + H` scalar `min`/`max` (`cmov`) instruction count with
 //!    backwards dead-wire Half-CE pruning and exact UNSAT lower bounds.
 
-pub use super::common::{verify_ces_tseitin, SelectionTask as CrossbarTask};
-use crate::network::BASIS_64;
+pub use super::common::{SatOutcome, SelectionTask as CrossbarTask};
+use super::common::{
+    cegis_loop, low_mask_u64, scan_exhaustive_64, verify_ces_tseitin_outcome, VerifyOutcome,
+};
+use crate::json::write_file_creating_parents;
+use crate::network::Rng;
 use crate::sat::{FLit, Sat};
-use std::fs;
 use std::path::Path;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// Non-identity 4-lane involutions representable by a single 1-cycle `vpshufd` instruction.
 pub const VPSHUFD_INVS: [[usize; 4]; 9] = [
@@ -38,158 +41,92 @@ pub const VPSHUFD_INVS: [[usize; 4]; 9] = [
     [3, 2, 1, 0],
 ];
 
-/// Fast 64-way SWAR exhaustive verifier (`N <= 16`) with Tseitin fallback for `N > 16`.
-pub fn find_counterexamples(
+/// Output wire liveness bitmap for any `CrossbarTask` (shared across AVX-512 & Half-CE analysis).
+fn task_live_outputs(n: usize, task: CrossbarTask) -> Vec<bool> {
+    let mut live = vec![false; n];
+    match task {
+        CrossbarTask::Sort | CrossbarTask::Trimmed(_) => live.fill(true),
+        CrossbarTask::TopK(k) | CrossbarTask::SortedTopK(k) => live[..k.min(n)].fill(true),
+        CrossbarTask::Median => {
+            let m = n / 2;
+            live[m] = true;
+            if n % 2 == 0 {
+                live[m - 1] = true;
+            }
+        }
+    }
+    live
+}
+
+/// Fast 64-way SWAR exhaustive verifier (`N <= 16`) with non-panicking Tseitin fallback (`N > 16`).
+fn find_counterexamples_outcome(
     n: usize,
     task: CrossbarTask,
     ces: &[(usize, usize)],
     sorted_prefix: usize,
     max_found: usize,
-) -> Vec<u64> {
-    let eval_one = |x: u64| -> u64 {
-        let mut y = x;
-        for &(lo, hi) in ces {
-            let a = (y >> lo) & 1;
-            let b = (y >> hi) & 1;
-            if a > b {
-                y ^= (1u64 << lo) | (1u64 << hi);
-            }
-        }
-        y
-    };
+    timeout_ms: u64,
+) -> Result<Vec<u64>, ()> {
+    task.validate(n);
+    assert!(sorted_prefix <= n, "sorted_prefix {sorted_prefix} exceeds N={n}");
 
-    let mut bad = Vec::new();
     if sorted_prefix > 0 && n - sorted_prefix <= 16 {
+        let eval_one = |x: u64| -> u64 {
+            let mut y = x;
+            for &(lo, hi) in ces {
+                if ((y >> lo) & 1) > ((y >> hi) & 1) {
+                    y ^= (1u64 << lo) | (1u64 << hi);
+                }
+            }
+            y
+        };
         let rem = n - sorted_prefix;
         let total_rem = 1u64 << rem;
+        let mut bad = Vec::new();
         for z0 in 0..=sorted_prefix {
             let o0 = sorted_prefix - z0;
-            let pref = if o0 == 0 {
-                0u64
-            } else {
-                ((1u64 << o0) - 1) << z0
-            };
+            let pref = if o0 == 0 { 0u64 } else { low_mask_u64(o0) << z0 };
             for r in 0..total_rem {
-                let x = pref | (r << sorted_prefix);
+                let hi_part = if sorted_prefix < 64 { r << sorted_prefix } else { 0 };
+                let x = pref | hi_part;
                 if !task.check_output(n, x, eval_one(x)) {
                     bad.push(x);
                     if bad.len() >= max_found {
-                        return bad;
+                        return Ok(bad);
                     }
                 }
             }
         }
-        return bad;
+        return Ok(bad);
     }
 
     if sorted_prefix == 0 && n <= 16 {
-        if n <= 6 {
-            for x in 0..(1u64 << n) {
-                if !task.check_output(n, x, eval_one(x)) {
-                    bad.push(x);
-                    if bad.len() >= max_found {
-                        return bad;
-                    }
+        return Ok(scan_exhaustive_64(
+            n,
+            max_found,
+            |inp, out| {
+                out[..n].copy_from_slice(&inp[..n]);
+                for &(lo, hiw) in ces {
+                    let (a, b) = (out[lo], out[hiw]);
+                    out[lo] = a & b;
+                    out[hiw] = a | b;
                 }
-            }
-            return bad;
-        }
-        let mut wires = [0u64; 16];
-        let hi_cnt = 1u64 << (n - 6);
-        for hi in 0..hi_cnt {
-            wires[..6].copy_from_slice(&BASIS_64);
-            for (off, slot) in wires[6..n].iter_mut().enumerate() {
-                *slot = if ((hi >> off) & 1) != 0 { !0u64 } else { 0 };
-            }
-            for &(lo, hiw) in ces {
-                let a = wires[lo];
-                let b = wires[hiw];
-                wires[lo] = a & b;
-                wires[hiw] = a | b;
-            }
-            let mut bm = match task {
-                CrossbarTask::Sort => {
-                    let mut acc = 0u64;
-                    for i in 0..(n - 1) {
-                        acc |= wires[i] & !wires[i + 1];
-                    }
-                    acc
-                }
-                CrossbarTask::TopK(k) => {
-                    let mut any_in = 0u64;
-                    let mut all_out = !0u64;
-                    for &w in &wires[..k] {
-                        any_in |= w;
-                    }
-                    for &w in &wires[k..n] {
-                        all_out &= w;
-                    }
-                    any_in & !all_out
-                }
-                CrossbarTask::SortedTopK(k) => {
-                    let mut any_in = 0u64;
-                    let mut all_out = !0u64;
-                    for &w in &wires[..k] {
-                        any_in |= w;
-                    }
-                    for &w in &wires[k..n] {
-                        all_out &= w;
-                    }
-                    let mut acc = any_in & !all_out;
-                    for i in 0..k.saturating_sub(1) {
-                        acc |= wires[i] & !wires[i + 1];
-                    }
-                    acc
-                }
-                CrossbarTask::Median => {
-                    let mut acc = 0u64;
-                    let m = n / 2;
-                    for lane in 0..64u64 {
-                        let x = (hi << 6) | lane;
-                        let ones = x.count_ones() as usize;
-                        let ok = if n % 2 == 1 {
-                            (((wires[m] >> lane) & 1) != 0) == (ones > m)
-                        } else {
-                            let b0 = ((wires[m - 1] >> lane) & 1) as usize;
-                            let b1 = ((wires[m] >> lane) & 1) as usize;
-                            if ones < m {
-                                b0 == 0 && b1 == 0
-                            } else if ones > m {
-                                b0 == 1 && b1 == 1
-                            } else {
-                                b0 + b1 == 1
-                            }
-                        };
-                        if !ok {
-                            acc |= 1u64 << lane;
-                        }
-                    }
-                    acc
-                }
-            };
-            while bm != 0 && bad.len() < max_found {
-                let lane = bm.trailing_zeros() as u64;
-                bm &= bm - 1;
-                bad.push((hi << 6) | lane);
-            }
-            if bad.len() >= max_found {
-                return bad;
-            }
-        }
-        return bad;
+            },
+            |inp, out| task.check_bad_64(n, inp, out),
+        ));
     }
 
-    if let Some(cex) = verify_ces_tseitin(n, task, ces, sorted_prefix) {
-        bad.push(cex);
+    match verify_ces_tseitin_outcome(n, task, ces, sorted_prefix, timeout_ms.clamp(1, 60_000)) {
+        VerifyOutcome::Valid => Ok(Vec::new()),
+        VerifyOutcome::Cex(x) => Ok(vec![x]),
+        VerifyOutcome::Timeout => Err(()),
     }
-    bad
 }
 
 // ============================================================================
-// TRACK 1: AVX-512 Masked `1x16` & `vpermt2d` `2x16=32` Crossbar Synthesizer
+// TRACK 1: AVX-512 Masked `1x16` Crossbar Synthesizer
 // ============================================================================
 
-/// Hardware classification and zero-blend AVX-512 opmask (`k_min`, `k_max`) metadata for one layer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Avx512MaskLayer {
     pub kind: &'static str,
@@ -207,25 +144,12 @@ pub fn analyze_avx512_1x16_layers(
 ) -> Vec<Avx512MaskLayer> {
     const N: usize = 16;
     let d = layers.len();
-    let mut live = [false; N];
-    match task {
-        CrossbarTask::Sort => live.fill(true),
-        CrossbarTask::TopK(k) | CrossbarTask::SortedTopK(k) => {
-            for slot in live.iter_mut().take(k) {
-                *slot = true;
-            }
-        }
-        CrossbarTask::Median => {
-            live[7] = true;
-            live[8] = true;
-        }
-    }
+    let mut live = task_live_outputs(N, task);
 
     let mut k_mins = vec![0u16; d];
     let mut k_maxs = vec![0u16; d];
     for l in (0..d).rev() {
-        let mut mlo = 0u16;
-        let mut mhi = 0u16;
+        let (mut mlo, mut mhi) = (0u16, 0u16);
         for &(lo, hi) in &layers[l] {
             if live[lo] {
                 mlo |= 1u16 << lo;
@@ -246,23 +170,11 @@ pub fn analyze_avx512_1x16_layers(
 
     let mut out = Vec::with_capacity(d);
     for (l, ly) in layers.iter().enumerate() {
-        let mut matched_intra = None;
-        for &inv in &VPSHUFD_INVS {
-            if ly
-                .iter()
-                .all(|&(a, b)| a / 4 == b / 4 && inv[a % 4] == b % 4)
-            {
-                matched_intra = Some(inv);
-                break;
-            }
-        }
-        if let Some(inv) = matched_intra {
-            let mut perm = vec![0usize; N];
-            for b in 0..4 {
-                for o in 0..4 {
-                    perm[b * 4 + o] = b * 4 + inv[o];
-                }
-            }
+        let matched = VPSHUFD_INVS
+            .iter()
+            .find(|inv| ly.iter().all(|&(a, b)| a / 4 == b / 4 && inv[a % 4] == b % 4));
+        if let Some(inv) = matched {
+            let perm: Vec<usize> = (0..N).map(|i| (i / 4) * 4 + inv[i % 4]).collect();
             out.push(Avx512MaskLayer {
                 kind: "vpshufd",
                 perm,
@@ -301,10 +213,11 @@ pub struct Avx512OneRegConfig {
 }
 
 /// Synthesizes or proves UNSAT a 16-lane AVX-512 single-register masked network.
-pub fn run_avx512_1reg(cfg: &Avx512OneRegConfig) -> Option<Vec<Avx512MaskLayer>> {
+pub fn run_avx512_1reg(cfg: &Avx512OneRegConfig) -> SatOutcome<Vec<Avx512MaskLayer>> {
     const N: usize = 16;
+    cfg.task.validate(N);
     let d = cfg.depth;
-    let t0 = Instant::now();
+    let deadline = Instant::now() + Duration::from_secs(cfg.timeout_sec);
     let mut sat = Sat::new(cfg.timeout_sec * 1000);
 
     let mut g = vec![vec![vec![0i32; N]; N]; d];
@@ -313,13 +226,9 @@ pub fn run_avx512_1reg(cfg: &Avx512OneRegConfig) -> Option<Vec<Avx512MaskLayer>>
 
     for l in 0..d {
         is_cross[l] = sat.new_var();
-        let mut intra_sel = Vec::with_capacity(VPSHUFD_INVS.len());
+        let intra_sel: Vec<i32> = (0..VPSHUFD_INVS.len()).map(|_| sat.new_var()).collect();
         let mut modes = vec![is_cross[l]];
-        for _ in 0..VPSHUFD_INVS.len() {
-            let v = sat.new_var();
-            intra_sel.push(v);
-            modes.push(v);
-        }
+        modes.extend_from_slice(&intra_sel);
         sat.encode_exactly_one(&modes);
 
         for (i, row) in g[l].iter_mut().enumerate() {
@@ -340,18 +249,21 @@ pub fn run_avx512_1reg(cfg: &Avx512OneRegConfig) -> Option<Vec<Avx512MaskLayer>>
             }
             sat.encode_exactly_one(&inc);
         }
-        for (ki, &inv) in VPSHUFD_INVS.iter().enumerate() {
-            let sv = intra_sel[ki];
-            for i in 0..N {
-                let partner = (i / 4) * 4 + inv[i % 4];
-                for (j, &gv) in g[l][i].iter().enumerate() {
-                    if i != j && j != partner {
-                        sat.add_clause(&[-sv, -gv]);
+        // Compact intra/cross gating: 1 clause per directed gate (240 clauses/layer vs 2,016!)
+        for i in 0..N {
+            for (j, &g_ij) in g[l][i].iter().enumerate().take(N) {
+                if i == j {
+                    continue;
+                }
+                let mut cl = vec![-g_ij, is_cross[l]];
+                if i / 4 == j / 4 {
+                    for (ki, inv) in VPSHUFD_INVS.iter().enumerate() {
+                        if inv[i % 4] == j % 4 {
+                            cl.push(intra_sel[ki]);
+                        }
                     }
                 }
-                if partner == i {
-                    sat.add_clause(&[-sv, idle[l][i]]);
-                }
+                sat.add_clause(&cl);
             }
         }
     }
@@ -359,13 +271,7 @@ pub fn run_avx512_1reg(cfg: &Avx512OneRegConfig) -> Option<Vec<Avx512MaskLayer>>
 
     let add_example = |sat: &mut Sat, x: u64| {
         let mut cur: Vec<FLit> = (0..N)
-            .map(|w| {
-                if ((x >> w) & 1) != 0 {
-                    FLit::True
-                } else {
-                    FLit::False
-                }
-            })
+            .map(|w| if ((x >> w) & 1) != 0 { FLit::True } else { FLit::False })
             .collect();
         for l in 0..d {
             let nxt: Vec<FLit> = (0..N).map(|_| FLit::Lit(sat.new_var())).collect();
@@ -387,12 +293,9 @@ pub fn run_avx512_1reg(cfg: &Avx512OneRegConfig) -> Option<Vec<Avx512MaskLayer>>
         0x000Fu64, 0x00F0, 0x0F00, 0xF000, 0x00FF, 0xFF00, 0x0F0F, 0xF0F0, 0x0001, 0x0010, 0x0100,
         0x1000, 0xFFFE, 0xFFEF, 0xFEFF, 0xEFFF,
     ];
-    let mut rng = 0x1234_5678_9abc_def0u64;
+    let mut rng = Rng::new(0x1234_5678_9abc_def0);
     for _ in 0..36 {
-        rng ^= rng << 13;
-        rng ^= rng >> 7;
-        rng ^= rng << 17;
-        let x = rng & 0xFFFF;
+        let x = rng.next() & 0xFFFF;
         if x != 0 && x != 0xFFFF {
             seeds.push(x);
         }
@@ -403,70 +306,54 @@ pub fn run_avx512_1reg(cfg: &Avx512OneRegConfig) -> Option<Vec<Avx512MaskLayer>>
         add_example(&mut sat, x);
     }
 
-    loop {
-        let elapsed = t0.elapsed().as_millis() as u64;
-        if elapsed >= cfg.timeout_sec * 1000 {
-            return None;
-        }
-        sat.set_timeout_ms((cfg.timeout_sec * 1000 - elapsed).max(10));
-        if sat.solve() != 10 {
-            return None;
-        }
-        let mut layers = Vec::with_capacity(d);
-        let mut flat = Vec::new();
-        for layer_g in g.iter().take(d) {
-            let mut ly = Vec::new();
-            for (i, row) in layer_g.iter().enumerate() {
-                for (j, &gv) in row.iter().enumerate() {
-                    if i != j && sat.val_true(gv) {
-                        ly.push((i, j));
-                        flat.push((i, j));
+    match cegis_loop(
+        &mut sat,
+        deadline,
+        |sat| {
+            let mut layers = Vec::with_capacity(d);
+            let mut flat = Vec::new();
+            for layer_g in g.iter().take(d) {
+                let mut ly = Vec::new();
+                for (i, row) in layer_g.iter().enumerate() {
+                    for (j, &gv) in row.iter().enumerate() {
+                        if i != j && sat.val_true(gv) {
+                            ly.push((i, j));
+                            flat.push((i, j));
+                        }
                     }
                 }
+                layers.push(ly);
             }
-            layers.push(ly);
-        }
-        let cex = find_counterexamples(N, cfg.task, &flat, 0, 16);
-        if cex.is_empty() {
+            (layers, flat)
+        },
+        |(_, flat)| {
+            let rem_ms = deadline.saturating_duration_since(Instant::now()).as_millis().max(1) as u64;
+            find_counterexamples_outcome(N, cfg.task, flat, 0, 16, rem_ms)
+        },
+        add_example,
+    ) {
+        SatOutcome::Sat((layers, _)) => {
             let analyzed = analyze_avx512_1x16_layers(cfg.task, &layers);
             if let Some(ref p) = cfg.out_path {
                 save_avx512_1x16_json(Path::new(p), cfg.task, &analyzed);
             }
-            return Some(analyzed);
+            SatOutcome::Sat(analyzed)
         }
-        for &x in &cex {
-            add_example(&mut sat, x);
-        }
+        SatOutcome::Unsat => SatOutcome::Unsat,
+        SatOutcome::Timeout => SatOutcome::Timeout,
     }
 }
 
 fn save_avx512_1x16_json(path: &Path, task: CrossbarTask, layers: &[Avx512MaskLayer]) {
-    if let Some(parent) = path.parent() {
-        let _ = fs::create_dir_all(parent);
-    }
     let n_cross = layers.iter().filter(|l| l.kind != "vpshufd").count();
-    let half_layers = layers
-        .iter()
-        .filter(|l| l.k_min == 0 || l.k_max == 0)
-        .count();
+    let half_layers = layers.iter().filter(|l| l.k_min == 0 || l.k_max == 0).count();
     let total_ces: usize = layers.iter().map(|l| l.ces.len()).sum();
-    let mut s = String::new();
-    s.push_str("{\n");
-    s.push_str("  \"model\": \"avx512-1reg-masked\",\n");
-    s.push_str("  \"isa\": \"AVX-512\",\n");
-    s.push_str("  \"lanes\": 16,\n  \"n\": 16,\n");
-    s.push_str(&format!("  \"task\": \"{}\",\n", task.label()));
-    s.push_str(&format!("  \"depth\": {},\n", layers.len()));
-    s.push_str(&format!("  \"cross_128b\": {n_cross},\n"));
-    s.push_str(&format!(
-        "  \"intra_vpshufd\": {},\n",
+    let mut s = format!(
+        "{{\n  \"model\": \"avx512-1reg-masked\",\n  \"isa\": \"AVX-512\",\n  \"lanes\": 16,\n  \"n\": 16,\n  \"task\": \"{}\",\n  \"depth\": {},\n  \"cross_128b\": {n_cross},\n  \"intra_vpshufd\": {},\n  \"blends\": 0,\n  \"masked_half_layers\": {half_layers},\n  \"ces\": {total_ces},\n  \"verified\": \"exhaustive_2_16\",\n  \"layers\": [\n",
+        task.label(),
+        layers.len(),
         layers.len() - n_cross
-    ));
-    s.push_str("  \"blends\": 0,\n");
-    s.push_str(&format!("  \"masked_half_layers\": {half_layers},\n"));
-    s.push_str(&format!("  \"ces\": {total_ces},\n"));
-    s.push_str("  \"verified\": \"exhaustive_2_16\",\n");
-    s.push_str("  \"layers\": [\n");
+    );
     for (li, ly) in layers.iter().enumerate() {
         let pairs: Vec<String> = ly.ces.iter().map(|&(a, b)| format!("[{a},{b}]")).collect();
         let comma = if li + 1 < layers.len() { "," } else { "" };
@@ -476,14 +363,13 @@ fn save_avx512_1x16_json(path: &Path, task: CrossbarTask, layers: &[Avx512MaskLa
         ));
     }
     s.push_str("  ]\n}\n");
-    fs::write(path, s).expect("failed to write avx512-1reg JSON");
+    write_file_creating_parents(path, &s).expect("failed to write avx512-1reg JSON");
 }
 
 // ============================================================================
-// TRACK 2: ARM64 NEON Exact Register-Bus Synthesizer (`NEON_2x4` & `NEON_4x4`)
+// TRACK 2: ARM64 NEON Exact Register-Bus Synthesizer (`NEON_2x4`)
 // ============================================================================
 
-/// Exact AArch64 NEON 4x32-bit 2-register permute primitive (0, 1, or 2 permute instructions).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NeonOp8 {
     pub name: &'static str,
@@ -491,88 +377,23 @@ pub struct NeonOp8 {
     pub perm: [usize; 8],
 }
 
-/// Complete catalog of exact AArch64 NEON permute primitives on `(r0[0..3], r1[0..3])`.
 pub const NEON_OPS_8: [NeonOp8; 16] = [
-    NeonOp8 {
-        name: "id",
-        cost: 0,
-        perm: [0, 1, 2, 3, 4, 5, 6, 7],
-    },
-    NeonOp8 {
-        name: "r1_rev64",
-        cost: 1,
-        perm: [0, 1, 2, 3, 5, 4, 7, 6],
-    },
-    NeonOp8 {
-        name: "r1_ext1",
-        cost: 1,
-        perm: [0, 1, 2, 3, 5, 6, 7, 4],
-    },
-    NeonOp8 {
-        name: "r1_ext2",
-        cost: 1,
-        perm: [0, 1, 2, 3, 6, 7, 4, 5],
-    },
-    NeonOp8 {
-        name: "r1_ext3",
-        cost: 1,
-        perm: [0, 1, 2, 3, 7, 4, 5, 6],
-    },
-    NeonOp8 {
-        name: "r0_rev64",
-        cost: 1,
-        perm: [1, 0, 3, 2, 4, 5, 6, 7],
-    },
-    NeonOp8 {
-        name: "r0_ext1",
-        cost: 1,
-        perm: [1, 2, 3, 0, 4, 5, 6, 7],
-    },
-    NeonOp8 {
-        name: "r0_ext2",
-        cost: 1,
-        perm: [2, 3, 0, 1, 4, 5, 6, 7],
-    },
-    NeonOp8 {
-        name: "r0_ext3",
-        cost: 1,
-        perm: [3, 0, 1, 2, 4, 5, 6, 7],
-    },
-    NeonOp8 {
-        name: "trn32",
-        cost: 2,
-        perm: [0, 4, 2, 6, 1, 5, 3, 7],
-    },
-    NeonOp8 {
-        name: "zip32",
-        cost: 2,
-        perm: [0, 4, 1, 5, 2, 6, 3, 7],
-    },
-    NeonOp8 {
-        name: "uzp32",
-        cost: 2,
-        perm: [0, 2, 4, 6, 1, 3, 5, 7],
-    },
-    NeonOp8 {
-        name: "trn64",
-        cost: 2,
-        perm: [0, 1, 4, 5, 2, 3, 6, 7],
-    },
-    NeonOp8 {
-        name: "ext1",
-        cost: 2,
-        perm: [1, 2, 3, 4, 5, 6, 7, 0],
-    },
-    NeonOp8 {
-        name: "ext2",
-        cost: 2,
-        perm: [2, 3, 4, 5, 6, 7, 0, 1],
-    },
-    NeonOp8 {
-        name: "ext3",
-        cost: 2,
-        perm: [3, 4, 5, 6, 7, 0, 1, 2],
-    },
+    NeonOp8 { name: "id", cost: 0, perm: [0, 1, 2, 3, 4, 5, 6, 7] },
+    NeonOp8 { name: "r1_rev64", cost: 1, perm: [0, 1, 2, 3, 5, 4, 7, 6] },
+    NeonOp8 { name: "r1_ext1", cost: 1, perm: [0, 1, 2, 3, 5, 6, 7, 4] },
+    NeonOp8 { name: "r1_ext2", cost: 1, perm: [0, 1, 2, 3, 6, 7, 4, 5] },
+    NeonOp8 { name: "r1_ext3", cost: 1, perm: [0, 1, 2, 3, 7, 4, 5, 6] },
+    NeonOp8 { name: "r0_rev64", cost: 1, perm: [1, 0, 3, 2, 4, 5, 6, 7] },
+    NeonOp8 { name: "r0_ext1", cost: 1, perm: [1, 2, 3, 0, 4, 5, 6, 7] },
+    NeonOp8 { name: "r0_ext2", cost: 1, perm: [2, 3, 0, 1, 4, 5, 6, 7] },
+    NeonOp8 { name: "r0_ext3", cost: 1, perm: [3, 0, 1, 2, 4, 5, 6, 7] },
+    NeonOp8 { name: "trn32", cost: 2, perm: [0, 4, 2, 6, 1, 5, 3, 7] },
+    NeonOp8 { name: "zip32", cost: 2, perm: [0, 4, 1, 5, 2, 6, 3, 7] },
+    NeonOp8 { name: "uzp32", cost: 2, perm: [0, 2, 4, 6, 1, 3, 5, 7] },
+    NeonOp8 { name: "trn64", cost: 2, perm: [0, 1, 4, 5, 2, 3, 6, 7] },
+    NeonOp8 { name: "ext1", cost: 2, perm: [1, 2, 3, 4, 5, 6, 7, 0] },
+    NeonOp8 { name: "ext2", cost: 2, perm: [2, 3, 4, 5, 6, 7, 0, 1] },
+    NeonOp8 { name: "ext3", cost: 2, perm: [3, 4, 5, 6, 7, 0, 1, 2] },
 ];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -589,51 +410,48 @@ pub struct Neon2x4Config {
     pub out_path: Option<String>,
 }
 
-/// Exhaustively verifies a zero-blend `NEON_2x4` schedule across all `2^8 = 256` binary inputs.
+/// Exhaustively verifies a zero-blend `NEON_2x4` schedule across all `2^8 = 256` inputs (SWAR!).
 pub fn verify_neon_2x4_exhaustive(task: CrossbarTask, plan: &[Neon2x4Step]) -> Vec<u64> {
-    let mut bad = Vec::new();
-    for x in 0..256u64 {
-        let mut cur = x;
-        for st in plan {
-            let perm = &NEON_OPS_8[st.op_idx].perm;
-            let mut p = 0u64;
-            for (i, &src) in perm.iter().enumerate() {
-                if ((cur >> src) & 1) != 0 {
-                    p |= 1u64 << i;
+    scan_exhaustive_64(
+        8,
+        16,
+        |inp, out| {
+            out[..8].copy_from_slice(&inp[..8]);
+            let mut p = [0u64; 8];
+            for st in plan {
+                let perm = &NEON_OPS_8[st.op_idx].perm;
+                for i in 0..8 {
+                    p[i] = out[perm[i]];
+                }
+                if st.minmax {
+                    for i in 0..4 {
+                        let (a, b) = (p[i], p[i + 4]);
+                        out[i] = a & b;
+                        out[i + 4] = a | b;
+                    }
+                } else {
+                    out[..8].copy_from_slice(&p);
                 }
             }
-            if st.minmax {
-                let mut nxt = 0u64;
-                for i in 0..4 {
-                    let a = (p >> i) & 1;
-                    let b = (p >> (i + 4)) & 1;
-                    if (a & b) != 0 {
-                        nxt |= 1u64 << i;
-                    }
-                    if (a | b) != 0 {
-                        nxt |= 1u64 << (i + 4);
-                    }
-                }
-                cur = nxt;
-            } else {
-                cur = p;
-            }
-        }
-        if !task.check_output(8, x, cur) {
-            bad.push(x);
-            if bad.len() >= 16 {
-                break;
-            }
-        }
-    }
-    bad
+        },
+        |inp, out| task.check_bad_64(8, inp, out),
+    )
 }
 
 /// Synthesizes or proves UNSAT a zero-blend `NEON_2x4` register-bus network.
-pub fn run_neon_2x4(cfg: &Neon2x4Config) -> Option<Vec<Neon2x4Step>> {
+pub fn run_neon_2x4(cfg: &Neon2x4Config) -> SatOutcome<Vec<Neon2x4Step>> {
     const N: usize = 8;
     const M: usize = NEON_OPS_8.len();
-    let t0 = Instant::now();
+    cfg.task.validate(N);
+    if cfg.steps == 0 {
+        return if verify_neon_2x4_exhaustive(cfg.task, &[]).is_empty() {
+            SatOutcome::Sat(Vec::new())
+        } else {
+            SatOutcome::Unsat
+        };
+    }
+
+    let deadline = Instant::now() + Duration::from_secs(cfg.timeout_sec);
     let mut sat = Sat::new(cfg.timeout_sec * 1000);
 
     let mut sel = vec![vec![0i32; M]; cfg.steps];
@@ -641,14 +459,13 @@ pub fn run_neon_2x4(cfg: &Neon2x4Config) -> Option<Vec<Neon2x4Step>> {
     let mut cost_bits = Vec::with_capacity(cfg.steps * 2);
 
     for t in 0..cfg.steps {
-        for slot in sel[t].iter_mut() {
+        for slot in &mut sel[t] {
             *slot = sat.new_var();
         }
         sat.encode_exactly_one(&sel[t]);
         cmp[t] = sat.new_var();
 
-        let c1 = sat.new_var();
-        let c2 = sat.new_var();
+        let (c1, c2) = (sat.new_var(), sat.new_var());
         for (m, op) in NEON_OPS_8.iter().enumerate() {
             match op.cost {
                 0 => {
@@ -669,110 +486,95 @@ pub fn run_neon_2x4(cfg: &Neon2x4Config) -> Option<Vec<Neon2x4Step>> {
         cost_bits.push(c2);
         sat.add_clause(&[-sel[t][0], cmp[t]]);
     }
-    // WLOG step 0 is free vertical minmax (`id` + `cmp`).
     sat.add_clause(&[sel[0][0]]);
     sat.add_clause(&[cmp[0]]);
     sat.encode_at_most_k(&cost_bits, cfg.max_perms);
 
     let add_example = |sat: &mut Sat, x: u64| {
         let mut cur: Vec<FLit> = (0..N)
-            .map(|i| {
-                if ((x >> i) & 1) != 0 {
-                    FLit::True
-                } else {
-                    FLit::False
-                }
-            })
+            .map(|i| if ((x >> i) & 1) != 0 { FLit::True } else { FLit::False })
             .collect();
         for t in 0..cfg.steps {
-            let p: Vec<FLit> = (0..N).map(|_| FLit::Lit(sat.new_var())).collect();
-            for (m, op) in NEON_OPS_8.iter().enumerate() {
-                let sv = FLit::Lit(sel[t][m]);
-                for i in 0..N {
-                    sat.encode_imp_eq(sv, p[i], cur[op.perm[i]]);
+            let p: Vec<FLit> = if t == 0 {
+                cur.clone()
+            } else {
+                let pv: Vec<FLit> = (0..N).map(|_| FLit::Lit(sat.new_var())).collect();
+                for (m, op) in NEON_OPS_8.iter().enumerate() {
+                    let sv = FLit::Lit(sel[t][m]);
+                    for i in 0..N {
+                        sat.encode_imp_eq(sv, pv[i], cur[op.perm[i]]);
+                    }
                 }
-            }
+                pv
+            };
             let mut nxt = vec![FLit::False; N];
-            let cv = FLit::Lit(cmp[t]);
-            for i in 0..4 {
-                let a = p[i];
-                let b = p[i + 4];
-                let lo = sat.mk_and(a, b);
-                let hi = sat.mk_or(a, b);
-                let n0 = FLit::Lit(sat.new_var());
-                let n1 = FLit::Lit(sat.new_var());
-                sat.encode_imp_eq(cv, n0, lo);
-                sat.encode_imp_eq(cv, n1, hi);
-                sat.encode_imp_eq(cv.neg(), n0, a);
-                sat.encode_imp_eq(cv.neg(), n1, b);
-                nxt[i] = n0;
-                nxt[i + 4] = n1;
+            if t == 0 {
+                for i in 0..4 {
+                    nxt[i] = sat.mk_and(p[i], p[i + 4]);
+                    nxt[i + 4] = sat.mk_or(p[i], p[i + 4]);
+                }
+            } else {
+                let cv = FLit::Lit(cmp[t]);
+                for i in 0..4 {
+                    let (a, b) = (p[i], p[i + 4]);
+                    if a == b {
+                        nxt[i] = a;
+                        nxt[i + 4] = b;
+                    } else {
+                        let (n0, n1) = (FLit::Lit(sat.new_var()), FLit::Lit(sat.new_var()));
+                        sat.encode_imp_and(cv, n0, a, b);
+                        sat.encode_imp_or(cv, n1, a, b);
+                        sat.encode_imp_eq(cv.neg(), n0, a);
+                        sat.encode_imp_eq(cv.neg(), n1, b);
+                        nxt[i] = n0;
+                        nxt[i + 4] = n1;
+                    }
+                }
             }
             cur = nxt;
         }
         cfg.task.encode_postcond(N, sat, x, &cur);
     };
 
-    let seeds: [u64; 24] = [
+    const SEEDS: [u64; 24] = [
         0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x0F, 0xF0, 0x33, 0xCC, 0x55, 0xAA, 0x3C,
         0xC3, 0x07, 0xE0, 0x1C, 0x70, 0xFE, 0xEF, 0xBF, 0x7F,
     ];
-    for &x in &seeds {
+    for &x in &SEEDS {
         add_example(&mut sat, x);
     }
 
-    loop {
-        let elapsed = t0.elapsed().as_millis() as u64;
-        if elapsed >= cfg.timeout_sec * 1000 {
-            return None;
-        }
-        sat.set_timeout_ms((cfg.timeout_sec * 1000 - elapsed).max(10));
-        if sat.solve() != 10 {
-            return None;
-        }
-        let mut plan = Vec::with_capacity(cfg.steps);
-        for t in 0..cfg.steps {
-            let op_idx = (0..M).find(|&m| sat.val_true(sel[t][m])).unwrap_or(0);
-            plan.push(Neon2x4Step {
-                op_idx,
-                minmax: sat.val_true(cmp[t]),
-            });
-        }
-        let bad = verify_neon_2x4_exhaustive(cfg.task, &plan);
-        if bad.is_empty() {
-            if let Some(ref p) = cfg.out_path {
-                save_neon_2x4_json(Path::new(p), cfg.task, &plan);
-            }
-            return Some(plan);
-        }
-        for &x in &bad {
-            add_example(&mut sat, x);
+    let out = cegis_loop(
+        &mut sat,
+        deadline,
+        |sat| {
+            (0..cfg.steps)
+                .map(|t| Neon2x4Step {
+                    op_idx: (0..M).find(|&m| sat.val_true(sel[t][m])).unwrap_or(0),
+                    minmax: sat.val_true(cmp[t]),
+                })
+                .collect::<Vec<_>>()
+        },
+        |plan| Ok(verify_neon_2x4_exhaustive(cfg.task, plan)),
+        add_example,
+    );
+    if let SatOutcome::Sat(ref plan) = out {
+        if let Some(ref p) = cfg.out_path {
+            save_neon_2x4_json(Path::new(p), cfg.task, plan);
         }
     }
+    out
 }
 
 fn save_neon_2x4_json(path: &Path, task: CrossbarTask, plan: &[Neon2x4Step]) {
-    if let Some(parent) = path.parent() {
-        let _ = fs::create_dir_all(parent);
-    }
     let tot_p: usize = plan.iter().map(|s| NEON_OPS_8[s.op_idx].cost).sum();
-    let tot_cmp: usize = plan.iter().filter(|s| s.minmax).count();
-    let mut s = String::new();
-    s.push_str("{\n");
-    s.push_str("  \"model\": \"neon-2x4-bus\",\n");
-    s.push_str("  \"isa\": \"ARM64_NEON\",\n");
-    s.push_str("  \"lanes\": 4,\n  \"regs\": 2,\n  \"n\": 8,\n");
-    s.push_str(&format!("  \"task\": \"{}\",\n", task.label()));
-    s.push_str(&format!("  \"steps_count\": {},\n", plan.len()));
-    s.push_str(&format!("  \"neon_perm_insns\": {tot_p},\n"));
-    s.push_str(&format!("  \"minmax_rounds\": {tot_cmp},\n"));
-    s.push_str("  \"blends\": 0,\n");
-    s.push_str(&format!(
-        "  \"total_vector_insns\": {},\n",
+    let tot_cmp = plan.iter().filter(|s| s.minmax).count();
+    let mut s = format!(
+        "{{\n  \"model\": \"neon-2x4-bus\",\n  \"isa\": \"ARM64_NEON\",\n  \"lanes\": 4,\n  \"regs\": 2,\n  \"n\": 8,\n  \"task\": \"{}\",\n  \"steps_count\": {},\n  \"neon_perm_insns\": {tot_p},\n  \"minmax_rounds\": {tot_cmp},\n  \"blends\": 0,\n  \"total_vector_insns\": {},\n  \"verified\": \"exhaustive_2_8\",\n  \"steps\": [\n",
+        task.label(),
+        plan.len(),
         tot_p + 2 * tot_cmp
-    ));
-    s.push_str("  \"verified\": \"exhaustive_2_8\",\n");
-    s.push_str("  \"steps\": [\n");
+    );
     for (t, st) in plan.iter().enumerate() {
         let op = &NEON_OPS_8[st.op_idx];
         let comma = if t + 1 < plan.len() { "," } else { "" };
@@ -782,54 +584,7 @@ fn save_neon_2x4_json(path: &Path, task: CrossbarTask, plan: &[Neon2x4Step]) {
         ));
     }
     s.push_str("  ]\n}\n");
-    fs::write(path, s).expect("failed to write neon-2x4 JSON");
-}
-
-/// Applies free zero-blend vertical 4-element column sort across 4 NEON registers (`r0..r3`).
-#[cfg(test)]
-#[inline]
-pub fn apply_neon_col_sort4_u64(mut x: u64) -> u64 {
-    const CE4: [(usize, usize); 5] = [(0, 2), (1, 3), (0, 1), (2, 3), (1, 2)];
-    for col in 0..4 {
-        for &(a, b) in &CE4 {
-            let wa = a * 4 + col;
-            let wb = b * 4 + col;
-            if ((x >> wa) & 1) > ((x >> wb) & 1) {
-                x ^= (1u64 << wa) | (1u64 << wb);
-            }
-        }
-    }
-    x
-}
-
-/// Verifies a zero-blend `NEON_4x4` schedule (alternating `col_sort4` + exact 16-lane NEON permutes)
-/// across all `2^16 = 65536` inputs.
-#[cfg(test)]
-pub fn verify_neon_4x4_exhaustive(task: CrossbarTask, perms: &[([usize; 16], bool)]) -> Vec<u64> {
-    let mut bad = Vec::new();
-    for x in 0..65536u64 {
-        let mut cur = apply_neon_col_sort4_u64(x);
-        for &(perm, do_cmp) in perms {
-            let mut p = 0u64;
-            for (i, &src) in perm.iter().enumerate() {
-                if ((cur >> src) & 1) != 0 {
-                    p |= 1u64 << i;
-                }
-            }
-            cur = if do_cmp {
-                apply_neon_col_sort4_u64(p)
-            } else {
-                p
-            };
-        }
-        if !task.check_output(16, x, cur) {
-            bad.push(x);
-            if bad.len() >= 16 {
-                break;
-            }
-        }
-    }
-    bad
+    write_file_creating_parents(path, &s).expect("failed to write neon-2x4 JSON");
 }
 
 // ============================================================================
@@ -846,19 +601,14 @@ pub fn build_zero_blend_cayley_4x8_topk8_ces() -> Vec<(usize, usize)> {
     let mut ces = Vec::with_capacity(240);
     let mut w: [usize; 32] = std::array::from_fn(|i| i);
 
-    // Round 0: free vertical col_sort4 across (r0, r1, r2, r3)
     for &(a, b) in &CE4 {
         for i in 0..8 {
             ces.push((w[a * 8 + i], w[b * 8 + i]));
         }
     }
-    // Rounds 1..7: Z_2 x Z_4 Cayley step on r0 ONLY + 3 vertical bubble min/max pairs!
     for t in 1..8 {
         let p = if t == 4 { &SWAP128 } else { &ROT1_INTRA };
-        let mut nw = [0usize; 8];
-        for i in 0..8 {
-            nw[i] = w[p[i]];
-        }
+        let nw: [usize; 8] = std::array::from_fn(|i| w[p[i]]);
         w[..8].copy_from_slice(&nw);
         for r in 1..=3 {
             for i in 0..8 {
@@ -873,61 +623,26 @@ pub fn build_zero_blend_cayley_4x8_topk8_ces() -> Vec<(usize, usize)> {
 /// and `Sorted(8) + Unsorted(8) -> SortedTop-8` (9 shfl, 2 cross) networks.
 pub fn build_stream_avx2_sorted8_plus_8(sorted_output: bool) -> Vec<(usize, usize)> {
     let mut ces = vec![
-        // Sort r1 (lanes 8..15) descending: 5 vpshufd + 1 vpermd = 6 shuffles!
-        (10, 8),
-        (11, 9),
-        (14, 12),
-        (15, 13),
-        (9, 8),
-        (11, 10),
-        (13, 12),
-        (15, 14),
-        (10, 9),
-        (14, 13),
-        (15, 8),
-        (14, 9),
-        (13, 10),
-        (12, 11),
-        (10, 8),
-        (11, 9),
-        (14, 12),
-        (15, 13),
-        (9, 8),
-        (11, 10),
-        (13, 12),
-        (15, 14),
-        // Free vertical vpminsd(r0, r1): 0 shuffles, 0 blends!
-        (0, 8),
-        (1, 9),
-        (2, 10),
-        (3, 11),
-        (4, 12),
-        (5, 13),
-        (6, 14),
-        (7, 15),
+        (10, 8), (11, 9), (14, 12), (15, 13),
+        (9, 8), (11, 10), (13, 12), (15, 14),
+        (10, 9), (14, 13),
+        (15, 8), (14, 9), (13, 10), (12, 11),
+        (10, 8), (11, 9), (14, 12), (15, 13),
+        (9, 8), (11, 10), (13, 12), (15, 14),
+        (0, 8), (1, 9), (2, 10), (3, 11), (4, 12), (5, 13), (6, 14), (7, 15),
     ];
     if sorted_output {
-        // Bitonic-8 sort on r0 (1 vperm2i128 + 2 vpshufd = 3 shuffles -> 9 total!)
         ces.extend_from_slice(&[
-            (0, 4),
-            (1, 5),
-            (2, 6),
-            (3, 7),
-            (0, 2),
-            (1, 3),
-            (4, 6),
-            (5, 7),
-            (0, 1),
-            (2, 3),
-            (4, 5),
-            (6, 7),
+            (0, 4), (1, 5), (2, 6), (3, 7),
+            (0, 2), (1, 3), (4, 6), (5, 7),
+            (0, 1), (2, 3), (4, 5), (6, 7),
         ]);
     }
     ces
 }
 
 // ============================================================================
-// TRACK 4: AlphaDev-Plus Scalar Branchless Half-CE (`2F + H`) & Monotone DAG
+// TRACK 4: AlphaDev-Plus Scalar Branchless Half-CE (`2F + H`)
 // ============================================================================
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -949,32 +664,12 @@ pub struct HalfCeAnalysis {
 
 /// Exact backwards dead-wire Half-CE liveness analysis computing `2F + H` scalar `min`/`max` ops.
 pub fn analyze_half_ce(n: usize, task: CrossbarTask, ces: &[(usize, usize)]) -> HalfCeAnalysis {
-    let mut live = vec![false; n];
-    match task {
-        CrossbarTask::Sort => live.fill(true),
-        CrossbarTask::TopK(k) | CrossbarTask::SortedTopK(k) => {
-            for slot in live.iter_mut().take(k) {
-                *slot = true;
-            }
-        }
-        CrossbarTask::Median => {
-            let m = n / 2;
-            if n % 2 == 1 {
-                live[m] = true;
-            } else {
-                live[m - 1] = true;
-                live[m] = true;
-            }
-        }
-    }
-
+    let mut live = task_live_outputs(n, task);
     let mut modes = vec![HalfCeMode::Dead; ces.len()];
-    let mut full_ces = 0usize;
-    let mut half_ces = 0usize;
+    let (mut full_ces, mut half_ces) = (0usize, 0usize);
     for k in (0..ces.len()).rev() {
         let (a, b) = ces[k];
-        let la = live[a];
-        let lb = live[b];
+        let (la, lb) = (live[a], live[b]);
         modes[k] = match (la, lb) {
             (true, true) => {
                 full_ces += 1;
@@ -1031,10 +726,12 @@ pub struct HalfCeConfig {
 }
 
 /// Synthesizes or proves UNSAT a layered comparator network with exact `2F + H <= max_ops`.
-pub fn run_half_ce_layered(cfg: &HalfCeConfig) -> Option<(Vec<(usize, usize)>, HalfCeAnalysis)> {
-    let n = cfg.n;
-    let d = cfg.depth;
-    let t0 = Instant::now();
+pub fn run_half_ce_layered(
+    cfg: &HalfCeConfig,
+) -> SatOutcome<(Vec<(usize, usize)>, HalfCeAnalysis)> {
+    let (n, d) = (cfg.n, cfg.depth);
+    cfg.task.validate(n);
+    let deadline = Instant::now() + Duration::from_secs(cfg.timeout_sec);
     let mut sat = Sat::new(cfg.timeout_sec * 1000);
 
     let mut g = vec![vec![vec![0i32; n]; n]; d];
@@ -1047,20 +744,9 @@ pub fn run_half_ce_layered(cfg: &HalfCeConfig) -> Option<(Vec<(usize, usize)>, H
             *slot = sat.new_var();
         }
     }
+    let out_live = task_live_outputs(n, cfg.task);
     for (w, &lv) in live[d].iter().enumerate() {
-        let is_out = match cfg.task {
-            CrossbarTask::Sort => true,
-            CrossbarTask::TopK(k) | CrossbarTask::SortedTopK(k) => w < k,
-            CrossbarTask::Median => {
-                let m = n / 2;
-                if n % 2 == 1 {
-                    w == m
-                } else {
-                    w == m - 1 || w == m
-                }
-            }
-        };
-        sat.add_clause(&[if is_out { lv } else { -lv }]);
+        sat.add_clause(&[if out_live[w] { lv } else { -lv }]);
     }
 
     for l in 0..d {
@@ -1086,8 +772,7 @@ pub fn run_half_ce_layered(cfg: &HalfCeConfig) -> Option<(Vec<(usize, usize)>, H
             sat.add_clause(&[used, idle[l][w], -live[l + 1][w]]);
             op_bits.push(used);
 
-            sat.add_clause(&[-idle[l][w], -live[l][w], live[l + 1][w]]);
-            sat.add_clause(&[-idle[l][w], live[l][w], -live[l + 1][w]]);
+            sat.encode_imp_eq(FLit::Lit(idle[l][w]), FLit::Lit(live[l][w]), FLit::Lit(live[l + 1][w]));
         }
         for a in 0..n {
             for b in (a + 1)..n {
@@ -1105,13 +790,7 @@ pub fn run_half_ce_layered(cfg: &HalfCeConfig) -> Option<(Vec<(usize, usize)>, H
 
     let add_example = |sat: &mut Sat, x: u64| {
         let mut cur: Vec<FLit> = (0..n)
-            .map(|w| {
-                if ((x >> w) & 1) != 0 {
-                    FLit::True
-                } else {
-                    FLit::False
-                }
-            })
+            .map(|w| if ((x >> w) & 1) != 0 { FLit::True } else { FLit::False })
             .collect();
         for l in 0..d {
             let nxt: Vec<FLit> = (0..n).map(|_| FLit::Lit(sat.new_var())).collect();
@@ -1129,19 +808,14 @@ pub fn run_half_ce_layered(cfg: &HalfCeConfig) -> Option<(Vec<(usize, usize)>, H
         cfg.task.encode_postcond(n, sat, x, &cur);
     };
 
-    let mask = (1u64 << n) - 1;
+    let mask = low_mask_u64(n);
     let mut seeds = Vec::new();
     if n <= 6 {
-        for x in 1..mask {
-            seeds.push(x);
-        }
+        seeds.extend(1..mask);
     } else {
-        let mut rng = 0x1357_9bdf_2468_ace0u64;
+        let mut rng = Rng::new(0x1357_9bdf_2468_ace0);
         for _ in 0..48 {
-            rng ^= rng << 13;
-            rng ^= rng >> 7;
-            rng ^= rng << 17;
-            let x = rng & mask;
+            let x = rng.next() & mask;
             if x != 0 && x != mask {
                 seeds.push(x);
             }
@@ -1157,27 +831,29 @@ pub fn run_half_ce_layered(cfg: &HalfCeConfig) -> Option<(Vec<(usize, usize)>, H
         add_example(&mut sat, x);
     }
 
-    loop {
-        let elapsed = t0.elapsed().as_millis() as u64;
-        if elapsed >= cfg.timeout_sec * 1000 {
-            return None;
-        }
-        sat.set_timeout_ms((cfg.timeout_sec * 1000 - elapsed).max(10));
-        if sat.solve() != 10 {
-            return None;
-        }
-        let mut ces = Vec::new();
-        for layer_g in g.iter().take(d) {
-            for (a, row) in layer_g.iter().enumerate().take(n) {
-                for (b, &gv) in row.iter().enumerate().take(n).skip(a + 1) {
-                    if sat.val_true(gv) {
-                        ces.push((a, b));
+    match cegis_loop(
+        &mut sat,
+        deadline,
+        |sat| {
+            let mut ces = Vec::new();
+            for layer_g in g.iter().take(d) {
+                for (a, row) in layer_g.iter().enumerate().take(n) {
+                    for (b, &gv) in row.iter().enumerate().take(n).skip(a + 1) {
+                        if sat.val_true(gv) {
+                            ces.push((a, b));
+                        }
                     }
                 }
             }
-        }
-        let cex = find_counterexamples(n, cfg.task, &ces, 0, 16);
-        if cex.is_empty() {
+            ces
+        },
+        |ces| {
+            let rem_ms = deadline.saturating_duration_since(Instant::now()).as_millis().max(1) as u64;
+            find_counterexamples_outcome(n, cfg.task, ces, 0, 16, rem_ms)
+        },
+        add_example,
+    ) {
+        SatOutcome::Sat(ces) => {
             let st0 = analyze_half_ce(n, cfg.task, &ces);
             let clean: Vec<(usize, usize)> = ces
                 .into_iter()
@@ -1188,11 +864,10 @@ pub fn run_half_ce_layered(cfg: &HalfCeConfig) -> Option<(Vec<(usize, usize)>, H
             if let Some(ref p) = cfg.out_path {
                 save_half_ce_json(Path::new(p), n, cfg.task, &clean, &st);
             }
-            return Some((clean, st));
+            SatOutcome::Sat((clean, st))
         }
-        for &x in &cex {
-            add_example(&mut sat, x);
-        }
+        SatOutcome::Unsat => SatOutcome::Unsat,
+        SatOutcome::Timeout => SatOutcome::Timeout,
     }
 }
 
@@ -1203,21 +878,15 @@ fn save_half_ce_json(
     ces: &[(usize, usize)],
     st: &HalfCeAnalysis,
 ) {
-    if let Some(parent) = path.parent() {
-        let _ = fs::create_dir_all(parent);
-    }
-    let mut s = String::new();
-    s.push_str("{\n");
-    s.push_str("  \"model\": \"scalar-halfce\",\n");
-    s.push_str(&format!("  \"n\": {n},\n"));
-    s.push_str(&format!("  \"task\": \"{}\",\n", task.label()));
-    s.push_str(&format!("  \"ces\": {},\n", ces.len()));
-    s.push_str(&format!("  \"depth\": {},\n", st.depth));
-    s.push_str(&format!("  \"full_ces\": {},\n", st.full_ces));
-    s.push_str(&format!("  \"half_ces\": {},\n", st.half_ces));
-    s.push_str(&format!("  \"minmax_ops_2f_h\": {},\n", st.ops_2f_h));
-    s.push_str(&format!("  \"verified\": \"exhaustive_2_{n}\",\n"));
-    s.push_str("  \"ops\": [\n");
+    let mut s = format!(
+        "{{\n  \"model\": \"scalar-halfce\",\n  \"n\": {n},\n  \"task\": \"{}\",\n  \"ces\": {},\n  \"depth\": {},\n  \"full_ces\": {},\n  \"half_ces\": {},\n  \"minmax_ops_2f_h\": {},\n  \"verified\": \"exhaustive_2_{n}\",\n  \"ops\": [\n",
+        task.label(),
+        ces.len(),
+        st.depth,
+        st.full_ces,
+        st.half_ces,
+        st.ops_2f_h
+    );
     for (k, &(i, j)) in ces.iter().enumerate() {
         let mstr = match st.modes[k] {
             HalfCeMode::Full => "full",
@@ -1226,130 +895,148 @@ fn save_half_ce_json(
             HalfCeMode::Dead => "dead",
         };
         let comma = if k + 1 < ces.len() { "," } else { "" };
-        s.push_str(&format!(
-            "    {{\"i\": {i}, \"j\": {j}, \"mode\": \"{mstr}\"}}{comma}\n"
-        ));
+        s.push_str(&format!("    {{\"i\": {i}, \"j\": {j}, \"mode\": \"{mstr}\"}}{comma}\n"));
     }
     s.push_str("  ]\n}\n");
-    fs::write(path, s).expect("failed to write scalar-halfce JSON");
-}
-
-/// Gate in an unrestricted monotone `min`/`max` DAG for odd-`N` `Median(N)`.
-#[cfg(test)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct MonotoneGate {
-    pub a: usize,
-    pub b: usize,
-    pub is_max: bool,
-}
-
-/// Synthesizes or proves UNSAT an exact `num_gates` monotone `min`/`max` DAG for odd `Median(N)`.
-#[cfg(test)]
-pub fn run_monotone_median_dag(
-    n: usize,
-    num_gates: usize,
-    timeout_sec: u64,
-) -> Option<Vec<MonotoneGate>> {
-    assert!(n % 2 == 1, "monotone median DAG requires odd N");
-    let m = n / 2;
-    let t0 = Instant::now();
-    let mut sat = Sat::new(timeout_sec * 1000);
-
-    let mut is_max = Vec::with_capacity(num_gates);
-    let mut inp1 = Vec::with_capacity(num_gates);
-    let mut inp2 = Vec::with_capacity(num_gates);
-    for g in 0..num_gates {
-        let width = n + g;
-        is_max.push(sat.new_var());
-        let v1: Vec<i32> = (0..width).map(|_| sat.new_var()).collect();
-        let v2: Vec<i32> = (0..width).map(|_| sat.new_var()).collect();
-        sat.encode_exactly_one(&v1);
-        sat.encode_exactly_one(&v2);
-        for (u, &v1u) in v1.iter().enumerate().take(width) {
-            for &v2v in v2.iter().take(u + 1) {
-                sat.add_clause(&[-v1u, -v2v]);
-            }
-        }
-        inp1.push(v1);
-        inp2.push(v2);
-    }
-
-    let add_example = |sat: &mut Sat, x: u64| {
-        let mut val: Vec<FLit> = (0..n)
-            .map(|i| {
-                if ((x >> i) & 1) != 0 {
-                    FLit::True
-                } else {
-                    FLit::False
-                }
-            })
-            .collect();
-        for g in 0..num_gates {
-            let width = n + g;
-            let a = FLit::Lit(sat.new_var());
-            let b = FLit::Lit(sat.new_var());
-            for u in 0..width {
-                sat.encode_imp_eq(FLit::Lit(inp1[g][u]), a, val[u]);
-                sat.encode_imp_eq(FLit::Lit(inp2[g][u]), b, val[u]);
-            }
-            let out = FLit::Lit(sat.new_var());
-            let mx = FLit::Lit(is_max[g]);
-            sat.encode_imp_or(mx, out, a, b);
-            sat.encode_imp_and(mx.neg(), out, a, b);
-            val.push(out);
-        }
-        let target = *val.last().unwrap();
-        let ones = x.count_ones() as usize;
-        sat.add_fclause(&[if ones > m { target } else { target.neg() }]);
-    };
-
-    let total = 1u64 << n;
-    for x in 0..total {
-        let pc = x.count_ones() as usize;
-        if pc == m || pc == m + 1 {
-            add_example(&mut sat, x);
-        }
-    }
-
-    let elapsed = t0.elapsed().as_millis() as u64;
-    sat.set_timeout_ms((timeout_sec * 1000).saturating_sub(elapsed).max(10));
-    if sat.solve() != 10 {
-        return None;
-    }
-
-    let mut gates = Vec::with_capacity(num_gates);
-    for g in 0..num_gates {
-        let width = n + g;
-        let a = (0..width).find(|&u| sat.val_true(inp1[g][u])).unwrap();
-        let b = (0..width).find(|&v| sat.val_true(inp2[g][v])).unwrap();
-        gates.push(MonotoneGate {
-            a,
-            b,
-            is_max: sat.val_true(is_max[g]),
-        });
-    }
-
-    for x in 0..total {
-        let mut bits = x;
-        for (g, gate) in gates.iter().enumerate() {
-            let va = (bits >> gate.a) & 1;
-            let vb = (bits >> gate.b) & 1;
-            let o = if gate.is_max { va | vb } else { va & vb };
-            bits |= o << (n + g);
-        }
-        let out = ((bits >> (n + num_gates - 1)) & 1) != 0;
-        assert_eq!(out, (x.count_ones() as usize) > m);
-    }
-    Some(gates)
+    write_file_creating_parents(path, &s).expect("failed to write scalar-halfce JSON");
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    #[inline]
+    fn apply_neon_col_sort4_64(w: &mut [u64]) {
+        const CE4: [(usize, usize); 5] = [(0, 2), (1, 3), (0, 1), (2, 3), (1, 2)];
+        for col in 0..4 {
+            for &(a, b) in &CE4 {
+                let (wa, wb) = (a * 4 + col, b * 4 + col);
+                let (va, vb) = (w[wa], w[wb]);
+                w[wa] = va & vb;
+                w[wb] = va | vb;
+            }
+        }
+    }
+
+    fn verify_neon_4x4_exhaustive(task: CrossbarTask, perms: &[([usize; 16], bool)]) -> Vec<u64> {
+        scan_exhaustive_64(
+            16,
+            16,
+            |inp, out| {
+                out[..16].copy_from_slice(&inp[..16]);
+                apply_neon_col_sort4_64(&mut out[..16]);
+                let mut p = [0u64; 16];
+                for &(perm, do_cmp) in perms {
+                    for i in 0..16 {
+                        p[i] = out[perm[i]];
+                    }
+                    out[..16].copy_from_slice(&p);
+                    if do_cmp {
+                        apply_neon_col_sort4_64(&mut out[..16]);
+                    }
+                }
+            },
+            |inp, out| task.check_bad_64(16, inp, out),
+        )
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    struct MonotoneGate {
+        a: usize,
+        b: usize,
+        is_max: bool,
+    }
+
+    fn run_monotone_median_dag(
+        n: usize,
+        num_gates: usize,
+        timeout_sec: u64,
+    ) -> SatOutcome<Vec<MonotoneGate>> {
+        assert!(n % 2 == 1, "monotone median DAG requires odd N");
+        let m = n / 2;
+        let t0 = Instant::now();
+        let mut sat = Sat::new(timeout_sec * 1000);
+
+        let mut is_max = Vec::with_capacity(num_gates);
+        let mut inp1 = Vec::with_capacity(num_gates);
+        let mut inp2 = Vec::with_capacity(num_gates);
+        for g in 0..num_gates {
+            let width = n + g;
+            is_max.push(sat.new_var());
+            let v1: Vec<i32> = (0..width).map(|_| sat.new_var()).collect();
+            let v2: Vec<i32> = (0..width).map(|_| sat.new_var()).collect();
+            sat.encode_exactly_one(&v1);
+            sat.encode_exactly_one(&v2);
+            for (u, &v1u) in v1.iter().enumerate().take(width) {
+                for &v2v in v2.iter().take(u + 1) {
+                    sat.add_clause(&[-v1u, -v2v]);
+                }
+            }
+            inp1.push(v1);
+            inp2.push(v2);
+        }
+
+        let total = 1u64 << n;
+        for x in 0..total {
+            let pc = x.count_ones() as usize;
+            if pc != m && pc != m + 1 {
+                continue;
+            }
+            let mut val: Vec<FLit> = (0..n)
+                .map(|i| if ((x >> i) & 1) != 0 { FLit::True } else { FLit::False })
+                .collect();
+            for g in 0..num_gates {
+                let width = n + g;
+                let (a, b) = (FLit::Lit(sat.new_var()), FLit::Lit(sat.new_var()));
+                for u in 0..width {
+                    sat.encode_imp_eq(FLit::Lit(inp1[g][u]), a, val[u]);
+                    sat.encode_imp_eq(FLit::Lit(inp2[g][u]), b, val[u]);
+                }
+                let out = FLit::Lit(sat.new_var());
+                let mx = FLit::Lit(is_max[g]);
+                sat.encode_imp_or(mx, out, a, b);
+                sat.encode_imp_and(mx.neg(), out, a, b);
+                val.push(out);
+            }
+            let target = *val.last().unwrap();
+            sat.add_fclause(&[if pc > m { target } else { target.neg() }]);
+        }
+
+        let elapsed = t0.elapsed().as_millis() as u64;
+        sat.set_timeout_ms((timeout_sec * 1000).saturating_sub(elapsed).max(10));
+        match sat.solve() {
+            20 => return SatOutcome::Unsat,
+            10 => {}
+            _ => return SatOutcome::Timeout,
+        }
+
+        let mut gates = Vec::with_capacity(num_gates);
+        for g in 0..num_gates {
+            let width = n + g;
+            let a = (0..width).find(|&u| sat.val_true(inp1[g][u])).unwrap();
+            let b = (0..width).find(|&v| sat.val_true(inp2[g][v])).unwrap();
+            gates.push(MonotoneGate {
+                a,
+                b,
+                is_max: sat.val_true(is_max[g]),
+            });
+        }
+
+        for x in 0..total {
+            let mut bits = x;
+            for (g, gate) in gates.iter().enumerate() {
+                let (va, vb) = ((bits >> gate.a) & 1, (bits >> gate.b) & 1);
+                let o = if gate.is_max { va | vb } else { va & vb };
+                bits |= o << (n + g);
+            }
+            let out = ((bits >> (n + num_gates - 1)) & 1) != 0;
+            assert_eq!(out, (x.count_ones() as usize) > m);
+        }
+        SatOutcome::Sat(gates)
+    }
+
     #[test]
     fn test_neon_2x4_topk4_exact_optimal() {
-        // 3 permutes SAT (0 blends), 2 permutes PROVEN UNSAT!
         let unsat = run_neon_2x4(&Neon2x4Config {
             task: CrossbarTask::TopK(4),
             steps: 4,
@@ -1357,10 +1044,7 @@ mod tests {
             timeout_sec: 10,
             out_path: None,
         });
-        assert!(
-            unsat.is_none(),
-            "NEON_2x4 TopK4 with <=2 perms must be UNSAT"
-        );
+        assert!(unsat.is_unsat(), "NEON_2x4 TopK4 with <=2 perms must be UNSAT");
 
         let plan = run_neon_2x4(&Neon2x4Config {
             task: CrossbarTask::TopK(4),
@@ -1369,6 +1053,7 @@ mod tests {
             timeout_sec: 10,
             out_path: None,
         })
+        .into_option()
         .expect("NEON_2x4 TopK4 with 3 perms must be SAT");
         assert!(verify_neon_2x4_exhaustive(CrossbarTask::TopK(4), &plan).is_empty());
         let perms: usize = plan.iter().map(|s| NEON_OPS_8[s.op_idx].cost).sum();
@@ -1384,73 +1069,40 @@ mod tests {
             timeout_sec: 10,
             out_path: None,
         })
+        .into_option()
         .expect("NEON_2x4 TopK2 with 4 perms must be SAT");
         assert!(verify_neon_2x4_exhaustive(CrossbarTask::TopK(2), &plan).is_empty());
     }
 
     #[test]
     fn test_neon_4x4_topk4_and_topk8_verified() {
-        // Exact-optimal 3-perm zero-blend NEON_4x4 TopK4(16)
         let r0_rev64 = [1, 0, 3, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
         let r0_ext2 = [2, 3, 0, 1, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
         let topk4 = [(r0_rev64, true), (r0_ext2, true), (r0_rev64, true)];
         assert!(verify_neon_4x4_exhaustive(CrossbarTask::TopK(4), &topk4).is_empty());
 
-        // Exact-optimal 4-perm zero-blend NEON_4x4 TopK8(16)
         let r1_ext3 = [0, 1, 2, 3, 7, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15];
         let r2_ext1 = [0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 8, 12, 13, 14, 15];
         let r2_ext2 = [0, 1, 2, 3, 4, 5, 6, 7, 10, 11, 8, 9, 12, 13, 14, 15];
         let r1_ext1 = [0, 1, 2, 3, 5, 6, 7, 4, 8, 9, 10, 11, 12, 13, 14, 15];
-        let topk8 = [
-            (r1_ext3, true),
-            (r2_ext1, true),
-            (r2_ext2, true),
-            (r1_ext1, true),
-        ];
+        let topk8 = [(r1_ext3, true), (r2_ext1, true), (r2_ext2, true), (r1_ext1, true)];
         assert!(verify_neon_4x4_exhaustive(CrossbarTask::TopK(8), &topk8).is_empty());
     }
 
     #[test]
     fn test_avx512_1x16_topk4_masked_half_ce() {
         let layers = vec![
-            vec![
-                (0, 2),
-                (1, 3),
-                (4, 6),
-                (5, 7),
-                (8, 10),
-                (9, 11),
-                (12, 14),
-                (13, 15),
-            ],
-            vec![
-                (0, 1),
-                (2, 3),
-                (4, 5),
-                (6, 7),
-                (8, 9),
-                (10, 11),
-                (12, 13),
-                (14, 15),
-            ],
+            vec![(0, 2), (1, 3), (4, 6), (5, 7), (8, 10), (9, 11), (12, 14), (13, 15)],
+            vec![(0, 1), (2, 3), (4, 5), (6, 7), (8, 9), (10, 11), (12, 13), (14, 15)],
             vec![(1, 2), (5, 6), (9, 10), (13, 14)],
-            vec![
-                (0, 7),
-                (1, 6),
-                (2, 5),
-                (3, 4),
-                (8, 15),
-                (9, 14),
-                (10, 13),
-                (11, 12),
-            ],
+            vec![(0, 7), (1, 6), (2, 5), (3, 4), (8, 15), (9, 14), (10, 13), (11, 12)],
             vec![(0, 2), (1, 3), (8, 10), (9, 11)],
             vec![(0, 1), (2, 3), (8, 9), (10, 11)],
             vec![(0, 11), (1, 10), (2, 9), (3, 8)],
         ];
         let flat: Vec<(usize, usize)> = layers.iter().flatten().copied().collect();
-        assert!(find_counterexamples(16, CrossbarTask::TopK(4), &flat, 0, 1).is_empty());
-        assert!(verify_ces_tseitin(16, CrossbarTask::TopK(4), &flat, 0).is_none());
+        assert!(find_counterexamples_outcome(16, CrossbarTask::TopK(4), &flat, 0, 1, 60_000).unwrap().is_empty());
+        assert_eq!(verify_ces_tseitin_outcome(16, CrossbarTask::TopK(4), &flat, 0, 60_000), VerifyOutcome::Valid);
 
         let analyzed = analyze_avx512_1x16_layers(CrossbarTask::TopK(4), &layers);
         let cross = analyzed.iter().filter(|l| l.kind != "vpshufd").count();
@@ -1462,8 +1114,9 @@ mod tests {
     #[test]
     fn test_zero_blend_cayley_4x8_topk8_2_32_unsat() {
         let ces = build_zero_blend_cayley_4x8_topk8_ces();
-        assert!(
-            verify_ces_tseitin(32, CrossbarTask::TopK(8), &ces, 0).is_none(),
+        assert_eq!(
+            verify_ces_tseitin_outcome(32, CrossbarTask::TopK(8), &ces, 0, 60_000),
+            VerifyOutcome::Valid,
             "Zero-Blend 4x8->Top8 Cayley filter must be 2^32 UNSAT valid"
         );
     }
@@ -1471,17 +1124,16 @@ mod tests {
     #[test]
     fn test_stream_avx2_sorted8_plus_8_verified() {
         let top8 = build_stream_avx2_sorted8_plus_8(false);
-        assert!(find_counterexamples(16, CrossbarTask::TopK(8), &top8, 8, 1).is_empty());
-        assert!(verify_ces_tseitin(16, CrossbarTask::TopK(8), &top8, 8).is_none());
+        assert!(find_counterexamples_outcome(16, CrossbarTask::TopK(8), &top8, 8, 1, 60_000).unwrap().is_empty());
+        assert_eq!(verify_ces_tseitin_outcome(16, CrossbarTask::TopK(8), &top8, 8, 60_000), VerifyOutcome::Valid);
 
         let stop8 = build_stream_avx2_sorted8_plus_8(true);
-        assert!(find_counterexamples(16, CrossbarTask::SortedTopK(8), &stop8, 8, 1).is_empty());
-        assert!(verify_ces_tseitin(16, CrossbarTask::SortedTopK(8), &stop8, 8).is_none());
+        assert!(find_counterexamples_outcome(16, CrossbarTask::SortedTopK(8), &stop8, 8, 1, 60_000).unwrap().is_empty());
+        assert_eq!(verify_ces_tseitin_outcome(16, CrossbarTask::SortedTopK(8), &stop8, 8, 60_000), VerifyOutcome::Valid);
     }
 
     #[test]
     fn test_half_ce_median_and_selectk_exact_bounds() {
-        // Median(5) at 2F+H=10 SAT
         let (ces5, st5) = run_half_ce_layered(&HalfCeConfig {
             n: 5,
             task: CrossbarTask::Median,
@@ -1490,11 +1142,11 @@ mod tests {
             timeout_sec: 10,
             out_path: None,
         })
+        .into_option()
         .expect("Median(5) at 2F+H=10 must be SAT");
         assert_eq!(st5.ops_2f_h, 10);
-        assert!(find_counterexamples(5, CrossbarTask::Median, &ces5, 0, 1).is_empty());
+        assert!(find_counterexamples_outcome(5, CrossbarTask::Median, &ces5, 0, 1, 60_000).unwrap().is_empty());
 
-        // Top2(4): 2F+H=6 SAT, <=5 UNSAT
         assert!(run_half_ce_layered(&HalfCeConfig {
             n: 4,
             task: CrossbarTask::TopK(2),
@@ -1503,7 +1155,7 @@ mod tests {
             timeout_sec: 10,
             out_path: None,
         })
-        .is_none());
+        .is_unsat());
         let (ces4, st4) = run_half_ce_layered(&HalfCeConfig {
             n: 4,
             task: CrossbarTask::TopK(2),
@@ -1512,14 +1164,15 @@ mod tests {
             timeout_sec: 10,
             out_path: None,
         })
+        .into_option()
         .expect("Top2(4) at 2F+H=6 must be SAT");
         assert_eq!(st4.ops_2f_h, 6);
-        assert!(find_counterexamples(4, CrossbarTask::TopK(2), &ces4, 0, 1).is_empty());
+        assert!(find_counterexamples_outcome(4, CrossbarTask::TopK(2), &ces4, 0, 1, 60_000).unwrap().is_empty());
 
-        // Monotone min/max DAG Median(3): 3 UNSAT, 4 SAT
-        assert!(run_monotone_median_dag(3, 3, 5).is_none());
-        let gates =
-            run_monotone_median_dag(3, 4, 5).expect("Median(3) monotone DAG G=4 must be SAT");
+        assert!(run_monotone_median_dag(3, 3, 5).is_unsat());
+        let gates = run_monotone_median_dag(3, 4, 5)
+            .into_option()
+            .expect("Median(3) monotone DAG G=4 must be SAT");
         assert_eq!(gates.len(), 4);
     }
 }

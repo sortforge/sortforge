@@ -1,5 +1,6 @@
 mod cli;
 mod forge;
+mod json;
 mod network;
 mod prove;
 mod sat;

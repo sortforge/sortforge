@@ -1,4 +1,3 @@
-#[cfg(feature = "sat")]
 pub mod common;
 #[cfg(feature = "sat")]
 pub mod crossbar;

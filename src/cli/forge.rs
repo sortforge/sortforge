@@ -2,6 +2,8 @@
 
 use super::ArgCursor;
 #[cfg(feature = "sat")]
+use crate::forge::common::SatOutcome;
+#[cfg(feature = "sat")]
 use crate::forge::crossbar::{
     build_stream_avx2_sorted8_plus_8, build_zero_blend_cayley_4x8_topk8_ces, run_avx512_1reg,
     run_half_ce_layered, run_neon_2x4, Avx512OneRegConfig, CrossbarTask, HalfCeConfig,
@@ -35,10 +37,31 @@ use crate::forge::tier::{
 use crate::forge::window::{run_window_forge, WindowForgeConfig, WindowTask};
 #[cfg(feature = "sat")]
 use crate::forge::xor::{run_xor_forge, XorForgeConfig, XorTask};
+use crate::json::write_file_creating_parents;
 use crate::network::{Mode, CE};
 use crate::sat::verify_cadical_exact;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+
+fn require_args(args: &[String], min_len: usize, usage: &str) {
+    if args.len() < min_len {
+        eprintln!("Usage: {usage}");
+        std::process::exit(1);
+    }
+}
+
+macro_rules! sat_cmd {
+    ($fn_name:ident, $cmd_label:literal, $args:ident, $body:block) => {
+        #[cfg(feature = "sat")]
+        pub fn $fn_name($args: &[String]) $body
+
+        #[cfg(not(feature = "sat"))]
+        pub fn $fn_name(_args: &[String]) {
+            eprintln!("{} requires building with the default `sat` feature", $cmd_label);
+            std::process::exit(1);
+        }
+    };
+}
 
 #[cfg(feature = "sat")]
 fn parse_timeout_and_out(
@@ -58,8 +81,12 @@ fn parse_timeout_and_out(
     (timeout_sec, out_path)
 }
 
-#[cfg(feature = "sat")]
-pub fn cmd_xor_forge(args: &[String]) {
+sat_cmd!(cmd_xor_forge, "xor-forge", args, {
+    require_args(
+        args,
+        5,
+        "sortforge xor-forge <task> <N> <D> [--pow2] [--sorted-blocks B] [--stream-k K] [--masks m1,m2,...] [--scan T] [--timeout S] [--out dir]",
+    );
     let mut cur = ArgCursor::new(args, 2);
     let task = XorTask::parse(cur.next_str());
     let n: usize = cur.next_parse();
@@ -96,15 +123,14 @@ pub fn cmd_xor_forge(args: &[String]) {
         timeout_sec,
         out_dir,
     });
-}
+});
 
-#[cfg(not(feature = "sat"))]
-pub fn cmd_xor_forge(_args: &[String]) {
-    panic!("xor-forge requires building with the default `sat` feature");
-}
-
-#[cfg(feature = "sat")]
-pub fn cmd_stride_forge(args: &[String]) {
+sat_cmd!(cmd_stride_forge, "stride-forge", args, {
+    require_args(
+        args,
+        5,
+        "sortforge stride-forge <task> <N> <D> [--std] [--hypercube] [--prefix P] [--strides d1,d2,...] [--scan T] [--timeout S] [--out dir]",
+    );
     let mut cur = ArgCursor::new(args, 2);
     let task = XorTask::parse(cur.next_str());
     let n: usize = cur.next_parse();
@@ -139,15 +165,14 @@ pub fn cmd_stride_forge(args: &[String]) {
         timeout_sec,
         out_dir,
     });
-}
+});
 
-#[cfg(not(feature = "sat"))]
-pub fn cmd_stride_forge(_args: &[String]) {
-    panic!("stride-forge requires building with the default `sat` feature");
-}
-
-#[cfg(feature = "sat")]
-pub fn cmd_dpx_forge(args: &[String]) {
+sat_cmd!(cmd_dpx_forge, "dpx-forge", args, {
+    require_args(
+        args,
+        5,
+        "sortforge dpx-forge <sort|merge:AxB|merge3:AxBxC> <N> <D> [--max-insns K] [--out file.json]",
+    );
     let mut cur = ArgCursor::new(args, 2);
     let task = DpxTask::parse(cur.next_str());
     let n: usize = cur.next_parse();
@@ -169,23 +194,25 @@ pub fn cmd_dpx_forge(args: &[String]) {
         max_insns,
         out_path,
     });
-}
-
-#[cfg(not(feature = "sat"))]
-pub fn cmd_dpx_forge(_args: &[String]) {
-    panic!("dpx-forge requires building with the default `sat` feature");
-}
+});
 
 pub fn cmd_dpx_build(args: &[String]) {
+    require_args(
+        args,
+        4,
+        "sortforge dpx-build <am3-sort N | am3-merge A B | byz-trim3 N F> [--verify] [--out file.json]",
+    );
     let mut cur = ArgCursor::new(args, 2);
     let net = match cur.next_str() {
         "am3-sort" => build_am3_sort(cur.next_parse_expect("invalid N for am3-sort")),
         "am3-merge" => {
+            require_args(args, 5, "sortforge dpx-build am3-merge <A> <B> [--verify] [--out file.json]");
             let a = cur.next_parse_expect("invalid A for am3-merge");
             let b = cur.next_parse_expect("invalid B for am3-merge");
             build_am3_merge(a, b)
         }
         "byz-trim3" => {
+            require_args(args, 5, "sortforge dpx-build byz-trim3 <N> <F> [--verify] [--out file.json]");
             let n = cur.next_parse_expect("invalid N for byz-trim3");
             let f = cur.next_parse_expect("invalid F for byz-trim3");
             build_byz_trim3(n, f)
@@ -205,24 +232,16 @@ pub fn cmd_dpx_build(args: &[String]) {
 
     let (d, insns, s3, s2) = net.stats();
     println!(
-        "BUILT DPX {} N={} D={} insns={} ({}xSort3 + {}xSort2)",
+        "BUILT DPX {} N={} D={d} insns={insns} ({s3}xSort3 + {s2}xSort2)",
         net.task.label(),
-        net.n,
-        d,
-        insns,
-        s3,
-        s2
+        net.n
     );
     if do_verify {
         match verify_dpx_exhaustive(&net) {
             Ok(_) => println!(
-                "EXACT_DPX_PASS: {} N={} D={} insns={} ({}xSort3 + {}xSort2)",
+                "EXACT_DPX_PASS: {} N={} D={d} insns={insns} ({s3}xSort3 + {s2}xSort2)",
                 net.task.label(),
-                net.n,
-                d,
-                insns,
-                s3,
-                s2
+                net.n
             ),
             Err(e) => {
                 eprintln!("FAIL (DPX): {e}");
@@ -236,26 +255,24 @@ pub fn cmd_dpx_build(args: &[String]) {
     }
 }
 
-/// Build (and optionally CaDiCaL-verify or save) a universal constructive sorting network
-/// for ANY `N >= 2` (`sortforge construct <N> [--min-size | --min-depth | --pareto] [--out path.json] [--verify]`,
-/// `sortforge construct periodic <g> <d> [--verify]`, or `sortforge construct bench <maxN>`).
+/// Build (and optionally CaDiCaL-verify or save) a universal constructive sorting network.
 pub fn cmd_construct(args: &[String]) {
-    if args.len() < 3 {
-        eprintln!("Usage: sortforge construct <N> [--min-size | --min-depth | --pareto] [--out path.json] [--verify]");
-        eprintln!("       sortforge construct periodic <g> <d> [--verify]");
-        eprintln!("       sortforge construct bench <maxN>");
-        std::process::exit(1);
-    }
+    require_args(
+        args,
+        3,
+        "sortforge construct <N [--min-size|--min-depth|--pareto] [--out file.json] [--verify] | periodic <g> <d> [--verify] | bench <maxN>>",
+    );
     if args[2] == "bench" {
         let max_n: usize = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(1024);
+        if max_n < 2 {
+            eprintln!("construct bench requires maxN >= 2, got {max_n}");
+            std::process::exit(1);
+        }
         let dp = universal_sort_dp_sizes(max_n);
         let pareto = universal_sort_pareto_frontier_with_sizes(max_n, &dp);
         let batcher_all = batcher_oe_sort_sizes(max_n);
-        let mut beats = 0usize;
-        let mut ties = 0usize;
-        let mut total_saved: i64 = 0;
-        let mut total_ours: i64 = 0;
-        let mut total_batcher: i64 = 0;
+        let (mut beats, mut ties) = (0usize, 0usize);
+        let (mut total_saved, mut total_ours, mut total_batcher) = (0i64, 0i64, 0i64);
         let mut max_saved: (usize, i64) = (0, 0);
         for (n, &ours) in dp.iter().enumerate().skip(2) {
             let b = batcher_all[n];
@@ -300,17 +317,22 @@ pub fn cmd_construct(args: &[String]) {
         return;
     }
     if args[2] == "periodic" {
+        require_args(args, 5, "sortforge construct periodic <g> <d> [--verify]");
         let mut cur = ArgCursor::new(args, 3);
         let g: usize = cur.next_parse_expect("invalid g");
         let d: usize = cur.next_parse_expect("invalid d");
+        if g < 1 || d < 1 {
+            eprintln!("construct periodic requires g >= 1 and d >= 1, got g={g}, d={d}");
+            std::process::exit(1);
+        }
         let do_verify = args.iter().any(|a| a == "--verify");
         let net = build_promoted_f(g, d);
         let sig = sigma(g, &net);
+        let method_a = (g - 1) * (d - 1);
         println!(
-            "BUILT PERIODIC F({g}, {d}): C={} sigma={sig} (MethodA={}, +{})",
+            "BUILT PERIODIC F({g}, {d}): C={} sigma={sig} (MethodA={method_a}, +{})",
             net.len(),
-            (g - 1) * (d - 1),
-            sig.saturating_sub((g - 1) * (d - 1))
+            sig.saturating_sub(method_a)
         );
         if do_verify {
             let fails = verify_periodic_exhaustive(g, d, &net);
@@ -393,10 +415,7 @@ pub fn cmd_construct(args: &[String]) {
         }
     }
     if let Some(ref p) = out_path {
-        let mut s = format!(
-            "{{\"n\":{n},\"size\":{},\"depth\":{depth},\"nw\":[",
-            nw.len()
-        );
+        let mut s = format!("{{\"n\":{n},\"size\":{},\"depth\":{depth},\"nw\":[", nw.len());
         for (idx, &(a, b)) in nw.iter().enumerate() {
             if idx > 0 {
                 s.push(',');
@@ -404,13 +423,17 @@ pub fn cmd_construct(args: &[String]) {
             let _ = write!(s, "[{a},{b}]");
         }
         s.push_str("]}\n");
-        std::fs::write(p, s).expect("write constructive json");
+        write_file_creating_parents(Path::new(p), &s).expect("write constructive json");
         println!("Saved to {p}");
     }
 }
 
-#[cfg(feature = "sat")]
-pub fn cmd_stream_forge(args: &[String]) {
+sat_cmd!(cmd_stream_forge, "stream-forge", args, {
+    require_args(
+        args,
+        5,
+        "sortforge stream-forge <task> <classical|xor|dpx> <D> [--min-gates] [--timeout S] [--masks m1,m2,...] [--scan T] [--out file.json]",
+    );
     let mut cur = ArgCursor::new(args, 2);
     let task = StreamTask::parse(cur.next_str());
     let backend = StreamBackend::parse(cur.next_str());
@@ -441,19 +464,22 @@ pub fn cmd_stream_forge(args: &[String]) {
         scan_trials,
         out_path,
     });
-}
+});
 
-#[cfg(not(feature = "sat"))]
-pub fn cmd_stream_forge(_args: &[String]) {
-    panic!("stream-forge requires building with the default `sat` feature");
-}
-
-#[cfg(feature = "sat")]
-pub fn cmd_tier_forge(args: &[String]) {
+sat_cmd!(cmd_tier_forge, "tier-forge", args, {
+    require_args(
+        args,
+        3,
+        "sortforge tier-forge <simd-1reg|simd-2reg|warp-tier> ... [--timeout S] [--out file.json]",
+    );
     let mut cur = ArgCursor::new(args, 2);
     match cur.next_str() {
         "simd-1reg" => {
-            // tier-forge simd-1reg <L> <task> <D> <max_cross> [--timeout S] [--out f]
+            require_args(
+                args,
+                7,
+                "sortforge tier-forge simd-1reg <L> <task> <D> <max_cross> [--timeout S] [--out f]",
+            );
             let lanes: usize = cur.next_parse();
             let task = TierTask::parse(cur.next_str());
             let depth: usize = cur.next_parse();
@@ -469,7 +495,11 @@ pub fn cmd_tier_forge(args: &[String]) {
             });
         }
         "simd-2reg" => {
-            // tier-forge simd-2reg <L> <task> <rounds> [--scan T] [--timeout S] [--out f]
+            require_args(
+                args,
+                6,
+                "sortforge tier-forge simd-2reg <L> <task> <rounds> [--scan T] [--timeout S] [--out f]",
+            );
             let lanes: usize = cur.next_parse();
             let task = TierTask::parse(cur.next_str());
             let rounds: usize = cur.next_parse();
@@ -494,7 +524,11 @@ pub fn cmd_tier_forge(args: &[String]) {
             });
         }
         "warp-tier" => {
-            // tier-forge warp-tier <W> <M> <task> <rounds> [--striped] [--scan T] [--masks m1,m2,...] [--timeout S] [--out f]
+            require_args(
+                args,
+                7,
+                "sortforge tier-forge warp-tier <W> <M> <task> <rounds> [--striped] [--scan T] [--masks m1,m2,...] [--timeout S] [--out f]",
+            );
             let lanes: usize = cur.next_parse();
             let items: usize = cur.next_parse();
             let task = TierTask::parse(cur.next_str());
@@ -528,19 +562,14 @@ pub fn cmd_tier_forge(args: &[String]) {
         }
         other => panic!("unknown tier-forge mode: {other} (use simd-1reg | simd-2reg | warp-tier)"),
     }
-}
+});
 
-#[cfg(not(feature = "sat"))]
-pub fn cmd_tier_forge(_args: &[String]) {
-    panic!("tier-forge requires building with the default `sat` feature");
-}
-
-#[cfg(feature = "sat")]
-pub fn cmd_window_forge(args: &[String]) {
-    if args.len() < 4 {
-        eprintln!("Usage: sortforge window-forge <task> <D> [--max-ce L] [--max-ops K] [--timeout S] [--out file.json]");
-        std::process::exit(1);
-    }
+sat_cmd!(cmd_window_forge, "window-forge", args, {
+    require_args(
+        args,
+        4,
+        "sortforge window-forge <task> <D> [--max-ce L] [--max-ops K] [--timeout S] [--out file.json]",
+    );
     let mut cur = ArgCursor::new(args, 2);
     let task = WindowTask::parse(cur.next_str());
     let depth: usize = cur.next_parse_expect("invalid depth D");
@@ -566,105 +595,106 @@ pub fn cmd_window_forge(args: &[String]) {
         timeout_sec,
         out_path,
     });
-}
-
-#[cfg(not(feature = "sat"))]
-pub fn cmd_window_forge(_args: &[String]) {
-    panic!("window-forge requires building with the default `sat` feature");
-}
+});
 
 #[cfg(feature = "sat")]
-pub fn cmd_crossbar_forge(args: &[String]) {
-    if args.len() < 3 {
-        eprintln!("Usage: sortforge crossbar-forge <avx512-1reg|neon-2x4|half-ce|cayley-4x8|stream-avx2> ...");
-        std::process::exit(1);
+fn report_crossbar_outcome<T>(
+    outcome: SatOutcome<T>,
+    desc: &str,
+    on_sat: impl FnOnce(T) -> String,
+) {
+    match outcome {
+        SatOutcome::Sat(v) => println!("VERIFIED {}", on_sat(v)),
+        SatOutcome::Unsat => println!("PROVEN UNSAT: {desc}"),
+        SatOutcome::Timeout => {
+            eprintln!("TIMEOUT: {desc}");
+            std::process::exit(2);
+        }
     }
+}
+
+sat_cmd!(cmd_crossbar_forge, "crossbar-forge", args, {
+    require_args(
+        args,
+        3,
+        "sortforge crossbar-forge <avx512-1reg|neon-2x4|half-ce|cayley-4x8|stream-avx2> ...",
+    );
     let mut cur = ArgCursor::new(args, 2);
     match cur.next_str() {
         "avx512-1reg" => {
+            require_args(
+                args,
+                6,
+                "sortforge crossbar-forge avx512-1reg <task> <D> <max_cross> [--timeout S] [--out f]",
+            );
             let task = CrossbarTask::parse(cur.next_str());
             let depth: usize = cur.next_parse_expect("invalid depth");
             let max_cross: usize = cur.next_parse_expect("invalid max_cross");
             let (timeout_sec, out_path) = parse_timeout_and_out(&mut cur, 60, "crossbar-forge");
-            match run_avx512_1reg(&Avx512OneRegConfig {
+            let desc = format!("avx512-1reg {} D={depth} max_cross={max_cross}", task.label());
+            let out = run_avx512_1reg(&Avx512OneRegConfig {
                 task,
                 depth,
                 max_cross,
                 timeout_sec,
                 out_path,
-            }) {
-                Some(layers) => println!(
-                    "VERIFIED avx512-1reg {} D={} layers={}",
-                    task.label(),
-                    depth,
-                    layers.len()
-                ),
-                None => println!(
-                    "PROVEN UNSAT or TIMEOUT: avx512-1reg {} D={} max_cross={}",
-                    task.label(),
-                    depth,
-                    max_cross
-                ),
-            }
+            });
+            report_crossbar_outcome(out, &desc, |layers| {
+                format!("avx512-1reg {} D={depth} layers={}", task.label(), layers.len())
+            });
         }
         "neon-2x4" => {
+            require_args(
+                args,
+                6,
+                "sortforge crossbar-forge neon-2x4 <task> <steps> <max_perms> [--timeout S] [--out f]",
+            );
             let task = CrossbarTask::parse(cur.next_str());
             let steps: usize = cur.next_parse_expect("invalid steps");
             let max_perms: usize = cur.next_parse_expect("invalid max_perms");
             let (timeout_sec, out_path) = parse_timeout_and_out(&mut cur, 60, "crossbar-forge");
-            match run_neon_2x4(&Neon2x4Config {
+            let desc = format!("neon-2x4 {} steps={steps} max_perms={max_perms}", task.label());
+            let out = run_neon_2x4(&Neon2x4Config {
                 task,
                 steps,
                 max_perms,
                 timeout_sec,
                 out_path,
-            }) {
-                Some(plan) => println!(
-                    "VERIFIED neon-2x4 {} steps={} perms={}",
-                    task.label(),
-                    plan.len(),
-                    max_perms
-                ),
-                None => println!(
-                    "PROVEN UNSAT or TIMEOUT: neon-2x4 {} steps={} max_perms={}",
-                    task.label(),
-                    steps,
-                    max_perms
-                ),
-            }
+            });
+            report_crossbar_outcome(out, &desc, |plan| {
+                format!("neon-2x4 {} steps={} perms={max_perms}", task.label(), plan.len())
+            });
         }
         "half-ce" => {
+            require_args(
+                args,
+                7,
+                "sortforge crossbar-forge half-ce <task> <N> <D> <max_ops> [--timeout S] [--out f]",
+            );
             let task = CrossbarTask::parse(cur.next_str());
             let n: usize = cur.next_parse_expect("invalid N");
             let depth: usize = cur.next_parse_expect("invalid depth");
             let max_ops: usize = cur.next_parse_expect("invalid max_ops");
             let (timeout_sec, out_path) = parse_timeout_and_out(&mut cur, 60, "crossbar-forge");
-            match run_half_ce_layered(&HalfCeConfig {
+            let desc = format!("half-ce {} N={n} D={depth} max_ops={max_ops}", task.label());
+            let out = run_half_ce_layered(&HalfCeConfig {
                 n,
                 task,
                 depth,
                 max_ops,
                 timeout_sec,
                 out_path,
-            }) {
-                Some((ces, stats)) => println!(
-                    "VERIFIED half-ce {} N={} D={} L={} ops={} (F={}, H={})",
+            });
+            report_crossbar_outcome(out, &desc, |(ces, stats)| {
+                format!(
+                    "half-ce {} N={n} D={depth} L={} ops={} (F={}, H={})",
                     task.label(),
-                    n,
-                    depth,
                     ces.len(),
                     stats.ops_2f_h,
                     stats.full_ces,
                     stats.half_ces
-                ),
-                None => println!(
-                    "PROVEN UNSAT or TIMEOUT: half-ce {} N={} D={} max_ops={}",
-                    task.label(),
-                    n,
-                    depth,
-                    max_ops
-                ),
-            }
+                )
+            });
         }
         "cayley-4x8" => {
             let ces = build_zero_blend_cayley_4x8_topk8_ces();
@@ -684,20 +714,14 @@ pub fn cmd_crossbar_forge(args: &[String]) {
         }
         other => panic!("unknown crossbar-forge mode: {other}"),
     }
-}
-
-#[cfg(not(feature = "sat"))]
-pub fn cmd_crossbar_forge(_args: &[String]) {
-    panic!("crossbar-forge requires building with the default `sat` feature");
-}
+});
 
 pub fn cmd_pqc_build(args: &[String]) {
-    if args.len() < 3 {
-        eprintln!(
-            "Usage: sortforge pqc-build <512|761|768|1024|2048|4096|all> [--out file.json|dir]"
-        );
-        std::process::exit(1);
-    }
+    require_args(
+        args,
+        3,
+        "sortforge pqc-build <512|761|768|1024|2048|4096|all> [--out file.json|dir]",
+    );
     let mut cur = ArgCursor::new(args, 2);
     let target = cur.next_str();
     let mut out_path: Option<String> = None;
@@ -751,10 +775,11 @@ pub fn cmd_emit(args: &[String]) {
         }
         return;
     }
-    if args.len() < 4 {
-        eprintln!("Usage: sortforge emit <target|--list> <file.json> [--fn NAME] [--kv] [--dpx-type MODE] [--avx2-mode MODE] [--ckks-format FMT] [--out FILE]");
-        std::process::exit(1);
-    }
+    require_args(
+        args,
+        4,
+        "sortforge emit <target|--list> <file.json> [--fn NAME] [--kv] [--dpx-type MODE] [--avx2-mode MODE] [--ckks-format FMT] [--out FILE]",
+    );
     let mut cur = ArgCursor::new(args, 2);
     let target = EmitTarget::parse(cur.next_str()).unwrap_or_else(|e| {
         eprintln!("{e}");
@@ -801,7 +826,7 @@ pub fn cmd_emit(args: &[String]) {
         std::process::exit(1);
     });
     if let Some(p) = out_path {
-        std::fs::write(&p, &code).expect("write emitted codelet");
+        write_file_creating_parents(Path::new(&p), &code).expect("write emitted codelet");
         println!(
             "Emitted {} codelet ({} bytes) to {p}",
             target.name(),

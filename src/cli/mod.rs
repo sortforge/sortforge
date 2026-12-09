@@ -13,7 +13,6 @@ pub use search::{
 };
 
 use crate::network::{load_json, split_layers, Mode, CE};
-use crate::verify::cluster::compute_prefix_outputs_u64;
 use std::fmt::Debug;
 use std::path::PathBuf;
 use std::str::FromStr;
@@ -36,9 +35,19 @@ impl<'a> ArgCursor<'a> {
     }
 
     fn next_str(&mut self) -> &'a str {
-        let s = self.args[self.pos].as_str();
+        let Some(s) = self.args.get(self.pos) else {
+            let prev = self
+                .pos
+                .checked_sub(1)
+                .and_then(|i| self.args.get(i))
+                .map(String::as_str)
+                .unwrap_or("subcommand");
+            eprintln!("error: missing argument after `{prev}`\n");
+            print_usage();
+            std::process::exit(1);
+        };
         self.pos += 1;
-        s
+        s.as_str()
     }
 
     fn next_string(&mut self) -> String {
@@ -53,7 +62,11 @@ impl<'a> ArgCursor<'a> {
     where
         T::Err: Debug,
     {
-        self.next_str().parse().unwrap()
+        let s = self.next_str();
+        s.parse().unwrap_or_else(|e| {
+            eprintln!("error: invalid argument `{s}`: {e:?}");
+            std::process::exit(1);
+        })
     }
 
     fn next_parse_expect<T: FromStr>(&mut self, msg: &str) -> T
@@ -100,49 +113,6 @@ fn load_layered(path: &str, expected_n: usize) -> Vec<CE> {
     let net = load_json(path);
     assert_eq!(net.n, expected_n, "seed N mismatch");
     split_layers(&net.nw).into_iter().flatten().collect()
-}
-
-fn verify_exact_cg64(n: usize, mode: Mode, nw: &[CE]) -> Option<bool> {
-    let (s1, s2) = compute_prefix_outputs_u64(n, mode, false, nw, 2_000_000)?;
-    match mode {
-        Mode::Median => {
-            if s1.is_empty() || s2.is_empty() {
-                return Some(false);
-            }
-            let m = n / 2;
-            let ok = if !n.is_multiple_of(2) {
-                s1.iter().all(|&x| ((x >> m) & 1) == 0) && s2.iter().all(|&x| ((x >> m) & 1) == 1)
-            } else {
-                s1.iter()
-                    .all(|&x| ((x >> (m - 1)) & 1) == 0 && ((x >> m) & 1) == 0)
-                    && s2
-                        .iter()
-                        .all(|&x| ((x >> (m - 1)) & 1) == 1 && ((x >> m) & 1) == 1)
-            };
-            Some(ok)
-        }
-        Mode::TopK(k) => {
-            if s1.is_empty() {
-                return Some(false);
-            }
-            let target = (((1u128 << k) - 1) << (n - k)) as u64;
-            Some(s1.iter().all(|&x| x == target))
-        }
-        Mode::Trimmed(t) => {
-            if s1.is_empty() || s2.is_empty() {
-                return Some(false);
-            }
-            let top_target = (((1u128 << t) - 1) << (n - t)) as u64;
-            let bot_mask = ((1u128 << t) - 1) as u64;
-            let mid_hi = (((1u128 << (n - t)) - 1) << t) as u64;
-            let ok1 = s1.iter().all(|&x| x == top_target);
-            let ok2 = s2
-                .iter()
-                .all(|&x| (x & bot_mask) == 0 && (x & mid_hi) == mid_hi);
-            Some(ok1 && ok2)
-        }
-        Mode::Sort => None,
-    }
 }
 
 pub fn print_usage() {
