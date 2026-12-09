@@ -1,0 +1,20 @@
+{
+  "model": "neon-4x4-bus",
+  "isa": "ARM64_NEON",
+  "lanes": 4,
+  "regs": 4,
+  "n": 16,
+  "task": "sort",
+  "neon_perm_insns_col_major": 22,
+  "neon_perm_insns_row_major": 30,
+  "blends": 0,
+  "baseline_neon_bitonic_perms_plus_blends": 48,
+  "verified": "exhaustive_2_16",
+  "phases": [
+    {"phase": 0, "desc": "col_sort4(r0..r3)", "perm_insns": 0, "blends": 0},
+    {"phase": 1, "desc": "vrev64(r2,r3) + minmax(0,3'),(1,2') + vtrn32 + col_sort4 -> 2x8 sorted cols", "perm_insns": 6, "blends": 0},
+    {"phase": 2, "desc": "vrev64+vext2(r2,r3) + minmax(0,3'),(1,2') + vtrn64 -> 8+8 half-cleaner", "perm_insns": 8, "blends": 0},
+    {"phase": 3, "desc": "vuzp32 + minmax + vzip32 + col_sort4 -> 16 sorted col-major!", "perm_insns": 8, "blends": 0},
+    {"phase": 4, "desc": "optional transpose4x4 (4 vtrn32 + 4 vtrn64) -> 16 sorted row-major!", "perm_insns": 8, "blends": 0}
+  ]
+}

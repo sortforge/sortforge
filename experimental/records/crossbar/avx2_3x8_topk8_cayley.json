@@ -1,0 +1,16 @@
+{
+  "model": "cayley-3x8-zero-blend",
+  "isa": "AVX2",
+  "lanes": 8,
+  "regs": 3,
+  "n": 24,
+  "task": "topk8",
+  "rounds": 8,
+  "total_shuffles": 7,
+  "intra_vpshufd": 6,
+  "cross_128b": 1,
+  "blends": 0,
+  "vertical_op": "bubble_2_minmax",
+  "ces": 128,
+  "verified": "cadical_tseitin_unsat_2_24"
+}

@@ -1,0 +1,16 @@
+{
+  "model": "warp-tier",
+  "lanes": 4,
+  "items_per_lane": 2,
+  "n": 8,
+  "task": "sort",
+  "striped_output": false,
+  "total_shuffles": 5,
+  "rounds": [
+    {"round": 0, "xor_mask": 1, "lo_lane_mask": "0x5", "slot_lo": 1, "slot_hi": 0},
+    {"round": 1, "xor_mask": 2, "lo_lane_mask": "0x3", "slot_lo": 1, "slot_hi": 0},
+    {"round": 2, "xor_mask": 3, "lo_lane_mask": "0x3", "slot_lo": 1, "slot_hi": 0},
+    {"round": 3, "xor_mask": 3, "lo_lane_mask": "0x3", "slot_lo": 1, "slot_hi": 0},
+    {"round": 4, "xor_mask": 1, "lo_lane_mask": "0x5", "slot_lo": 1, "slot_hi": 0}
+  ]
+}

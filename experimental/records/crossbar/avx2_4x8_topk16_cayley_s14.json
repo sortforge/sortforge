@@ -1,0 +1,14 @@
+{
+  "model": "cayley-4x8-halver-zero-blend",
+  "isa": "AVX2",
+  "lanes": 8,
+  "regs": 4,
+  "n": 32,
+  "task": "topk16",
+  "total_shuffles": 14,
+  "intra_vpshufd": 12,
+  "cross_128b": 2,
+  "blends": 0,
+  "ces": 320,
+  "verified": "cadical_tseitin_unsat_2_32"
+}

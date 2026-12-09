@@ -1,0 +1,16 @@
+{
+  "name": "blockselect_4x16_utopk_ilp_S5", "task": "blockselect_4x16_utopk",
+  "model": "dual-issue-warp-ilp-2way", "M_warps": 4, "K": 16, "N": 64, "lanes": 32, "regs_per_lane": 2,
+  "stage_depth": 5, "shfl_calls": 10,
+  "bitonic_stages": 11, "pure_xor_stages": 6,
+  "speedup_vs_bitonic": 2.200, "speedup_vs_xor": 1.200,
+  "proof_type": "EXACT (17)^4 Precondition CaDiCaL Tseitin UNSAT", "proof_sec": 0.059, "proof_vars": 868, "proof_clauses": 4165,
+  "ops": [
+    "Antipodal cross-slot 2-way half-mirror mask=31 (1 stage, 2 shfls)",
+    "Same-slot 2-way bitonic merge mask=4 (1 stage, 2 shfls)",
+    "Same-slot 2-way bitonic merge mask=2 (1 stage, 2 shfls)",
+    "Same-slot 2-way bitonic merge mask=1 (1 stage, 2 shfls)",
+    "Free in-lane local_sort2 (0 shfls)",
+    "Antipodal cross-slot 2-way half-mirror mask=15 (1 stage, 2 shfls)"
+  ]
+}

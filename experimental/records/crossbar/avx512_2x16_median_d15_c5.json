@@ -1,0 +1,17 @@
+{
+  "model": "avx512-2x16-vpermt2d",
+  "isa": "AVX-512",
+  "lanes": 16,
+  "regs": 2,
+  "n": 32,
+  "task": "median",
+  "depth": 15,
+  "vpermt2d_rounds": 0,
+  "cross_128b_rounds": 5,
+  "vpshufd_rounds": 9,
+  "vert_zero_shfl_rounds": 1,
+  "masked_half_reduction_rounds": 4,
+  "blends": 0,
+  "ces": 198,
+  "verified": "cadical_tseitin_unsat_2_32"
+}

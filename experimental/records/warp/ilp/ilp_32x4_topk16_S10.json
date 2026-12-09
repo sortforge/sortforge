@@ -1,0 +1,21 @@
+{
+  "name": "ilp_32x4_topk16_S10",
+  "model": "dual-issue-warp-ilp-4way",
+  "task": "topk16", "lanes": 32, "regs_per_lane": 4, "N": 128, "k": 16,
+  "stage_depth": 10, "total_shuffles": 40,
+  "baseline_stages": 17, "baseline_shuffles": 30,
+  "stage_speedup_vs_baseline": 1.700,
+  "proof_type": "EXACT 2^128 CaDiCaL Tseitin UNSAT", "proof_sec": 18.714, "proof_vars": 3816, "proof_clauses": 14545,
+  "stages": [
+    {"stage": 0, "mode": "cross_slot_antipodal_4way", "mask": 1, "shfls": 4, "desc": "Antipodal merge to 8-runs"},
+    {"stage": 1, "mode": "cross_slot_antipodal_4way", "mask": 3, "shfls": 4, "desc": "Antipodal merge to 16-runs"},
+    {"stage": 2, "mode": "same_slot_4way", "mask": 1, "shfls": 4, "desc": "Bitonic cleanup step=1"},
+    {"stage": 3, "mode": "cross_slot_antipodal_4way", "mask": 31, "shfls": 4, "desc": "Half-mirror 128 -> 64"},
+    {"stage": 4, "mode": "same_slot_4way", "mask": 2, "shfls": 4, "desc": "Re-sort bitonic 16-run step=2"},
+    {"stage": 5, "mode": "same_slot_4way", "mask": 1, "shfls": 4, "desc": "Re-sort bitonic 16-run step=1"},
+    {"stage": 6, "mode": "cross_slot_antipodal_4way", "mask": 15, "shfls": 4, "desc": "Half-mirror 64 -> 32"},
+    {"stage": 7, "mode": "same_slot_4way", "mask": 2, "shfls": 4, "desc": "Re-sort bitonic 16-run step=2"},
+    {"stage": 8, "mode": "same_slot_4way", "mask": 1, "shfls": 4, "desc": "Re-sort bitonic 16-run step=1"},
+    {"stage": 9, "mode": "cross_slot_antipodal_4way", "mask": 7, "shfls": 4, "desc": "Half-mirror 32 -> 16"}
+  ]
+}

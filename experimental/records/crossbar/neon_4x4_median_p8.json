@@ -1,0 +1,21 @@
+{
+  "model": "neon-4x4-bus",
+  "isa": "ARM64_NEON",
+  "lanes": 4,
+  "regs": 4,
+  "n": 16,
+  "task": "median",
+  "neon_perm_insns": 8,
+  "col_sort4_rounds": 5,
+  "blends": 0,
+  "verified": "exhaustive_2_16",
+  "steps": [
+    {"step": 0, "op": "id", "perm_insns": 0, "col_sort4": true},
+    {"step": 1, "op": "r1_ext3", "perm_insns": 1, "col_sort4": true},
+    {"step": 2, "op": "r2_ext1", "perm_insns": 1, "col_sort4": true},
+    {"step": 3, "op": "r2_ext2", "perm_insns": 1, "col_sort4": true},
+    {"step": 4, "op": "r1_ext1", "perm_insns": 1, "col_sort4": true},
+    {"step": 5, "op": "r1_ext2_max_and_r2_ext2_min", "perm_insns": 2, "col_sort4": false},
+    {"step": 6, "op": "r1_rev64_max_and_r2_rev64_min", "perm_insns": 2, "col_sort4": false}
+  ]
+}

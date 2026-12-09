@@ -1,0 +1,22 @@
+{
+  "name": "blockselect_8x16_topk_ilp_S9", "task": "blockselect_8x16_sorted_topk",
+  "model": "dual-issue-warp-ilp-4way", "M_warps": 8, "K": 16, "N": 128, "lanes": 32, "regs_per_lane": 4,
+  "stage_depth": 9, "shfl_calls": 36,
+  "bitonic_stages": 21, "pure_xor_stages": 15,
+  "speedup_vs_bitonic": 2.333, "speedup_vs_xor": 1.667,
+  "proof_type": "EXACT (17)^8 Precondition CaDiCaL Tseitin UNSAT", "proof_sec": 9.101, "proof_vars": 3014, "proof_clauses": 12083,
+  "ops": [
+    "Antipodal cross-slot 4-way half-mirror mask=31 (1 stage, 4 shfls)",
+    "Same-slot 4-way bitonic merge mask=2 (1 stage, 4 shfls)",
+    "Same-slot 4-way bitonic merge mask=1 (1 stage, 4 shfls)",
+    "Free in-lane local_sort4 (0 shfls)",
+    "Antipodal cross-slot 4-way half-mirror mask=15 (1 stage, 4 shfls)",
+    "Same-slot 4-way bitonic merge mask=2 (1 stage, 4 shfls)",
+    "Same-slot 4-way bitonic merge mask=1 (1 stage, 4 shfls)",
+    "Free in-lane local_sort4 (0 shfls)",
+    "Antipodal cross-slot 4-way half-mirror mask=7 (1 stage, 4 shfls)",
+    "Same-slot 4-way bitonic merge mask=2 (1 stage, 4 shfls)",
+    "Same-slot 4-way bitonic merge mask=1 (1 stage, 4 shfls)",
+    "Free in-lane local_sort4 (0 shfls)"
+  ]
+}

@@ -1,0 +1,39 @@
+{
+  "N": 8,
+  "task": "sorted_topk_merge:4x4:4",
+  "depth": 2,
+  "insns": 18,
+  "sort3": 4,
+  "sort2": 1,
+  "method": "Backward-cone pruned Antipodal Mod-3 Merge(4,4)",
+  "layers": [
+    [
+      [
+        0,
+        3,
+        5
+      ],
+      [
+        1,
+        4,
+        7
+      ],
+      [
+        2,
+        6
+      ]
+    ],
+    [
+      [
+        2,
+        3,
+        4
+      ],
+      [
+        5,
+        6,
+        7
+      ]
+    ]
+  ]
+}

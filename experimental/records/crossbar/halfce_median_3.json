@@ -1,0 +1,16 @@
+{
+  "model": "scalar-halfce",
+  "n": 3,
+  "task": "median",
+  "ces": 3,
+  "depth": 3,
+  "full_ces": 1,
+  "half_ces": 2,
+  "minmax_ops_2f_h": 4,
+  "verified": "exhaustive_2_3",
+  "ops": [
+    {"i": 0, "j": 1, "mode": "full"},
+    {"i": 0, "j": 2, "mode": "max_only"},
+    {"i": 1, "j": 2, "mode": "min_only"}
+  ]
+}

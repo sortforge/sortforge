@@ -1,0 +1,159 @@
+{
+  "arch": "AMD ROCm wave64 (64 lanes)",
+  "circuits": [
+    {
+      "name": "W64_MoE_128_to_8_Unord",
+      "N": 128, "lanes": 64, "regs_per_lane": 2, "k": 8,
+      "sorted": false,
+      "shfl_calls": 19, "sync_stages": 16,
+      "bitonic_shfl": 54,
+      "speedup_vs_bitonic": 2.842,
+      "proof_type": "EXACT 2^128 CaDiCaL Tseitin UNSAT",
+      "proof_sec": 0.355, "proof_vars": 2136, "proof_clauses": 7633,
+      "stages": [
+        {"desc": "Local sort 2 regs/lane", "shfls": 0, "stages": 0, "regs_after": 2},
+        {"desc": "Build sorted 4-runs (m=1)", "shfls": 2, "stages": 1, "regs_after": 2},
+        {"desc": "Build sorted 8-runs (m=3)", "shfls": 4, "stages": 2, "regs_after": 2},
+        {"desc": "Reg-halve 2->1 (mask=7)", "shfls": 1, "stages": 1, "regs_after": 1},
+        {"desc": "Re-sort 8 bitonic 8-runs (1 reg/lane)", "shfls": 3, "stages": 3, "regs_after": 1},
+        {"desc": "Wave64 1-reg/lane 8x8 -> Top-8", "shfls": 9, "stages": 9, "regs_after": 1}
+      ]
+    },
+    {
+      "name": "W64_MoE_128_to_8_Sorted",
+      "N": 128, "lanes": 64, "regs_per_lane": 2, "k": 8,
+      "sorted": true,
+      "shfl_calls": 22, "sync_stages": 19,
+      "bitonic_shfl": 54,
+      "speedup_vs_bitonic": 2.455,
+      "proof_type": "EXACT 2^128 CaDiCaL Tseitin UNSAT",
+      "proof_sec": 0.344, "proof_vars": 2150, "proof_clauses": 7643,
+      "stages": [
+        {"desc": "Local sort 2 regs/lane", "shfls": 0, "stages": 0, "regs_after": 2},
+        {"desc": "Build sorted 4-runs (m=1)", "shfls": 2, "stages": 1, "regs_after": 2},
+        {"desc": "Build sorted 8-runs (m=3)", "shfls": 4, "stages": 2, "regs_after": 2},
+        {"desc": "Reg-halve 2->1 (mask=7)", "shfls": 1, "stages": 1, "regs_after": 1},
+        {"desc": "Re-sort 8 bitonic 8-runs (1 reg/lane)", "shfls": 3, "stages": 3, "regs_after": 1},
+        {"desc": "Wave64 1-reg/lane 8x8 -> SortedTop-8", "shfls": 12, "stages": 12, "regs_after": 1}
+      ]
+    },
+    {
+      "name": "W64_MoE_256_to_8_Unord",
+      "N": 256, "lanes": 64, "regs_per_lane": 4, "k": 8,
+      "sorted": false,
+      "shfl_calls": 23, "sync_stages": 17,
+      "bitonic_shfl": 132,
+      "speedup_vs_bitonic": 5.739,
+      "proof_type": "EXACT 2^256 CaDiCaL Tseitin UNSAT",
+      "proof_sec": 1.198, "proof_vars": 4584, "proof_clauses": 16241,
+      "stages": [
+        {"desc": "Local sort 4 regs/lane", "shfls": 0, "stages": 0, "regs_after": 4},
+        {"desc": "Build sorted 8-runs (m=1)", "shfls": 4, "stages": 1, "regs_after": 4},
+        {"desc": "Reg-halve 4->2 (mask=3)", "shfls": 2, "stages": 1, "regs_after": 2},
+        {"desc": "Re-sort 16 bitonic 8-runs (2 reg/lane)", "shfls": 4, "stages": 2, "regs_after": 2},
+        {"desc": "Reg-halve 2->1 (mask=6)", "shfls": 1, "stages": 1, "regs_after": 1},
+        {"desc": "Re-sort 8 bitonic 8-runs (1 reg/lane)", "shfls": 3, "stages": 3, "regs_after": 1},
+        {"desc": "Wave64 1-reg/lane 8x8 -> Top-8", "shfls": 9, "stages": 9, "regs_after": 1}
+      ]
+    },
+    {
+      "name": "W64_MoE_256_to_8_Sorted",
+      "N": 256, "lanes": 64, "regs_per_lane": 4, "k": 8,
+      "sorted": true,
+      "shfl_calls": 26, "sync_stages": 20,
+      "bitonic_shfl": 132,
+      "speedup_vs_bitonic": 5.077,
+      "proof_type": "EXACT 2^256 CaDiCaL Tseitin UNSAT",
+      "proof_sec": 1.149, "proof_vars": 4598, "proof_clauses": 16251,
+      "stages": [
+        {"desc": "Local sort 4 regs/lane", "shfls": 0, "stages": 0, "regs_after": 4},
+        {"desc": "Build sorted 8-runs (m=1)", "shfls": 4, "stages": 1, "regs_after": 4},
+        {"desc": "Reg-halve 4->2 (mask=3)", "shfls": 2, "stages": 1, "regs_after": 2},
+        {"desc": "Re-sort 16 bitonic 8-runs (2 reg/lane)", "shfls": 4, "stages": 2, "regs_after": 2},
+        {"desc": "Reg-halve 2->1 (mask=6)", "shfls": 1, "stages": 1, "regs_after": 1},
+        {"desc": "Re-sort 8 bitonic 8-runs (1 reg/lane)", "shfls": 3, "stages": 3, "regs_after": 1},
+        {"desc": "Wave64 1-reg/lane 8x8 -> SortedTop-8", "shfls": 12, "stages": 12, "regs_after": 1}
+      ]
+    },
+    {
+      "name": "W64_MoE_512_to_8_Unord",
+      "N": 512, "lanes": 64, "regs_per_lane": 8, "k": 8,
+      "sorted": false,
+      "shfl_calls": 27, "sync_stages": 18,
+      "bitonic_shfl": 312,
+      "speedup_vs_bitonic": 11.556,
+      "proof_type": "EXACT 2^512 CaDiCaL Tseitin UNSAT",
+      "proof_sec": 4.839, "proof_vars": 9480, "proof_clauses": 33457,
+      "stages": [
+        {"desc": "Local sort 8 regs/lane", "shfls": 0, "stages": 0, "regs_after": 8},
+        {"desc": "Reg-halve 8->4 (mask=1)", "shfls": 4, "stages": 1, "regs_after": 4},
+        {"desc": "Re-sort 32 bitonic 8-runs (4 reg/lane)", "shfls": 4, "stages": 1, "regs_after": 4},
+        {"desc": "Reg-halve 4->2 (mask=3)", "shfls": 2, "stages": 1, "regs_after": 2},
+        {"desc": "Re-sort 16 bitonic 8-runs (2 reg/lane)", "shfls": 4, "stages": 2, "regs_after": 2},
+        {"desc": "Reg-halve 2->1 (mask=6)", "shfls": 1, "stages": 1, "regs_after": 1},
+        {"desc": "Re-sort 8 bitonic 8-runs (1 reg/lane)", "shfls": 3, "stages": 3, "regs_after": 1},
+        {"desc": "Wave64 1-reg/lane 8x8 -> Top-8", "shfls": 9, "stages": 9, "regs_after": 1}
+      ]
+    },
+    {
+      "name": "W64_MoE_512_to_8_Sorted",
+      "N": 512, "lanes": 64, "regs_per_lane": 8, "k": 8,
+      "sorted": true,
+      "shfl_calls": 30, "sync_stages": 21,
+      "bitonic_shfl": 312,
+      "speedup_vs_bitonic": 10.400,
+      "proof_type": "EXACT 2^512 CaDiCaL Tseitin UNSAT",
+      "proof_sec": 4.945, "proof_vars": 9494, "proof_clauses": 33467,
+      "stages": [
+        {"desc": "Local sort 8 regs/lane", "shfls": 0, "stages": 0, "regs_after": 8},
+        {"desc": "Reg-halve 8->4 (mask=1)", "shfls": 4, "stages": 1, "regs_after": 4},
+        {"desc": "Re-sort 32 bitonic 8-runs (4 reg/lane)", "shfls": 4, "stages": 1, "regs_after": 4},
+        {"desc": "Reg-halve 4->2 (mask=3)", "shfls": 2, "stages": 1, "regs_after": 2},
+        {"desc": "Re-sort 16 bitonic 8-runs (2 reg/lane)", "shfls": 4, "stages": 2, "regs_after": 2},
+        {"desc": "Reg-halve 2->1 (mask=6)", "shfls": 1, "stages": 1, "regs_after": 1},
+        {"desc": "Re-sort 8 bitonic 8-runs (1 reg/lane)", "shfls": 3, "stages": 3, "regs_after": 1},
+        {"desc": "Wave64 1-reg/lane 8x8 -> SortedTop-8", "shfls": 12, "stages": 12, "regs_after": 1}
+      ]
+    },
+    {
+      "name": "W64_MoE_1024_to_8_Unord",
+      "N": 1024, "lanes": 64, "regs_per_lane": 16, "k": 8,
+      "sorted": false,
+      "shfl_calls": 27, "sync_stages": 18,
+      "bitonic_shfl": 720,
+      "speedup_vs_bitonic": 26.667,
+      "proof_type": "EXACT 2^1024 CaDiCaL Tseitin UNSAT",
+      "proof_sec": 34.184, "proof_vars": 24392, "proof_clauses": 83249,
+      "stages": [
+        {"desc": "Local sort + drop bottom 8 regs/lane", "shfls": 0, "stages": 0, "regs_after": 8},
+        {"desc": "Reg-halve 8->4 (mask=1)", "shfls": 4, "stages": 1, "regs_after": 4},
+        {"desc": "Re-sort 32 bitonic 8-runs (4 reg/lane)", "shfls": 4, "stages": 1, "regs_after": 4},
+        {"desc": "Reg-halve 4->2 (mask=3)", "shfls": 2, "stages": 1, "regs_after": 2},
+        {"desc": "Re-sort 16 bitonic 8-runs (2 reg/lane)", "shfls": 4, "stages": 2, "regs_after": 2},
+        {"desc": "Reg-halve 2->1 (mask=6)", "shfls": 1, "stages": 1, "regs_after": 1},
+        {"desc": "Re-sort 8 bitonic 8-runs (1 reg/lane)", "shfls": 3, "stages": 3, "regs_after": 1},
+        {"desc": "Wave64 1-reg/lane 8x8 -> Top-8", "shfls": 9, "stages": 9, "regs_after": 1}
+      ]
+    },
+    {
+      "name": "W64_MoE_1024_to_8_Sorted",
+      "N": 1024, "lanes": 64, "regs_per_lane": 16, "k": 8,
+      "sorted": true,
+      "shfl_calls": 30, "sync_stages": 21,
+      "bitonic_shfl": 720,
+      "speedup_vs_bitonic": 24.000,
+      "proof_type": "EXACT 2^1024 CaDiCaL Tseitin UNSAT",
+      "proof_sec": 31.117, "proof_vars": 24406, "proof_clauses": 83259,
+      "stages": [
+        {"desc": "Local sort + drop bottom 8 regs/lane", "shfls": 0, "stages": 0, "regs_after": 8},
+        {"desc": "Reg-halve 8->4 (mask=1)", "shfls": 4, "stages": 1, "regs_after": 4},
+        {"desc": "Re-sort 32 bitonic 8-runs (4 reg/lane)", "shfls": 4, "stages": 1, "regs_after": 4},
+        {"desc": "Reg-halve 4->2 (mask=3)", "shfls": 2, "stages": 1, "regs_after": 2},
+        {"desc": "Re-sort 16 bitonic 8-runs (2 reg/lane)", "shfls": 4, "stages": 2, "regs_after": 2},
+        {"desc": "Reg-halve 2->1 (mask=6)", "shfls": 1, "stages": 1, "regs_after": 1},
+        {"desc": "Re-sort 8 bitonic 8-runs (1 reg/lane)", "shfls": 3, "stages": 3, "regs_after": 1},
+        {"desc": "Wave64 1-reg/lane 8x8 -> SortedTop-8", "shfls": 12, "stages": 12, "regs_after": 1}
+      ]
+    }
+  ]
+}

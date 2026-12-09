@@ -1,0 +1,31 @@
+{
+  "name": "W64_Top8_in_16_D12",
+  "arch": "AMD ROCm wave64 (__shfl_xor)",
+  "task": "bounded_slack",
+  "N": 64,
+  "k": 8,
+  "keep_size": 16,
+  "keep_lanes": [48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63],
+  "shfl_calls": 12,
+  "bitonic_shfl": 21,
+  "speedup_vs_bitonic": 1.750,
+  "proof_type": "EXACT CaDiCaL Tseitin UNSAT",
+  "proof_sec": 0.128,
+  "proof_vars": 1192,
+  "proof_clauses": 4257,
+  "notes": "Wave64 Bounded-Slack Top-8-in-16 (0% recall loss)",
+  "layers": [
+    {"mask": 1, "dir_mask": "0x5555555555555555"},
+    {"mask": 2, "dir_mask": "0x3333333333333333"},
+    {"mask": 4, "dir_mask": "0x0f0f0f0f0f0f0f0f"},
+    {"mask": 8, "dir_mask": "0x00ff00ff00ff00ff"},
+    {"mask": 15, "dir_mask": "0xff0000ffff0000ff"},
+    {"mask": 16, "dir_mask": "0xffff0000ffff0000"},
+    {"mask": 1, "dir_mask": "0x5555555555555555"},
+    {"mask": 2, "dir_mask": "0x3333333333333333"},
+    {"mask": 4, "dir_mask": "0x0f0f0f0f0f0f0f0f"},
+    {"mask": 8, "dir_mask": "0x00ff00ff00ff00ff"},
+    {"mask": 15, "dir_mask": "0xff0000ff00ff00ff"},
+    {"mask": 32, "dir_mask": "0xffff00000000ffff"}
+  ]
+}

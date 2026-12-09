@@ -1,0 +1,27 @@
+{
+  "name": "ilp_8x2_topk8_S4",
+  "model": "dual-issue-warp-ilp",
+  "task": "topk8",
+  "lanes": 8,
+  "regs_per_lane": 2,
+  "N": 16,
+  "k": 8,
+  "init_local_sort": true,
+  "stage_depth": 4,
+  "total_shuffles": 8,
+  "baseline_stages": 5,
+  "baseline_shuffles": 10,
+  "stage_speedup_vs_baseline": 1.250,
+  "proof_type": "EXACT CaDiCaL Tseitin UNSAT",
+  "proof_sec": 0.019,
+  "proof_vars": 250,
+  "proof_clauses": 869,
+  "keep_wires": [0,1,2,3,4,5,6,7],
+  "notes": "Exact min-stage dual-issue 8x2=16 Top-8 (beats r7 serial 7 stages & Bitonic 5 stages!)",
+  "stages": [
+    {"stage": 0, "mode": "cross_slot_antipodal", "m0": 6, "m1": 6, "dir0": "0x00000033", "dir1": "0x00000033", "post_local_sort": true},
+    {"stage": 1, "mode": "cross_slot_antipodal", "m0": 1, "m1": 1, "dir0": "0x00000069", "dir1": "0x00000069", "post_local_sort": true},
+    {"stage": 2, "mode": "cross_slot_antipodal", "m0": 7, "m1": 7, "dir0": "0x00000055", "dir1": "0x00000055", "post_local_sort": true},
+    {"stage": 3, "mode": "cross_slot_antipodal", "m0": 5, "m1": 5, "dir0": "0x000000f0", "dir1": "0x000000f0", "post_local_sort": true}
+  ]
+}

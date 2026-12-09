@@ -1,0 +1,16 @@
+{
+  "model": "cayley-4x16-zero-blend",
+  "isa": "AVX-512",
+  "lanes": 16,
+  "regs": 4,
+  "n": 64,
+  "task": "topk16",
+  "rounds": 16,
+  "total_shuffles": 15,
+  "intra_vpshufd": 12,
+  "cross_128b": 3,
+  "blends": 0,
+  "vertical_op": "bubble_3_minmax",
+  "ces": 768,
+  "verified": "cadical_tseitin_unsat_2_64"
+}

@@ -1,0 +1,33 @@
+{
+  "model": "scalar-halfce",
+  "n": 9,
+  "task": "median",
+  "ces": 20,
+  "depth": 7,
+  "full_ces": 12,
+  "half_ces": 8,
+  "minmax_ops_2f_h": 32,
+  "verified": "exhaustive_2_9_and_cadical_unsat",
+  "ops": [
+    {"i": 0, "j": 3, "mode": "full"},
+    {"i": 1, "j": 7, "mode": "full"},
+    {"i": 2, "j": 5, "mode": "full"},
+    {"i": 4, "j": 8, "mode": "full"},
+    {"i": 0, "j": 7, "mode": "full"},
+    {"i": 2, "j": 4, "mode": "full"},
+    {"i": 3, "j": 8, "mode": "full"},
+    {"i": 5, "j": 6, "mode": "full"},
+    {"i": 0, "j": 2, "mode": "max_only"},
+    {"i": 1, "j": 3, "mode": "full"},
+    {"i": 4, "j": 5, "mode": "full"},
+    {"i": 7, "j": 8, "mode": "min_only"},
+    {"i": 1, "j": 4, "mode": "max_only"},
+    {"i": 3, "j": 6, "mode": "min_only"},
+    {"i": 5, "j": 7, "mode": "min_only"},
+    {"i": 2, "j": 4, "mode": "full"},
+    {"i": 3, "j": 5, "mode": "full"},
+    {"i": 2, "j": 3, "mode": "max_only"},
+    {"i": 4, "j": 5, "mode": "min_only"},
+    {"i": 3, "j": 4, "mode": "max_only"}
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "task": "MergeMed_6_5",
+  "family": "merge_med",
+  "N": 11,
+  "L": 10,
+  "D": 4,
+  "full_ces": 0,
+  "half_ces": 10,
+  "half_min": 5,
+  "half_max": 5,
+  "ops_2F_plus_H": 10,
+  "verified_states": 42,
+  "proof_method": "exhaustive_swar+cadical_unsat",
+  "output_wires": [5],
+  "sorted_runs": [[0,1,2,3,4,5], [6,7,8,9,10]],
+  "nw": [
+    [0,10], [1,9], [2,8], [3,7], [4,6],
+    [7,8], [9,10],
+    [5,9], [6,7],
+    [5,6]
+  ],
+  "op_kinds": ["max","max","max","max","max","min","min","min","min","min"]
+}

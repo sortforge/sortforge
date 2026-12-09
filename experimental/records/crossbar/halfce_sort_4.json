@@ -1,0 +1,18 @@
+{
+  "model": "scalar-halfce",
+  "n": 4,
+  "task": "sort",
+  "ces": 5,
+  "depth": 3,
+  "full_ces": 5,
+  "half_ces": 0,
+  "minmax_ops_2f_h": 10,
+  "verified": "exhaustive_2_4_and_cadical_unsat",
+  "ops": [
+    {"i": 0, "j": 1, "mode": "full"},
+    {"i": 2, "j": 3, "mode": "full"},
+    {"i": 0, "j": 2, "mode": "full"},
+    {"i": 1, "j": 3, "mode": "full"},
+    {"i": 1, "j": 2, "mode": "full"}
+  ]
+}

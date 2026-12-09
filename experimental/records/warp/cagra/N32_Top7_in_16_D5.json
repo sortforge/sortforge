@@ -1,0 +1,60 @@
+{
+  "name": "N32_Top7_in_16_D5",
+  "N": 32,
+  "k": 7,
+  "r": 9,
+  "keep_size": 16,
+  "keep_lanes": [
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24,
+    25,
+    26,
+    27,
+    28,
+    29,
+    30,
+    31
+  ],
+  "stream_k": 0,
+  "sorted_out": false,
+  "D": 5,
+  "shfl_calls": 5,
+  "bitonic_shfl": 15,
+  "speedup_vs_bitonic": 3.0,
+  "proof_type": "EXACT 2^32 CaDiCaL UNSAT",
+  "proof_sec": 0.0052,
+  "indep_proof_sec": 0.0065,
+  "proof_vars": 288,
+  "proof_clauses": 670,
+  "float_stress_trials": 1000,
+  "notes": "Algebraic Reverse-Hypercube H5: 0 SAT needed, 3.00x fewer shuffles than Bitonic(32)!",
+  "layers": [
+    {
+      "mask": 1,
+      "dir_mask": "0x5555aaaa"
+    },
+    {
+      "mask": 2,
+      "dir_mask": "0x3333cccc"
+    },
+    {
+      "mask": 4,
+      "dir_mask": "0x0f0ff0f0"
+    },
+    {
+      "mask": 8,
+      "dir_mask": "0x00ffff00"
+    },
+    {
+      "mask": 16,
+      "dir_mask": "0xffff0000"
+    }
+  ]
+}

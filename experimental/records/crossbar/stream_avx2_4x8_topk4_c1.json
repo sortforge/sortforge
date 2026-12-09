@@ -1,0 +1,13 @@
+{
+  "model": "batched-4x8-avx2",
+  "isa": "AVX2",
+  "lanes": 8,
+  "regs": 4,
+  "n": 32,
+  "task": "topk4",
+  "depth": 10,
+  "cross_128b": 1,
+  "collapse_vpminsd_zero_shfl": 2,
+  "ces": 92,
+  "verified": "cadical_tseitin_unsat_2_32"
+}

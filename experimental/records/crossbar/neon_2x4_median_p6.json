@@ -1,0 +1,23 @@
+{
+  "model": "neon-2x4-bus",
+  "isa": "ARM64_NEON",
+  "lanes": 4,
+  "regs": 2,
+  "n": 8,
+  "task": "median",
+  "steps_count": 7,
+  "neon_perm_insns": 6,
+  "minmax_rounds": 6,
+  "blends": 0,
+  "total_vector_insns": 18,
+  "verified": "exhaustive_2_8",
+  "steps": [
+    {"step": 0, "op": "id", "perm_insns": 0, "minmax": true, "perm": [0,1,2,3,4,5,6,7]},
+    {"step": 1, "op": "zip32", "perm_insns": 2, "minmax": false, "perm": [0,4,1,5,2,6,3,7]},
+    {"step": 2, "op": "id", "perm_insns": 0, "minmax": true, "perm": [0,1,2,3,4,5,6,7]},
+    {"step": 3, "op": "r0_ext1", "perm_insns": 1, "minmax": true, "perm": [1,2,3,0,4,5,6,7]},
+    {"step": 4, "op": "r1_ext3", "perm_insns": 1, "minmax": true, "perm": [0,1,2,3,7,4,5,6]},
+    {"step": 5, "op": "id", "perm_insns": 0, "minmax": true, "perm": [0,1,2,3,4,5,6,7]},
+    {"step": 6, "op": "trn64", "perm_insns": 2, "minmax": true, "perm": [0,1,4,5,2,3,6,7]}
+  ]
+}

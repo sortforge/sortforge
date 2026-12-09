@@ -1,0 +1,32 @@
+{
+  "model": "scalar-halfce",
+  "n": 8,
+  "task": "sort",
+  "ces": 19,
+  "depth": 6,
+  "full_ces": 19,
+  "half_ces": 0,
+  "minmax_ops_2f_h": 38,
+  "verified": "exhaustive_2_8_and_cadical_unsat",
+  "ops": [
+    {"i": 0, "j": 2, "mode": "full"},
+    {"i": 1, "j": 3, "mode": "full"},
+    {"i": 4, "j": 6, "mode": "full"},
+    {"i": 5, "j": 7, "mode": "full"},
+    {"i": 0, "j": 4, "mode": "full"},
+    {"i": 1, "j": 5, "mode": "full"},
+    {"i": 2, "j": 6, "mode": "full"},
+    {"i": 3, "j": 7, "mode": "full"},
+    {"i": 0, "j": 1, "mode": "full"},
+    {"i": 2, "j": 3, "mode": "full"},
+    {"i": 4, "j": 5, "mode": "full"},
+    {"i": 6, "j": 7, "mode": "full"},
+    {"i": 2, "j": 4, "mode": "full"},
+    {"i": 3, "j": 5, "mode": "full"},
+    {"i": 1, "j": 4, "mode": "full"},
+    {"i": 3, "j": 6, "mode": "full"},
+    {"i": 1, "j": 2, "mode": "full"},
+    {"i": 3, "j": 4, "mode": "full"},
+    {"i": 5, "j": 6, "mode": "full"}
+  ]
+}

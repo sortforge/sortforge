@@ -1,0 +1,17 @@
+{
+  "model": "scalar-halfce",
+  "n": 4,
+  "task": "topk2",
+  "ces": 4,
+  "depth": 2,
+  "full_ces": 2,
+  "half_ces": 2,
+  "minmax_ops_2f_h": 6,
+  "verified": "exhaustive_2_4",
+  "ops": [
+    {"i": 0, "j": 3, "mode": "full"},
+    {"i": 1, "j": 2, "mode": "full"},
+    {"i": 0, "j": 2, "mode": "min_only"},
+    {"i": 1, "j": 3, "mode": "min_only"}
+  ]
+}

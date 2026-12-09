@@ -1,0 +1,30 @@
+{
+  "model": "scalar-halfce",
+  "n": 9,
+  "task": "topk4",
+  "ces": 17,
+  "depth": 6,
+  "full_ces": 12,
+  "half_ces": 5,
+  "minmax_ops_2f_h": 29,
+  "verified": "exhaustive_2_9",
+  "ops": [
+    {"i": 0, "j": 2, "mode": "full"},
+    {"i": 1, "j": 7, "mode": "full"},
+    {"i": 4, "j": 8, "mode": "full"},
+    {"i": 1, "j": 3, "mode": "full"},
+    {"i": 2, "j": 8, "mode": "full"},
+    {"i": 0, "j": 6, "mode": "full"},
+    {"i": 1, "j": 8, "mode": "min_only"},
+    {"i": 2, "j": 5, "mode": "full"},
+    {"i": 4, "j": 7, "mode": "full"},
+    {"i": 0, "j": 4, "mode": "full"},
+    {"i": 1, "j": 2, "mode": "full"},
+    {"i": 3, "j": 5, "mode": "min_only"},
+    {"i": 6, "j": 7, "mode": "min_only"},
+    {"i": 2, "j": 6, "mode": "full"},
+    {"i": 3, "j": 4, "mode": "full"},
+    {"i": 2, "j": 4, "mode": "min_only"},
+    {"i": 3, "j": 6, "mode": "min_only"}
+  ]
+}

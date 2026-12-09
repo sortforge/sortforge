@@ -1,0 +1,15 @@
+{
+  "model": "stream-sorted-avx512",
+  "isa": "AVX-512",
+  "lanes": 16,
+  "sorted_prefix": 16,
+  "n": 32,
+  "task": "topk16",
+  "total_shuffles": 10,
+  "intra_vpshufd": 7,
+  "cross_128b": 3,
+  "blends": 0,
+  "baseline_cayley_shfl": 15,
+  "baseline_bitonic_shfl": 29,
+  "verified": "cadical_tseitin_unsat_2_32_sorted_prefix"
+}

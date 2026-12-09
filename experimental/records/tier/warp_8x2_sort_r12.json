@@ -1,0 +1,23 @@
+{
+  "model": "warp-tier",
+  "lanes": 8,
+  "items_per_lane": 2,
+  "n": 16,
+  "task": "sort",
+  "striped_output": false,
+  "total_shuffles": 12,
+  "rounds": [
+    {"round": 0, "xor_mask": 1, "lo_lane_mask": "0xaa", "slot_lo": 1, "slot_hi": 0},
+    {"round": 1, "xor_mask": 1, "lo_lane_mask": "0xaa", "slot_lo": 1, "slot_hi": 0},
+    {"round": 2, "xor_mask": 2, "lo_lane_mask": "0x66", "slot_lo": 1, "slot_hi": 0},
+    {"round": 3, "xor_mask": 2, "lo_lane_mask": "0x66", "slot_lo": 1, "slot_hi": 0},
+    {"round": 4, "xor_mask": 1, "lo_lane_mask": "0x59", "slot_lo": 1, "slot_hi": 0},
+    {"round": 5, "xor_mask": 1, "lo_lane_mask": "0x69", "slot_lo": 1, "slot_hi": 0},
+    {"round": 6, "xor_mask": 4, "lo_lane_mask": "0xf", "slot_lo": 1, "slot_hi": 0},
+    {"round": 7, "xor_mask": 4, "lo_lane_mask": "0xf", "slot_lo": 1, "slot_hi": 0},
+    {"round": 8, "xor_mask": 2, "lo_lane_mask": "0x33", "slot_lo": 1, "slot_hi": 0},
+    {"round": 9, "xor_mask": 2, "lo_lane_mask": "0x33", "slot_lo": 1, "slot_hi": 0},
+    {"round": 10, "xor_mask": 1, "lo_lane_mask": "0x55", "slot_lo": 1, "slot_hi": 0},
+    {"round": 11, "xor_mask": 1, "lo_lane_mask": "0x55", "slot_lo": 1, "slot_hi": 0}
+  ]
+}

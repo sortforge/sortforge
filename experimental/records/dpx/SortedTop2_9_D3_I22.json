@@ -1,0 +1,46 @@
+{
+  "N": 9,
+  "task": "sorted_topk:2",
+  "depth": 3,
+  "insns": 22,
+  "sort3": 5,
+  "sort2": 1,
+  "method": "Synchronized 3-ary Tournament DPX",
+  "layers": [
+    [
+      [
+        0,
+        1,
+        2
+      ],
+      [
+        3,
+        4,
+        5
+      ],
+      [
+        6,
+        7,
+        8
+      ]
+    ],
+    [
+      [
+        1,
+        4,
+        7
+      ],
+      [
+        2,
+        5,
+        8
+      ]
+    ],
+    [
+      [
+        5,
+        7
+      ]
+    ]
+  ]
+}

@@ -1,0 +1,100 @@
+{
+  "name": "N32_Stream_Q16B16_SortedTop16_D15",
+  "N": 32,
+  "k": 16,
+  "r": 0,
+  "keep_size": 16,
+  "keep_lanes": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15
+  ],
+  "stream_k": 16,
+  "sorted_out": true,
+  "D": 15,
+  "shfl_calls": 15,
+  "bitonic_shfl": 15,
+  "speedup_vs_bitonic": 1.0,
+  "proof_type": "EXACT (17)*2^16 CaDiCaL UNSAT",
+  "proof_sec": 0.0152,
+  "indep_proof_sec": 0.0,
+  "proof_vars": 530,
+  "proof_clauses": 1490,
+  "float_stress_trials": 1000,
+  "notes": "Exact sorted Q16+B16 -> Sorted Top-16 in D=15 (matches BitonicMerge(32), vs D=11 unordered and D=5..7 bounded-slack!)",
+  "layers": [
+    {
+      "mask": 1,
+      "dir_mask": "0x6666aaaa"
+    },
+    {
+      "mask": 2,
+      "dir_mask": "0x3c3ccccc"
+    },
+    {
+      "mask": 1,
+      "dir_mask": "0x5a5aaaaa"
+    },
+    {
+      "mask": 4,
+      "dir_mask": "0x0ff0f0f0"
+    },
+    {
+      "mask": 2,
+      "dir_mask": "0x33cccccc"
+    },
+    {
+      "mask": 1,
+      "dir_mask": "0x55aaaaaa"
+    },
+    {
+      "mask": 8,
+      "dir_mask": "0xff00ff00"
+    },
+    {
+      "mask": 4,
+      "dir_mask": "0xf0f0f0f0"
+    },
+    {
+      "mask": 2,
+      "dir_mask": "0xcccccccc"
+    },
+    {
+      "mask": 1,
+      "dir_mask": "0xaaaaaaaa"
+    },
+    {
+      "mask": 31,
+      "dir_mask": "0x0000ffff"
+    },
+    {
+      "mask": 8,
+      "dir_mask": "0xff00ff00"
+    },
+    {
+      "mask": 4,
+      "dir_mask": "0xf0f0f0f0"
+    },
+    {
+      "mask": 2,
+      "dir_mask": "0xcccccccc"
+    },
+    {
+      "mask": 1,
+      "dir_mask": "0xaaaaaaaa"
+    }
+  ]
+}

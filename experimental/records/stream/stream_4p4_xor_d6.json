@@ -1,0 +1,27 @@
+{
+  "task": "stream_4p4",
+  "backend": "xor",
+  "n": 8,
+  "k_out": 4,
+  "depth": 6,
+  "sort2_gates": 24,
+  "sort3_gates": 0,
+  "live_dpx_insns": 40,
+  "verified_states": 80,
+  "xor_layers": [
+    {"mask": 7, "dir_mask": "0x33"},
+    {"mask": 2, "dir_mask": "0x96"},
+    {"mask": 5, "dir_mask": "0x3c"},
+    {"mask": 3, "dir_mask": "0xaa"},
+    {"mask": 7, "dir_mask": "0xf0"},
+    {"mask": 1, "dir_mask": "0xaa"}
+  ],
+  "layers": [
+    [[7,0], [6,1], [2,5], [3,4]],
+    [[0,2], [3,1], [6,4], [5,7]],
+    [[0,5], [1,4], [7,2], [6,3]],
+    [[0,3], [2,1], [4,7], [6,5]],
+    [[0,7], [1,6], [2,5], [3,4]],
+    [[0,1], [2,3], [4,5], [6,7]]
+  ]
+}

@@ -1,0 +1,44 @@
+{
+  "name": "N16_Top2_in_4_D4",
+  "N": 16,
+  "k": 2,
+  "r": 2,
+  "keep_size": 4,
+  "keep_lanes": [
+    12,
+    13,
+    14,
+    15
+  ],
+  "stream_k": 0,
+  "sorted_out": false,
+  "D": 4,
+  "shfl_calls": 4,
+  "bitonic_shfl": 10,
+  "speedup_vs_bitonic": 2.5,
+  "proof_type": "EXACT 2^16 CaDiCaL UNSAT",
+  "proof_sec": 0.0032,
+  "indep_proof_sec": 0.0045,
+  "proof_vars": 84,
+  "proof_clauses": 201,
+  "float_stress_trials": 1000,
+  "notes": "",
+  "layers": [
+    {
+      "mask": 1,
+      "dir_mask": "0x00005aa5"
+    },
+    {
+      "mask": 2,
+      "dir_mask": "0x00006939"
+    },
+    {
+      "mask": 4,
+      "dir_mask": "0x0000f0f0"
+    },
+    {
+      "mask": 8,
+      "dir_mask": "0x0000ff00"
+    }
+  ]
+}
