@@ -28,7 +28,7 @@
   colorlinks=true,
   linkcolor=NavyBlue,
   citecolor=ForestGreen!75!black,
-  urlcolor=BrickRed!85!black
+  urlcolor=NavyBlue
 }
 \usepackage[nameinlink,noabbrev]{cleveref}
 
@@ -369,30 +369,30 @@ We now specialize to $N = 256$ ($2r = 2c = 16$, quadrant size $64$) to build our
 \begin{tikzpicture}[
     >=Latex,
     stage/.style={rectangle, rounded corners=3.5pt, draw=NavyBlue!75!black, fill=NavyBlue!6,
-                  minimum width=5.4cm, minimum height=0.78cm, align=center, font=\scriptsize},
+                  minimum width=8.4cm, minimum height=0.72cm, align=center, font=\scriptsize},
     arr/.style={->, thick, black!65, shorten >=1.5pt, shorten <=1.5pt}
 ]
 \node[stage] (s1) at (0, 0)
   {\textbf{Stage 1: 16 Column Sorts}\quad ($16 \times 60 = 960$ gates, $D = 10$)};
-\node[stage] (s2) at (0, -1.25)
+\node[stage] (s2) at (0, -1.18)
   {\textbf{Stage 2: 16 Row Sorts}\quad ($16 \times 60 = 960$ gates, $D = 10$)};
-\node[stage, draw=TealBlue!85!black, fill=TealBlue!8] (s3) at (0, -2.55)
+\node[stage, draw=TealBlue!85!black, fill=TealBlue!8] (s3) at (0, -2.48)
   {\textbf{Stage 3: 4 Quadrant Mergers}\quad ($4 \times 221 = 884$ gates, $D = 13$)};
-\node[stage, draw=BrickRed!85!black, fill=BrickRed!8] (s4) at (0, -3.85)
+\node[stage, draw=BrickRed!85!black, fill=BrickRed!8] (s4) at (0, -3.78)
   {\textbf{Stage 4: 4-Quad Corner Merge}\quad ($835$ gates, $D = 10$)};
 
 \draw[arr] (s1) -- (s2);
-\draw[arr] (s2) -- node[right=4pt, font=\tiny, text=black!70] {$16{\times}16$ Young diagram (Gale--Karp)} (s3);
-\draw[arr] (s3) -- node[right=4pt, font=\tiny, text=black!70] {$4 \times 64$-wire parity split ($\mathcal{R}(16,16)$)} (s4);
+\draw[arr] (s2) -- node[right=6pt, font=\tiny, text=black!70] {$16{\times}16$ Young diagram (Gale--Karp)} (s3);
+\draw[arr] (s3) -- node[right=6pt, font=\tiny, text=black!70] {$4 \times 64$-wire parity split ($\mathcal{R}(16,16)$)} (s4);
 
 \draw[decorate, decoration={brace, amplitude=4.5pt}, BrickRed!85!black, thick]
-  (2.90, -2.25) -- (2.90, -4.15)
+  ([xshift=10pt]s3.north east) -- ([xshift=10pt]s4.south east)
   node[midway, right=6pt, align=left, font=\tiny\bfseries, text=BrickRed!85!black]
   {$-2$ layers\\wire-disjoint\\overlap};
 
 \node[rectangle, rounded corners=3pt, draw=black!40, fill=black!4,
-      minimum width=5.4cm, inner sep=4pt, font=\scriptsize, align=center]
-  at (0, -4.90) {\textbf{Total: $L = 3{,}639$ comparators,\quad $D = 41$}\;\; ($f(16,16) = 1{,}719$)};
+      minimum width=8.4cm, inner sep=4.5pt, font=\scriptsize, align=center]
+  at (0, -4.82) {\textbf{Total: $L = 3{,}639$ comparators,\quad $D = 41$}\;\; ($f(16,16) = 1{,}719$)};
 \end{tikzpicture}
 \caption{Four-stage $16 \times 16 \to N = 256$ sorting network architecture. Two layers of Stage~4 overlap on disjoint wires with the final two layers of Stage~3, giving parallel depth $10 + 10 + 13 + 10 - 2 = 41$.}
 \label{fig:arch-256}
@@ -551,7 +551,7 @@ Van Voorhis (1974)~\cite{vanvoorhis1974} & $3{,}651$ & $3{,}873{,}483$ & $-0.395
 \section{Formal Verification and Trusted Computing Base}
 \label{sec:verify}
 
-All Lean~4 proofs, explicit network artifacts, and verification scripts are available at \url{https://github.com/totomanov/sortforge}. Rather than trusting an external SAT solver or computer-algebra script for any main theorem, the entire theorem chain of \Cref{sec:young,sec:s256,sec:asymp} is machine-checked inside the Lean~4.35.0 kernel~\cite{demoura2021} with zero external dependencies (not even Mathlib), zero \code{sorry}, zero \code{native\us decide}, and only Lean's standard foundational axioms (\code{propext} and \code{Quot.sound}).
+All Lean~4 proofs, explicit network artifacts, and verification scripts are available in the public repository \href{https://github.com/totomanov/sortforge}{\texttt{github.com/totomanov/sortforge}}. Rather than trusting an external SAT solver or computer-algebra script for any main theorem, the entire theorem chain of \Cref{sec:young,sec:s256,sec:asymp} is machine-checked inside the Lean~4.35.0 kernel~\cite{demoura2021} with zero external dependencies (not even Mathlib), zero \code{sorry}, zero \code{native\us decide}, and only Lean's standard foundational axioms (\code{propext} and \code{Quot.sound}).
 
 \Cref{lst:tcb} displays the complete Trusted Computing Base required to inspect our sorting-network claims: the Boolean and total-preorder semantics (\code{applyCE}, \code{applyCEs}, \code{applyCEGen}, \code{applyCEsGen}), Knuth's constructively proved zero-one principle (\code{zero\us one\us principle}), the exact Lean definitions of Van Voorhis's recurrences (\code{fVV}, \code{sVV}, matching~\eqref{eq:vv-f}--\eqref{eq:vv-s}), and the headline theorems for $N = 256$ and $N = 4^{2^k}$. Note that Lean certifies comparator counts (\code{net.length}) and sortedness over arbitrary total preorders; parallel layer depth ($D = 41$ in \Cref{fig:arch-256}) and the small-grid optimality observation of \Cref{rem:limits} are checked externally (and independently audited across all $2^{256}$ binary inputs with CaDiCaL~3.1.0~\cite{biere2024}).
 
