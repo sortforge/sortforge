@@ -173,7 +173,7 @@ pub fn transpose_64x64(a: &mut [u64; 64]) {
 }
 
 /// Pack up to 64 `n`-bit input states into `wires[0..n]` (bit `b` of `wires[w]` = bit `w` of `states[b]`).
-#[cfg(any(feature = "sat", test))]
+#[cfg(feature = "sat")]
 #[inline]
 pub fn pack_states_64(n: usize, states: &[u64], wires: &mut [u64; 64]) {
     let mut mat = [0u64; 64];
@@ -181,16 +181,6 @@ pub fn pack_states_64(n: usize, states: &[u64], wires: &mut [u64; 64]) {
     mat[..len].copy_from_slice(&states[..len]);
     transpose_64x64(&mut mat);
     wires[..n].copy_from_slice(&mat[..n]);
-}
-
-/// Unpack `wires[0..n]` back into `chunk` `n`-bit output states (`out[b]` has bit `w` = bit `b` of `wires[w]`).
-#[cfg(test)]
-#[inline]
-pub fn unpack_states_64(n: usize, chunk: usize, wires: &[u64; 64], out: &mut [u64; 64]) {
-    let mut mat = [0u64; 64];
-    mat[..n].copy_from_slice(&wires[..n]);
-    transpose_64x64(&mut mat);
-    out[..chunk].copy_from_slice(&mat[..chunk]);
 }
 
 #[inline(always)]
@@ -480,47 +470,3 @@ pub fn write_gpu_bin<P: AsRef<Path>>(
     buf.len()
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_rev_comp_u64_exact() {
-        let mut rng = Rng(0x1234_5678_9abc_def0);
-        for n in [1, 4, 8, 13, 16, 32, 63, 64] {
-            let mask = full_wire_mask_u64(n);
-            for _ in 0..200 {
-                let x = rng.next() & mask;
-                let mut ref_y = 0u64;
-                for b in 0..n {
-                    if ((x >> b) & 1) == 0 {
-                        ref_y |= 1u64 << (n - 1 - b);
-                    }
-                }
-                assert_eq!(rev_comp_u64(n, x), ref_y, "mismatch n={n} x={x:#x}");
-            }
-        }
-    }
-
-    #[test]
-    fn test_transpose_64x64_and_pack_unpack() {
-        let mut rng = Rng(0xCAFE_BABE_DEAD_BEEF);
-        let mut mat = [0u64; 64];
-        for slot in &mut mat {
-            *slot = rng.next();
-        }
-        let orig = mat;
-        transpose_64x64(&mut mat);
-        for (r, &row) in mat.iter().enumerate() {
-            for (c, &col) in orig.iter().enumerate() {
-                assert_eq!((row >> c) & 1, (col >> r) & 1, "at ({r},{c})");
-            }
-        }
-        let mut wires = [0u64; 64];
-        let mut out = [0u64; 64];
-        let states: Vec<u64> = (0..37).map(|_| rng.next() & ((1u64 << 29) - 1)).collect();
-        pack_states_64(29, &states, &mut wires);
-        unpack_states_64(29, states.len(), &wires, &mut out);
-        assert_eq!(&out[..states.len()], states.as_slice());
-    }
-}

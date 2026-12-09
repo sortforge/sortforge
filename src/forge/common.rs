@@ -38,11 +38,6 @@ impl<T> SatOutcome<T> {
             _ => None,
         }
     }
-
-    #[cfg(test)]
-    pub fn is_unsat(&self) -> bool {
-        matches!(self, Self::Unsat)
-    }
 }
 
 /// Outcome of an exact Tseitin verifier call.

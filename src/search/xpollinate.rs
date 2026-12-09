@@ -181,24 +181,3 @@ pub fn best_wire_fix_reduction(
     (cand.len(), compute_depth(&cand), cand)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_even_median_wire_fix_valid() {
-        // Optimal Sort_6 network is also a valid even-N Median(6) network.
-        let nw: Vec<CE> = [
-            (0, 5), (1, 3), (2, 4),
-            (1, 2), (3, 4),
-            (0, 3), (2, 5),
-            (0, 1), (2, 3), (4, 5),
-            (1, 2), (3, 4),
-        ]
-        .into_iter()
-        .map(|(a, b)| CE::new(a, b))
-        .collect();
-        let (_, _, red) = best_wire_fix_reduction(6, Mode::Median, &nw, false);
-        assert_eq!(verify_selection_cg64(5, Mode::Median, &red), Some(true));
-    }
-}

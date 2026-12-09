@@ -227,9 +227,22 @@ fn e2e_verify_and_corrupt_rejection() {
 fn e2e_construct_pqc_and_emit() {
     let tmp = TempDir::new("c_pqc_emit");
 
-    // Universal general-N constructive + promoted periodic
+    // Universal general-N constructive + promoted periodic + new leaf sorters
     let p = ok("construct periodic 16 4 --verify", "EXACT_PERIODIC_PASS");
     assert!(p.contains("sigma=55"), "{p}");
+    for (args, expected) in [
+        ("24", "L=120 D=13"),
+        ("40", "L=265 D=17"),
+        ("48", "L=346 D=19"),
+        ("58 --min-depth", "L=475 D=19"),
+        ("59 --min-depth", "L=484 D=19"),
+        ("64", "L=521 D=20"),
+    ] {
+        #[cfg(feature = "sat")]
+        ok(&format!("construct {args} --verify"), expected);
+        #[cfg(not(feature = "sat"))]
+        ok(&format!("construct {args}"), expected);
+    }
     let s256 = tmp.p("s256.json");
     ok(&format!("construct 256 --out {s256}"), "L=3639 D=41");
     assert!(Path::new(&s256).exists());
@@ -238,13 +251,21 @@ fn e2e_construct_pqc_and_emit() {
     ok("construct 512", "L=9327 D=49");
     ok("construct 1024", "L=23093");
 
-    // PQC sntrup761 builder
+    // PQC builders (verifying improved M_8(8) D=13 depths)
+    let s128 = tmp.p("pqc128.json");
+    ok(
+        &format!("pqc-build 128 --out {s128}"),
+        "Sort_128: L=1411 D=32",
+    );
     let s761 = tmp.p("s761.json");
     ok(
         &format!("pqc-build 761 --out {s761}"),
         "Sort_761: L=16155 D=57",
     );
     assert!(Path::new(&s761).exists());
+    ok("pqc-build 512", "D=52");
+    ok("pqc-build 1024", "D=67");
+    ok("pqc-build 2048", "D=79");
 
     // Emit all 13 targets listed + representative hardware/crypto codelets
     let list = ok("emit --list", "cuda-dpx");
@@ -269,8 +290,32 @@ fn e2e_construct_pqc_and_emit() {
         "sort3",
     );
     ok(
+        "emit cuda-xor experimental/records/warp/ilp/ilp_32x4_topk8_S8.json",
+        "__shfl_xor_sync",
+    );
+    ok(
+        "emit triton experimental/records/wave64/W64_Median64_D20.json",
+        "tl.where",
+    );
+    ok(
+        "emit avx2 experimental/records/tier/simd2_2x8_topk8_r8_1cross.json",
+        "_mm256_",
+    );
+    ok(
+        "emit neon experimental/records/crossbar/neon_4x4_topk8_p4.json",
+        "vminq_",
+    );
+    ok(
+        "emit scalar-cpp experimental/records/crossbar/halfce_median_11.json",
+        "min",
+    );
+    ok(
         "emit ckks-heir experimental/records/ckks/Median_16_D8_R24_L50.json --ckks-format mlir",
         "tensor_ext.rotate",
+    );
+    ok(
+        "emit ckks-heir experimental/records/ckks/Median_16_D8_R24_L50.json --ckks-format python",
+        "eval_step(diff)",
     );
     ok(
         "emit tfhe-rs experimental/records/oblivious/Top2_16_28_5.json",
@@ -283,7 +328,6 @@ fn e2e_surf_and_cegis_roundtrip() {
     let tmp = TempDir::new("surf");
     let sd = tmp.0.join("sort");
     let md = tmp.0.join("med");
-    let cd = tmp.0.join("cegis");
 
     ok(
         &format!(
@@ -312,24 +356,27 @@ fn e2e_surf_and_cegis_roundtrip() {
 
     // Seed cegis-surf with a valid suboptimal 6-wire bubble-sort (L=15, D=9, no single-redundant gate)
     // so it strictly improves the Pareto front, saves a JSON, and we verify that JSON with SAT!
-    let bubble6 = tmp.p("bubble6.json");
-    fs::write(
-        &bubble6,
-        r#"{"N": 6, "nw": [[0,1],[1,2],[2,3],[3,4],[4,5],[0,1],[1,2],[2,3],[3,4],[0,1],[1,2],[2,3],[0,1],[1,2],[0,1]]}"#,
-    )
-    .unwrap();
-    ok(
-        &format!(
-            "cegis-surf sort 6 0.25 --seed {bubble6} --prefix-len 0 --sym 0 --threads 2 --out {} --tag c",
-            cd.display()
-        ),
-        "cegis-surf",
-    );
     #[cfg(feature = "sat")]
-    ok(
-        &format!("verify sort {}", find_json(&cd)),
-        "EXACT_SAT_UNSAT_PASS",
-    );
+    {
+        let cd = tmp.0.join("cegis");
+        let bubble6 = tmp.p("bubble6.json");
+        fs::write(
+            &bubble6,
+            r#"{"N": 6, "nw": [[0,1],[1,2],[2,3],[3,4],[4,5],[0,1],[1,2],[2,3],[3,4],[0,1],[1,2],[2,3],[0,1],[1,2],[0,1]]}"#,
+        )
+        .unwrap();
+        ok(
+            &format!(
+                "cegis-surf sort 6 0.25 --seed {bubble6} --prefix-len 0 --sym 0 --threads 2 --out {} --tag c",
+                cd.display()
+            ),
+            "cegis-surf",
+        );
+        ok(
+            &format!("verify sort {}", find_json(&cd)),
+            "EXACT_SAT_UNSAT_PASS",
+        );
+    }
 }
 
 #[cfg(feature = "sat")]
@@ -377,6 +424,13 @@ fn e2e_sat_forges_and_provers() {
             tmp.p("str_unsat")
         ),
         "UNSAT",
+    );
+    ok(
+        &format!(
+            "stride-forge trimmed:1 4 3 --std --timeout 10 --out {}",
+            tmp.p("str_trim")
+        ),
+        "VERIFIED",
     );
 
     // stream-forge (classical SAT/UNSAT + DPX + XOR)
@@ -433,7 +487,8 @@ fn e2e_sat_forges_and_provers() {
         "VERIFIED",
     );
 
-    // window-forge & crossbar-forge (UNSAT + SAT + constructive)
+    // window-forge & crossbar-forge (UNSAT + SAT + constructive + bounds rejection)
+    fail("window-forge 2D_3x5 4 --timeout 5");
     ok("window-forge 2D_3x3 4 --timeout 10", "UNSAT");
     ok(
         &format!(
@@ -443,6 +498,8 @@ fn e2e_sat_forges_and_provers() {
         "VERIFIED",
     );
     ok("crossbar-forge neon-2x4 topk:4 3 2 --timeout 10", "UNSAT");
+    ok("crossbar-forge half-ce median 5 5 10 --timeout 10", "VERIFIED");
+    ok("crossbar-forge half-ce topk:2 4 2 5 --timeout 10", "UNSAT");
     ok("crossbar-forge cayley-4x8", "0 blends");
 
     // prove-depth (UNSAT + SAT + verify)
