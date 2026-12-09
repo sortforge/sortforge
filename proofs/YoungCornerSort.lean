@@ -1169,7 +1169,7 @@ private theorem m8Young_sorts_young8 (M : Nat → Nat → Bool) (hY : PeriodicMe
   rw [← hev i (Nat.lt_of_le_of_lt hij hj)] at hi
   exact hsort i j hij hj hi
 
-/-! ### Section 5: Exact 835-Comparator `Young4_16x16_835` Verified on All `24,968` Reachable `16 × 16` Tuples -/
+/-! ### Section 5: Exact 835-Comparator `Young4_16x16_835` Verified on All `25,017` Parity-Corner Tuples -/
 
 private def young4Gates : List (Nat × Nat) := [
   (13, 14), (21, 22), (23, 52), (37, 38), (11, 40), (25, 26), (19, 48), (33, 34), (3, 32), (17, 18),
@@ -1258,101 +1258,59 @@ private def young4Gates : List (Nat × Nat) := [
   (231, 232), (227, 228), (247, 249), (7, 8), (247, 248)
 ]
 
-private def dpIdx (z00 d01 d10 d11 : Nat) : Nat :=
-  ((z00 * 9 + d01) * 9 + d10) * 17 + d11
+private def tri2 (a b : Nat) : Nat :=
+  let d := if a ≥ b then a - b else b - a
+  d * (d - 1) / 2
 
-private theorem dpIdx_add (a1 b1 c1 d1 a2 b2 c2 d2 : Nat) :
-    dpIdx (a1 + a2) (b1 + b2) (c1 + c2) (d1 + d2) = dpIdx a1 b1 c1 d1 + dpIdx a2 b2 c2 d2 := by
-  unfold dpIdx; omega
+private def validTriples : List (Nat × Nat × Nat) :=
+  (List.range 9).flatMap fun d01 =>
+    (List.range 9).flatMap fun d10 =>
+      (List.range 17).filterMap fun d11 =>
+        if d01 ≤ d11 ∧ d10 ≤ d11 ∧ d11 ≤ d01 + 8 ∧ d11 ≤ d10 + 8 then
+          some (d01, d10, d11)
+        else none
 
-private def pairShift (a b : Nat) : Nat :=
-  let d00 := (a + 1) / 2
-  let dd01 := a % 2
-  let dd10 := d00 - (b + 1) / 2
-  let dd11 := d00 - b / 2
-  dpIdx d00 dd01 dd10 dd11
+private def dqVal (q : Nat) (x : Nat × Nat × Nat) : Nat :=
+  if q == 0 then 0 else if q == 1 then x.1 else if q == 2 then x.2.1 else x.2.2
 
-private def suffixOrRev : List Nat → Nat → List Nat
-  | [], _ => []
-  | x :: xs, acc =>
-    let acc' := eagerReduce (Nat.lor x acc)
-    acc' :: suffixOrRev xs acc'
+private def runMask (lo hi : Nat) : Nat :=
+  if lo ≤ hi then eagerReduce (Nat.shiftLeft ((Nat.shiftLeft 1 (hi + 1 - lo)) - 1) lo) else 0
 
-private def suffixOr (dp : List Nat) : List Nat := (suffixOrRev dp.reverse 0).reverse
+private def horner65 {α : Type} (f : α → Nat) : List α → Nat
+  | [] => 0
+  | x :: xs => eagerReduce (f x + Nat.shiftLeft (horner65 f xs) 65)
 
-private def computeBucket (suff : List Nat) (b : Nat) : Nat → Nat → Nat
-  | 0, acc => acc
-  | k + 1, acc =>
-    let a := b + k
-    let term := eagerReduce (Nat.shiftLeft (listGetD suff a) (pairShift a b))
-    computeBucket suff b k (eagerReduce (Nat.lor acc term))
+private def y4ReachMask : Nat :=
+  horner65 (fun x =>
+    let tr := tri2 (x.1 + x.2.1) x.2.2
+    runMask (x.2.2 + tr) (64 - tr)) validTriples
 
-private def dpStep (dp : List Nat) : List Nat :=
-  let suff := suffixOr dp
-  (List.range 17).map fun b => computeBucket suff b (17 - b) 0
+private def slotTblOf (xs : List (Nat × Nat × Nat)) (q maxD : Nat) : List Nat :=
+  (List.range (maxD + 1)).map fun d =>
+    eagerReduce (horner65 (fun x => if dqVal q x == d then 1 else 0) xs)
 
-private def runDp : Nat → List Nat → List Nat
-  | 0, dp => dp
-  | k + 1, dp => runDp k (dpStep dp)
+private def slotTbl (q maxD : Nat) : List Nat := slotTblOf validTriples q maxD
 
-private theorem runDp_succ (k : Nat) (dp : List Nat) :
-    runDp (k + 1) dp = dpStep (runDp k dp) := by
-  induction k generalizing dp with
-  | zero => rfl
-  | succ k' ih => exact ih (dpStep dp)
-
-private def initDp : List Nat := (List.range 16).map (fun _ => 0) ++ [1]
-
-private def reachMask : Nat :=
-  (runDp 8 initDp).foldl (fun acc x => eagerReduce (Nat.lor acc x)) 0
-
-private def rep3 (stride pat : Nat) : Nat :=
-  let a := eagerReduce (Nat.lor pat (Nat.shiftLeft pat stride))
-  eagerReduce (Nat.lor a (Nat.shiftLeft pat (2 * stride)))
-
-private def rep9 (stride pat : Nat) : Nat := rep3 (3 * stride) (rep3 stride pat)
-private def rep81 (stride pat : Nat) : Nat := rep9 (9 * stride) (rep9 stride pat)
-
-private def q1Tbl : List Nat :=
-  (List.range 9).map fun lo =>
-    eagerReduce (Nat.shiftLeft ((Nat.shiftLeft 1 ((9 - lo) * 153)) - 1) (lo * 153))
-
-private def q2Tbl : List Nat :=
-  (List.range 9).map fun lo =>
-    rep9 153 (eagerReduce (Nat.shiftLeft ((Nat.shiftLeft 1 ((9 - lo) * 17)) - 1) (lo * 17)))
-
-private def q3Tbl : List Nat :=
-  (List.range 17).map fun lo =>
-    rep81 17 (eagerReduce (Nat.shiftLeft ((Nat.shiftLeft 1 (17 - lo)) - 1) lo))
-
-private def mkExtra (tbl : List Nat) (maxD : Nat) : Nat :=
-  (List.range maxD).foldl (fun acc d =>
-    eagerReduce (Nat.lor acc (Nat.shiftLeft (listGetD tbl (d + 1)) (d * 1377)))) 0
-
-private def extraQ1 : Nat := mkExtra q1Tbl 8
-private def extraQ2 : Nat := mkExtra q2Tbl 8
-private def extraQ3 : Nat := mkExtra q3Tbl 16
-
-private def wireMaskRaw (e1 e2 e3 t q : Nat) : Nat :=
-  let sh := (t + 1) * 1377
-  let base := eagerReduce ((Nat.shiftLeft 1 sh) - 1)
-  if q == 0 then base
-  else if q == 1 then eagerReduce (Nat.lor base (Nat.shiftLeft e1 sh))
-  else if q == 2 then eagerReduce (Nat.lor base (Nat.shiftLeft e2 sh))
-  else eagerReduce (Nat.lor base (Nat.shiftLeft e3 sh))
-
-private def y4InitMask (rm e1 e2 e3 w : Nat) : Nat :=
-  eagerReduce (Nat.land rm (wireMaskRaw e1 e2 e3 (w / 4) (w % 4)))
-
-private theorem y4InitMask_eq (rm e1 e2 e3 w : Nat) :
-    y4InitMask rm e1 e2 e3 w = Nat.land rm (wireMaskRaw e1 e2 e3 (w / 4) (w % 4)) := rfl
+private def sumTbl (tbl : List Nat) (t : Nat) : Nat → Nat
+  | 0 => 0
+  | k + 1 =>
+    let coeff := eagerReduce ((Nat.shiftLeft 1 (min 65 (t + k + 1))) - 1)
+    eagerReduce (sumTbl tbl t k + listGetD tbl k * coeff)
 
 private def y4InitTree : Tree Nat :=
-  let rm := eagerReduce reachMask
-  let e1 := eagerReduce extraQ1
-  let e2 := eagerReduce extraQ2
-  let e3 := eagerReduce extraQ3
-  buildTreeFn (y4InitMask rm e1 e2 e3) 8 0
+  let rm := eagerReduce y4ReachMask
+  let t0 := eagerReduce (slotTbl 0 0)
+  let t1 := eagerReduce (slotTbl 1 8)
+  let t2 := eagerReduce (slotTbl 2 8)
+  let t3 := eagerReduce (slotTbl 3 16)
+  buildTreeFn (fun w =>
+    let t := w / 4
+    let q := w % 4
+    let raw := if q == 0 then sumTbl t0 t 1
+               else if q == 1 then sumTbl t1 t 9
+               else if q == 2 then sumTbl t2 t 9
+               else sumTbl t3 t 17
+    eagerReduce (Nat.land rm raw)) 8 0
 
 private def checkY4Full : Bool :=
   checkSortedTree 8 (applyGates 8 young4Gates y4InitTree) 255
@@ -1370,616 +1328,123 @@ private theorem young4Gates_valid_gates : ∀ g ∈ young4Gates, g.1 < g.2 ∧ g
 set_option maxRecDepth 4000 in
 private theorem young4Gates_length : young4Gates.length = 835 := rfl
 
--- Helper lemmas for `suffixOr`, `computeBucket`, `foldl lor`, and `wireMaskRaw`
+private theorem shiftLeft_eq_mul (a d : Nat) : Nat.shiftLeft a d = a * 2 ^ d :=
+  Nat.shiftLeft_eq a d
 
-private theorem testBit_foldl_lor (xs : List Nat) (init idx : Nat) :
-    Nat.testBit (xs.foldl (fun acc x => eagerReduce (Nat.lor acc x)) init) idx = true ↔
-      Nat.testBit init idx = true ∨ ∃ x ∈ xs, Nat.testBit x idx = true := by
-  induction xs generalizing init with
-  | nil => simp
-  | cons a rest ih =>
-    simp only [List.foldl_cons, List.mem_cons]
-    rw [ih]
-    change (Nat.testBit (Nat.lor init a) idx = true ∨ _) ↔ _
-    rw [testBit_bor, Bool.or_eq_true]
-    constructor
-    · rintro ((h1 | h2) | ⟨x, hx, htb⟩)
-      · exact Or.inl h1
-      · exact Or.inr ⟨a, Or.inl rfl, h2⟩
-      · exact Or.inr ⟨x, Or.inr hx, htb⟩
-    · rintro (h1 | ⟨x, rfl | hx, htb⟩)
-      · exact Or.inl (Or.inl h1)
-      · exact Or.inl (Or.inr htb)
-      · exact Or.inr ⟨x, hx, htb⟩
-
-private theorem listGetD_eq_getElem (xs : List Nat) (i : Nat) (hi : i < xs.length) :
-    listGetD xs i = xs[i] := by
-  induction xs generalizing i with
-  | nil => nomatch hi
+private theorem horner65_mul {α : Type} (f : α → Nat) (xs : List α) (c : Nat) :
+    horner65 f xs * c = horner65 (fun x => f x * c) xs := by
+  induction xs with
+  | nil => simp [horner65]
   | cons x rest ih =>
-    cases i with
-    | zero => rfl
-    | succ k => exact ih k (Nat.lt_of_succ_lt_succ hi)
+    simp only [horner65]
+    rw [eagerReduce_eq, eagerReduce_eq, shiftLeft_eq_mul, shiftLeft_eq_mul, Nat.add_mul, Nat.mul_right_comm, ih]
 
-private theorem suffixOrRev_length (xs : List Nat) (acc : Nat) :
-    (suffixOrRev xs acc).length = xs.length := by
-  induction xs generalizing acc with
+private theorem horner65_add {α : Type} (f g : α → Nat) (xs : List α) :
+    horner65 f xs + horner65 g xs = horner65 (fun x => f x + g x) xs := by
+  induction xs with
   | nil => rfl
-  | cons x rest ih => simp [suffixOrRev, ih]
-
-private theorem testBit_suffixOrRev (xs : List Nat) (acc idx : Nat) :
-    ∀ k, k < xs.length →
-      (Nat.testBit (listGetD (suffixOrRev xs acc) k) idx = true ↔
-        Nat.testBit acc idx = true ∨ ∃ j, j ≤ k ∧ Nat.testBit (listGetD xs j) idx = true) := by
-  induction xs generalizing acc with
-  | nil => intro _ hk; nomatch hk
   | cons x rest ih =>
-    intro k hk
-    cases k with
-    | zero =>
-      simp only [suffixOrRev, listGetD]
-      change Nat.testBit (Nat.lor x acc) idx = true ↔ _
-      rw [testBit_bor, Bool.or_eq_true]
-      constructor
-      · rintro (h1 | h2)
-        · exact Or.inr ⟨0, Nat.le_refl 0, h1⟩
-        · exact Or.inl h2
-      · rintro (h | ⟨j, hj, htb⟩)
-        · exact Or.inr h
-        · have : j = 0 := by omega
-          subst this; exact Or.inl htb
-    | succ k' =>
-      simp only [suffixOrRev, listGetD]
-      rw [ih (eagerReduce (Nat.lor x acc)) k' (Nat.lt_of_succ_lt_succ hk)]
-      change (Nat.testBit (Nat.lor x acc) idx = true ∨ _) ↔ _
-      rw [testBit_bor, Bool.or_eq_true]
-      constructor
-      · rintro ((hx | ha) | ⟨j, hj, htb⟩)
-        · exact Or.inr ⟨0, Nat.zero_le _, hx⟩
-        · exact Or.inl ha
-        · exact Or.inr ⟨j + 1, Nat.succ_le_succ hj, htb⟩
-      · rintro (ha | ⟨j, hj, htb⟩)
-        · exact Or.inl (Or.inr ha)
-        · cases j with
-          | zero => exact Or.inl (Or.inl htb)
-          | succ j' => exact Or.inr ⟨j', Nat.le_of_succ_le_succ hj, htb⟩
+    simp only [horner65]
+    rw [eagerReduce_eq, eagerReduce_eq, eagerReduce_eq, shiftLeft_eq_mul, shiftLeft_eq_mul, shiftLeft_eq_mul, ← ih, Nat.add_mul]
+    omega
 
-private theorem testBit_suffixOr (dp : List Nat) (a j idx : Nat)
-    (ha : a ≤ j) (hj : j < dp.length)
-    (htb : Nat.testBit (listGetD dp j) idx = true) :
-    Nat.testBit (listGetD (suffixOr dp) a) idx = true := by
-  unfold suffixOr
-  have hlen1 : (suffixOrRev dp.reverse 0).length = dp.length := by
-    rw [suffixOrRev_length, List.length_reverse]
-  have ha_lt : a < dp.length := Nat.lt_of_le_of_lt ha hj
-  rw [listGetD_eq_getElem _ a (by rw [List.length_reverse, hlen1]; exact ha_lt),
-      List.getElem_reverse (by rw [List.length_reverse, hlen1]; exact ha_lt),
-      ← listGetD_eq_getElem _ ((suffixOrRev dp.reverse 0).length - 1 - a) (by rw [hlen1]; omega),
-      hlen1]
-  rw [testBit_suffixOrRev dp.reverse 0 idx (dp.length - 1 - a) (by rw [List.length_reverse]; omega)]
-  refine Or.inr ⟨dp.length - 1 - j, by omega, ?_⟩
-  rw [listGetD_eq_getElem _ _ (by rw [List.length_reverse]; omega),
-      List.getElem_reverse (by rw [List.length_reverse]; omega)]
-  have hidx : dp.length - 1 - (dp.length - 1 - j) = j := by omega
-  simpa [hidx, listGetD_eq_getElem dp j hj] using htb
+private theorem testBit_add_mul_pow (a b m k : Nat) (ha : a < 2 ^ m) :
+    Nat.testBit (a + b * 2 ^ m) k = if k < m then Nat.testBit a k else Nat.testBit b (k - m) := by
+  rw [Nat.testBit_eq_decide_div_mod_eq]
+  by_cases hk : k < m
+  · simp only [hk, ↓reduceIte, Nat.testBit_eq_decide_div_mod_eq]
+    have hpow : 2 ^ m = 2 ^ k * (2 * 2 ^ (m - k - 1)) := by
+      rw [Nat.mul_comm 2 _, ← Nat.pow_succ, ← Nat.pow_add, show k + (m - k - 1 + 1) = m by omega]
+    have hdiv : (a + b * 2 ^ m) / 2 ^ k = a / 2 ^ k + 2 * (b * 2 ^ (m - k - 1)) := by
+      rw [hpow, ← Nat.mul_assoc, Nat.mul_comm b (2 ^ k), Nat.mul_assoc (2 ^ k),
+          Nat.add_comm, Nat.mul_add_div (Nat.two_pow_pos k), Nat.add_comm]
+      congr 1; rw [Nat.mul_left_comm]
+    rw [hdiv, Nat.add_mul_mod_self_left]
+  · simp only [hk, ↓reduceIte, Nat.testBit_eq_decide_div_mod_eq]
+    have hpow : 2 ^ k = 2 ^ m * 2 ^ (k - m) := by
+      rw [← Nat.pow_add, show m + (k - m) = k by omega]
+    have hdiv : (a + b * 2 ^ m) / 2 ^ m = b := by
+      rw [Nat.mul_comm b (2 ^ m), Nat.add_comm, Nat.mul_add_div (Nat.two_pow_pos m),
+          Nat.div_eq_of_lt ha, Nat.add_zero]
+    rw [hpow, ← Nat.div_div_eq_div_mul, hdiv]
 
-private theorem testBit_computeBucket (suff : List Nat) (b : Nat) :
-    ∀ (k acc a idx : Nat), b ≤ a → a < b + k →
-      Nat.testBit (listGetD suff a) idx = true →
-      Nat.testBit (computeBucket suff b k acc) (idx + pairShift a b) = true
-  | 0, _, _, _, _, hlt, _ => by omega
-  | k + 1, acc, a, idx, hba, hlt, htb => by
-    unfold computeBucket; dsimp only
-    by_cases heq : a = b + k
-    · subst heq
-      have hrec : ∀ (m acc0 x : Nat), Nat.testBit acc0 x = true → Nat.testBit (computeBucket suff b m acc0) x = true := by
-        intro m; induction m with
-        | zero => intro _ _ h; exact h
-        | succ m' ihm =>
-          intro acc0 x hx; unfold computeBucket; dsimp only
-          apply ihm
-          change Nat.testBit (Nat.lor acc0 _) x = true
-          rw [testBit_bor, hx]; rfl
-      apply hrec k
-      change Nat.testBit (Nat.lor acc (Nat.shiftLeft (listGetD suff (b + k)) (pairShift (b + k) b))) (idx + pairShift (b + k) b) = true
-      rw [testBit_bor, testBit_shl]
-      have hge : pairShift (b + k) b ≤ idx + pairShift (b + k) b := by omega
-      have hsub : idx + pairShift (b + k) b - pairShift (b + k) b = idx := by omega
-      simp [hge, hsub, htb]
-    · exact testBit_computeBucket suff b k _ a idx hba (by omega) htb
+private theorem testBit_horner65 {α : Type} (f : α → Nat) (xs : List α)
+    (hbound : ∀ x ∈ xs, f x < 2 ^ 65) (pos z : Nat) (hpos : pos < xs.length) (hz : z < 65) :
+    Nat.testBit (horner65 f xs) (pos * 65 + z) = Nat.testBit (f xs[pos]) z := by
+  induction xs generalizing pos with
+  | nil => nomatch hpos
+  | cons x rest ih =>
+    simp only [horner65]
+    rw [eagerReduce_eq, shiftLeft_eq_mul, testBit_add_mul_pow _ _ 65 _ (hbound x (List.mem_cons_self ..))]
+    cases pos with
+    | zero => simp [hz]
+    | succ p =>
+      have hge : ¬ ((p + 1) * 65 + z < 65) := by omega
+      have hsub : (p + 1) * 65 + z - 65 = p * 65 + z := by omega
+      simp only [hge, ↓reduceIte, hsub, List.getElem_cons_succ]
+      exact ih (fun y hy => hbound y (List.mem_cons_of_mem _ hy)) p (by simpa using hpos)
 
-private theorem runDp_length : ∀ t, (runDp t initDp).length = 17
-  | 0 => rfl
-  | t + 1 => by rw [runDp_succ]; simp [dpStep]
+private theorem runMask_lt (lo hi : Nat) (hhi : hi < 65) : runMask lo hi < 2 ^ 65 := by
+  unfold runMask
+  split
+  · rename_i hle
+    rw [eagerReduce_eq, shiftLeft_eq_mul, shiftLeft_one]
+    have h1 : (2 ^ (hi + 1 - lo) - 1) * 2 ^ lo < 2 ^ (hi + 1 - lo) * 2 ^ lo :=
+      Nat.mul_lt_mul_of_pos_right (Nat.sub_lt (Nat.two_pow_pos _) Nat.zero_lt_one) (Nat.two_pow_pos lo)
+    rw [← Nat.pow_add, show hi + 1 - lo + lo = hi + 1 by omega] at h1
+    exact Nat.lt_of_lt_of_le h1 (Nat.pow_le_pow_right (by omega) (by omega))
+  · exact Nat.two_pow_pos 65
 
-private theorem testBit_reachMask_of_young16 (M : Nat → Nat → Bool)
-    (hY : PeriodicMerge.IsYoungDiagram 16 16 M) :
-    let z00 := PeriodicMerge.countZeros2D 8 8 (fun i j => M (2 * i) (2 * j))
-    let z01 := PeriodicMerge.countZeros2D 8 8 (fun i j => M (2 * i) (2 * j + 1))
-    let z10 := PeriodicMerge.countZeros2D 8 8 (fun i j => M (2 * i + 1) (2 * j))
-    let z11 := PeriodicMerge.countZeros2D 8 8 (fun i j => M (2 * i + 1) (2 * j + 1))
-    z00 ≤ 64 ∧ z01 ≤ z00 ∧ z00 ≤ z01 + 8 ∧ z10 ≤ z00 ∧ z00 ≤ z10 + 8 ∧
-    z11 ≤ z00 ∧ z00 ≤ z11 + 16 ∧
-    Nat.testBit reachMask (dpIdx z00 (z00 - z01) (z00 - z10) (z00 - z11)) = true := by
-  -- Express quadrant row zero-counts from full row zero-counts `rc r = countZeros 16 (M r)`
-  let rc (r : Nat) : Nat := countZeros 16 (M r)
-  have hrc_le : ∀ r, r < 16 → rc r ≤ 16 := fun r _ => countZeros_le 16 (M r)
-  have hrc_mono : ∀ r1 r2, r1 ≤ r2 → r2 < 16 → rc r2 ≤ rc r1 := by
-    intro r1 r2 hr12 hr2; unfold rc countZeros
-    have hpt : ∀ c, c < 16 → (if M r2 c = false then 1 else 0) ≤ (if M r1 c = false then 1 else 0) := by
-      intro c hc; by_cases h1 : M r1 c = true
-      · have h2 := hY r1 r2 c c hr12 hr2 (Nat.le_refl c) hc h1; simp [h1, h2]
-      · have h1f : M r1 c = false := by cases h : M r1 c <;> simp_all
-        cases M r2 c <;> simp [h1f]
-    have hsm : ∀ k, k ≤ 16 →
-        PeriodicMerge.sumRange (fun c => if M r2 c = false then 1 else 0) k ≤
-        PeriodicMerge.sumRange (fun c => if M r1 c = false then 1 else 0) k := by
-      intro k hk; induction k with
-      | zero => exact Nat.le_refl 0
-      | succ k' ihk => simp only [PeriodicMerge.sumRange]; exact Nat.add_le_add (ihk (by omega)) (hpt k' (by omega))
-    exact hsm 16 (Nat.le_refl 16)
-  have hrow_eq : ∀ r c, r < 16 → c < 16 → M r c = decide (rc r ≤ c) := fun r c hr hc =>
-    isSorted_iff_decide_countZeros 16 (M r) (fun c1 c2 hc12 hc2 hm => hY r r c1 c2 (Nat.le_refl r) hr hc12 hc2 hm) c hc
-  have hhalf_even : ∀ r, r < 16 →
-      PeriodicMerge.countZeros1D 8 (fun j => M r (2 * j)) = (rc r + 1) / 2 := by
-    intro r hr; unfold PeriodicMerge.countZeros1D
-    have h1 : PeriodicMerge.sumRange (fun j => if M r (2 * j) = false then 1 else 0) 8 =
-        PeriodicMerge.sumRange (fun j => if 2 * j < rc r then 1 else 0) 8 :=
-      sumRange_congr_v fun j hj => by
-        rw [hrow_eq r (2 * j) hr (by omega)]
-        by_cases h : 2 * j < rc r
-        · have h2 : ¬ (rc r ≤ 2 * j) := by omega
-          simp [h, h2]
-        · have h2 : rc r ≤ 2 * j := by omega
-          simp [h, h2]
-    rw [h1]
-    have hrc := hrc_le r hr
-    clear h1 hrow_eq hrc_mono hrc_le hY
-    have hgen : ∀ k z, z ≤ 16 →
-        PeriodicMerge.sumRange (fun j => if 2 * j < z then 1 else 0) k = min k ((z + 1) / 2) := by
-      intro k; induction k with
-      | zero => intro z _; simp [PeriodicMerge.sumRange]
-      | succ k' ihk =>
-        intro z hz; simp only [PeriodicMerge.sumRange, ihk z hz]
-        by_cases h : 2 * k' < z <;> simp [h] <;> omega
-    rw [hgen 8 (rc r) hrc]; omega
-  have hhalf_odd : ∀ r, r < 16 →
-      PeriodicMerge.countZeros1D 8 (fun j => M r (2 * j + 1)) = rc r / 2 := by
-    intro r hr; unfold PeriodicMerge.countZeros1D
-    have h1 : PeriodicMerge.sumRange (fun j => if M r (2 * j + 1) = false then 1 else 0) 8 =
-        PeriodicMerge.sumRange (fun j => if 2 * j + 1 < rc r then 1 else 0) 8 :=
-      sumRange_congr_v fun j hj => by
-        rw [hrow_eq r (2 * j + 1) hr (by omega)]
-        by_cases h : 2 * j + 1 < rc r
-        · have h2 : ¬ (rc r ≤ 2 * j + 1) := by omega
-          simp [h, h2]
-        · have h2 : rc r ≤ 2 * j + 1 := by omega
-          simp [h, h2]
-    rw [h1]
-    have hrc := hrc_le r hr
-    clear h1 hrow_eq hrc_mono hrc_le hY
-    have hgen : ∀ k z, z ≤ 16 →
-        PeriodicMerge.sumRange (fun j => if 2 * j + 1 < z then 1 else 0) k = min k (z / 2) := by
-      intro k; induction k with
-      | zero => intro z _; simp [PeriodicMerge.sumRange]
-      | succ k' ihk =>
-        intro z hz; simp only [PeriodicMerge.sumRange, ihk z hz]
-        by_cases h : 2 * k' + 1 < z <;> simp [h] <;> omega
-    rw [hgen 8 (rc r) hrc]; omega
-  -- Induction on t = 0..8 for DP reachability
-  let Z00 (t : Nat) := PeriodicMerge.sumRange (fun i => (rc (2 * i) + 1) / 2) t
-  let Z01 (t : Nat) := PeriodicMerge.sumRange (fun i => rc (2 * i) / 2) t
-  let Z10 (t : Nat) := PeriodicMerge.sumRange (fun i => (rc (2 * i + 1) + 1) / 2) t
-  let Z11 (t : Nat) := PeriodicMerge.sumRange (fun i => rc (2 * i + 1) / 2) t
-  let lastB (t : Nat) := if t = 0 then 16 else rc (2 * (t - 1) + 1)
-  have hdp : ∀ t, t ≤ 8 →
-      Z00 t ≤ 8 * t ∧ Z01 t ≤ Z00 t ∧ Z00 t ≤ Z01 t + t ∧
-      Z10 t ≤ Z00 t ∧ Z00 t ≤ Z10 t + 8 ∧
-      Z11 t ≤ Z10 t ∧ Z10 t ≤ Z11 t + t ∧
-      lastB t ≤ 16 ∧
-      Nat.testBit (listGetD (runDp t initDp) (lastB t))
-        (dpIdx (Z00 t) (Z00 t - Z01 t) (Z00 t - Z10 t) (Z00 t - Z11 t)) = true := by
-    intro t
-    induction t with
-    | zero =>
-      intro _
-      refine ⟨Nat.le_refl 0, Nat.le_refl 0, Nat.le_refl 0, Nat.le_refl 0, Nat.zero_le 8,
-        Nat.le_refl 0, Nat.le_refl 0, Nat.le_refl 16, ?_⟩
-      simp only [Z00, Z01, Z10, Z11, PeriodicMerge.sumRange, lastB, dpIdx, runDp, initDp, ↓reduceIte]
-      rfl
-    | succ t' iht =>
-      intro ht
-      rcases iht (by omega) with ⟨h00, h01l, h01u, h10l, h10u, h11l, h11u, hlb, hbit⟩
-      let a := rc (2 * t')
-      let b := rc (2 * t' + 1)
-      have ha_le : a ≤ lastB t' := by
-        cases t' with
-        | zero => exact hrc_le 0 (by omega)
-        | succ s => exact hrc_mono (2 * s + 1) (2 * (s + 1)) (by omega) (by omega)
-      have hb_le : b ≤ a := hrc_mono (2 * t') (2 * t' + 1) (by omega) (by omega)
-      have ha16 : a ≤ 16 := Nat.le_trans ha_le hlb
-      have hb16 : b ≤ 16 := Nat.le_trans hb_le ha16
-      -- Bound Z00(t'+1) - Z10(t'+1) ≤ 8 directly via telescoping:
-      -- Z10(t'+1) + (rc 0 + 1)/2 ≥ Z00(t'+1) because rc(2*i+1) ≥ rc(2*(i+1))!
-      have htel : ∀ k, k ≤ 8 → Z00 k ≤ Z10 k + 8 := by
-        intro k hk
-        cases k with
-        | zero => simp [Z00, Z10, PeriodicMerge.sumRange]
-        | succ k' =>
-          have hshift : PeriodicMerge.sumRange (fun i => (rc (2 * (i + 1)) + 1) / 2) k' ≤
-              PeriodicMerge.sumRange (fun i => (rc (2 * i + 1) + 1) / 2) k' := by
-            have hgen : ∀ n, n ≤ k' →
-                PeriodicMerge.sumRange (fun i => (rc (2 * (i + 1)) + 1) / 2) n ≤
-                PeriodicMerge.sumRange (fun i => (rc (2 * i + 1) + 1) / 2) n := by
-              intro n hn; induction n with
-              | zero => exact Nat.le_refl 0
-              | succ m ihm =>
-                simp only [PeriodicMerge.sumRange]
-                have hm := hrc_mono (2 * m + 1) (2 * (m + 1)) (by omega) (by omega)
-                exact Nat.add_le_add (ihm (by omega)) (Nat.div_le_div_right (Nat.add_le_add_right hm 1))
-            exact hgen k' (Nat.le_refl k')
-          have hsplit : ∀ (f : Nat → Nat) (n : Nat),
-              PeriodicMerge.sumRange f (n + 1) = f 0 + PeriodicMerge.sumRange (fun i => f (i + 1)) n := by
-            intro f n; induction n with
-            | zero => simp [PeriodicMerge.sumRange]
-            | succ m ihm =>
-              have h1 : PeriodicMerge.sumRange f (m + 1 + 1) = PeriodicMerge.sumRange f (m + 1) + f (m + 1) := rfl
-              have h2 : PeriodicMerge.sumRange (fun i => f (i + 1)) (m + 1) =
-                  PeriodicMerge.sumRange (fun i => f (i + 1)) m + f (m + 1) := rfl
-              rw [h1, h2, ihm]; omega
-          have h0 : (rc 0 + 1) / 2 ≤ 8 := by have := hrc_le 0 (by omega); omega
-          have h1 : Z00 (k' + 1) = (rc 0 + 1) / 2 + PeriodicMerge.sumRange (fun i => (rc (2 * (i + 1)) + 1) / 2) k' := by
-            simpa [Z00] using hsplit (fun i => (rc (2 * i) + 1) / 2) k'
-          have h2 : Z10 (k' + 1) = PeriodicMerge.sumRange (fun i => (rc (2 * i + 1) + 1) / 2) k' + (rc (2 * k' + 1) + 1) / 2 := rfl
-          omega
-      have ha_def : rc (2 * t') = a := rfl
-      have hb_def : rc (2 * t' + 1) = b := rfl
-      have h00' : Z00 (t' + 1) ≤ 8 * (t' + 1) := by
-        simp only [Z00, PeriodicMerge.sumRange, ha_def] at h00 ⊢; omega
-      have h01l' : Z01 (t' + 1) ≤ Z00 (t' + 1) := by
-        simp only [Z00, Z01, PeriodicMerge.sumRange, ha_def] at h01l ⊢; omega
-      have h01u' : Z00 (t' + 1) ≤ Z01 (t' + 1) + (t' + 1) := by
-        simp only [Z00, Z01, PeriodicMerge.sumRange, ha_def] at h01u ⊢; omega
-      have h10l' : Z10 (t' + 1) ≤ Z00 (t' + 1) := by
-        simp only [Z00, Z10, PeriodicMerge.sumRange, ha_def, hb_def] at h10l ⊢; omega
-      have h10u' : Z00 (t' + 1) ≤ Z10 (t' + 1) + 8 := htel (t' + 1) ht
-      have h11l' : Z11 (t' + 1) ≤ Z10 (t' + 1) := by
-        simp only [Z10, Z11, PeriodicMerge.sumRange, hb_def] at h11l ⊢; omega
-      have h11u' : Z10 (t' + 1) ≤ Z11 (t' + 1) + (t' + 1) := by
-        simp only [Z10, Z11, PeriodicMerge.sumRange, hb_def] at h11u ⊢; omega
-      refine ⟨h00', h01l', h01u', h10l', h10u', h11l', h11u', hb16, ?_⟩
-      -- Step DP bitset
-      have hidx_eq : dpIdx (Z00 (t' + 1)) (Z00 (t' + 1) - Z01 (t' + 1))
-          (Z00 (t' + 1) - Z10 (t' + 1)) (Z00 (t' + 1) - Z11 (t' + 1)) =
-        dpIdx (Z00 t') (Z00 t' - Z01 t') (Z00 t' - Z10 t') (Z00 t' - Z11 t') + pairShift a b := by
-        unfold pairShift
-        rw [← dpIdx_add]
-        congr 1 <;> simp only [Z00, Z01, Z10, Z11, PeriodicMerge.sumRange, ha_def, hb_def] at h01l h10l h11l ⊢ <;> omega
-      have hlast_eq : lastB (t' + 1) = b := rfl
-      rw [hlast_eq, hidx_eq, runDp_succ]
-      unfold dpStep
-      rw [listGetD_map_range 17 _ b (by omega)]
-      have hsuff := testBit_suffixOr (runDp t' initDp) a (lastB t')
-        (dpIdx (Z00 t') (Z00 t' - Z01 t') (Z00 t' - Z10 t') (Z00 t' - Z11 t'))
-        ha_le (by rw [runDp_length]; omega) hbit
-      exact testBit_computeBucket (suffixOr (runDp t' initDp)) b (17 - b) 0 a _ hb_le (by omega) hsuff
-  -- Final assembly at t = 8
-  rcases hdp 8 (Nat.le_refl 8) with ⟨h00, h01l, h01u, h10l, h10u, h11l, h11u, hlb, hbit⟩
-  have hEq00 : PeriodicMerge.countZeros2D 8 8 (fun i j => M (2 * i) (2 * j)) = Z00 8 :=
-    sumRange_congr_v fun i hi => hhalf_even (2 * i) (by omega)
-  have hEq01 : PeriodicMerge.countZeros2D 8 8 (fun i j => M (2 * i) (2 * j + 1)) = Z01 8 :=
-    sumRange_congr_v fun i hi => hhalf_odd (2 * i) (by omega)
-  have hEq10 : PeriodicMerge.countZeros2D 8 8 (fun i j => M (2 * i + 1) (2 * j)) = Z10 8 :=
-    sumRange_congr_v fun i hi => hhalf_even (2 * i + 1) (by omega)
-  have hEq11 : PeriodicMerge.countZeros2D 8 8 (fun i j => M (2 * i + 1) (2 * j + 1)) = Z11 8 :=
-    sumRange_congr_v fun i hi => hhalf_odd (2 * i + 1) (by omega)
-  rw [hEq00, hEq01, hEq10, hEq11]
-  refine ⟨h00, h01l, h01u, h10l, h10u, Nat.le_trans h11l h10l, by omega, ?_⟩
-  unfold reachMask
-  rw [testBit_foldl_lor]
-  refine Or.inr ⟨listGetD (runDp 8 initDp) (lastB 8), ?_, hbit⟩
-  rw [listGetD_eq_getElem _ _ (by rw [runDp_length]; omega)]
-  exact List.getElem_mem _
-
-
--- Exact `Nat.testBit` specification for `rep3`, `rep9`, `rep81`, `q1Tbl`, `q2Tbl`, `q3Tbl`, `extraQ1/2/3`, `wireMaskRaw`
-
-private theorem testBit_rep3 (stride pat x : Nat) (hpat : ∀ y, stride ≤ y → Nat.testBit pat y = false) :
-    Nat.testBit (rep3 stride pat) x = if x < 3 * stride then Nat.testBit pat (x % stride) else false := by
-  unfold rep3; dsimp only
-  change Nat.testBit (Nat.lor (Nat.lor pat (Nat.shiftLeft pat stride)) (Nat.shiftLeft pat (2 * stride))) x = _
-  rw [testBit_bor, testBit_bor, testBit_shl, testBit_shl]
-  by_cases h1 : x < stride
-  · have h2 : ¬ (stride ≤ x) := by omega
-    have h3 : ¬ (2 * stride ≤ x) := by omega
-    have h4 : x < 3 * stride := by omega
-    simp [h2, h3, h4, Nat.mod_eq_of_lt h1]
-  · by_cases h2 : x < 2 * stride
-    · have hge1 : stride ≤ x := by omega
-      have hge2 : ¬ (2 * stride ≤ x) := by omega
-      have h4 : x < 3 * stride := by omega
-      have hp0 : Nat.testBit pat x = false := hpat x hge1
-      have hmod : (x - stride) % stride = x % stride := by
-        have hx : x = (x - stride) + stride := by omega
-        have h1 : x % stride = ((x - stride) + stride) % stride := congrArg (· % stride) hx
-        rw [h1, Nat.add_mod_right]
-      have hsub : x - stride < stride := by omega
-      simp [hge1, hge2, h4, hp0, ← hmod, Nat.mod_eq_of_lt hsub]
-    · by_cases h3 : x < 3 * stride
-      · have hge1 : stride ≤ x := by omega
-        have hge2 : 2 * stride ≤ x := by omega
-        have hp0 : Nat.testBit pat x = false := hpat x hge1
-        have hp1 : Nat.testBit pat (x - stride) = false := hpat (x - stride) (by omega)
-        have hsub : x - 2 * stride < stride := by omega
-        have hmod : (x - 2 * stride) % stride = x % stride := by
-          have hx : x = (x - 2 * stride) + stride * 2 := by omega
-          have h1 : x % stride = ((x - 2 * stride) + stride * 2) % stride := congrArg (· % stride) hx
-          rw [h1, Nat.add_mul_mod_self_left]
-        simp [hge1, hge2, h3, hp0, hp1, ← hmod, Nat.mod_eq_of_lt hsub]
-      · have hge1 : stride ≤ x := by omega
-        have hge2 : 2 * stride ≤ x := by omega
-        have hp0 : Nat.testBit pat x = false := hpat x hge1
-        have hp1 : Nat.testBit pat (x - stride) = false := hpat (x - stride) (by omega)
-        have hp2 : Nat.testBit pat (x - 2 * stride) = false := hpat (x - 2 * stride) (by omega)
-        simp [hge1, hge2, h3, hp0, hp1, hp2]
-
-private theorem testBit_rep9 (stride pat x : Nat) (hs : 0 < stride)
-    (hpat : ∀ y, stride ≤ y → Nat.testBit pat y = false) :
-    Nat.testBit (rep9 stride pat) x = if x < 9 * stride then Nat.testBit pat (x % stride) else false := by
-  unfold rep9
-  have h3hi : ∀ y, 3 * stride ≤ y → Nat.testBit (rep3 stride pat) y = false := by
-    intro y hy; rw [testBit_rep3 stride pat y hpat]; simp [show ¬ (y < 3 * stride) by omega]
-  rw [testBit_rep3 (3 * stride) (rep3 stride pat) x h3hi]
-  by_cases h9 : x < 9 * stride
-  · have h9' : x < 3 * (3 * stride) := by omega
-    simp only [h9, h9', ↓reduceIte]
-    rw [testBit_rep3 stride pat (x % (3 * stride)) hpat]
-    have hlt3 : x % (3 * stride) < 3 * stride := Nat.mod_lt x (by omega)
-    simp only [hlt3, ↓reduceIte]
-    congr 1
-    exact Nat.mod_mul_left_mod x 3 stride
-  · have h9' : ¬ (x < 3 * (3 * stride)) := by omega
-    simp [h9, h9']
-
-private theorem testBit_rep81 (stride pat x : Nat) (hs : 0 < stride)
-    (hpat : ∀ y, stride ≤ y → Nat.testBit pat y = false) :
-    Nat.testBit (rep81 stride pat) x = if x < 81 * stride then Nat.testBit pat (x % stride) else false := by
-  unfold rep81
-  have h9hi : ∀ y, 9 * stride ≤ y → Nat.testBit (rep9 stride pat) y = false := by
-    intro y hy; rw [testBit_rep9 stride pat y hs hpat]; simp [show ¬ (y < 9 * stride) by omega]
-  rw [testBit_rep9 (9 * stride) (rep9 stride pat) x (by omega) h9hi]
-  by_cases h81 : x < 81 * stride
-  · have h81' : x < 9 * (9 * stride) := by omega
-    simp only [h81, h81', ↓reduceIte]
-    rw [testBit_rep9 stride pat (x % (9 * stride)) hs hpat]
-    have hlt9 : x % (9 * stride) < 9 * stride := Nat.mod_lt x (by omega)
-    simp only [hlt9, ↓reduceIte]
-    congr 1
-    exact Nat.mod_mul_left_mod x 9 stride
-  · have h81' : ¬ (x < 9 * (9 * stride)) := by omega
-    simp [h81, h81']
-
-private theorem testBit_q1Tbl (lo r : Nat) (hlo : lo < 9) (hr : r < 1377) :
-    Nat.testBit (listGetD q1Tbl lo) r = decide (lo ≤ r / 153) := by
-  unfold q1Tbl; rw [listGetD_map_range 9 _ lo hlo]
-  change Nat.testBit (Nat.shiftLeft ((Nat.shiftLeft 1 ((9 - lo) * 153)) - 1) (lo * 153)) r = _
+private theorem testBit_runMask (lo hi z : Nat) (hle : lo ≤ hi) :
+    Nat.testBit (runMask lo hi) z = decide (lo ≤ z ∧ z ≤ hi) := by
+  unfold runMask; simp only [hle, ↓reduceIte]
+  change Nat.testBit (Nat.shiftLeft ((Nat.shiftLeft 1 (hi + 1 - lo)) - 1) lo) z = _
   rw [testBit_shl, testBit_two_pow_sub_one]
-  by_cases h : lo ≤ r / 153
-  · have h1 : lo * 153 ≤ r := by omega
-    have h2 : r - lo * 153 < (9 - lo) * 153 := by omega
-    simp [h, h1, h2]
-  · have h1 : ¬ (lo * 153 ≤ r) := by omega
-    simp [h, h1]
-
-private theorem testBit_q2Tbl (lo r : Nat) (hlo : lo < 9) (hr : r < 1377) :
-    Nat.testBit (listGetD q2Tbl lo) r = decide (lo ≤ (r % 153) / 17) := by
-  unfold q2Tbl; rw [listGetD_map_range 9 _ lo hlo]
-  have hhi : ∀ y, 153 ≤ y →
-      Nat.testBit (eagerReduce (Nat.shiftLeft ((Nat.shiftLeft 1 ((9 - lo) * 17)) - 1) (lo * 17))) y = false := by
-    intro y hy
-    change Nat.testBit (Nat.shiftLeft ((Nat.shiftLeft 1 ((9 - lo) * 17)) - 1) (lo * 17)) y = false
-    rw [testBit_shl, testBit_two_pow_sub_one]
-    by_cases h1 : lo * 17 ≤ y
-    · have h2 : ¬ (y - lo * 17 < (9 - lo) * 17) := by omega
-      simp [h1, h2]
-    · simp [h1]
-  rw [testBit_rep9 153 _ r (by omega) hhi]
-  have hr9 : r < 9 * 153 := by omega
-  simp only [hr9, ↓reduceIte]
-  change Nat.testBit (Nat.shiftLeft ((Nat.shiftLeft 1 ((9 - lo) * 17)) - 1) (lo * 17)) (r % 153) = _
-  rw [testBit_shl, testBit_two_pow_sub_one]
-  have hmod : r % 153 < 153 := Nat.mod_lt r (by omega)
-  by_cases h : lo ≤ (r % 153) / 17
-  · have h1 : lo * 17 ≤ r % 153 := by omega
-    have h2 : r % 153 - lo * 17 < (9 - lo) * 17 := by omega
-    simp [h, h1, h2]
-  · have h1 : ¬ (lo * 17 ≤ r % 153) := by omega
-    simp [h, h1]
-
-private theorem testBit_q3Tbl (lo r : Nat) (hlo : lo < 17) (hr : r < 1377) :
-    Nat.testBit (listGetD q3Tbl lo) r = decide (lo ≤ r % 17) := by
-  unfold q3Tbl; rw [listGetD_map_range 17 _ lo hlo]
-  have hhi : ∀ y, 17 ≤ y →
-      Nat.testBit (eagerReduce (Nat.shiftLeft ((Nat.shiftLeft 1 (17 - lo)) - 1) lo)) y = false := by
-    intro y hy
-    change Nat.testBit (Nat.shiftLeft ((Nat.shiftLeft 1 (17 - lo)) - 1) lo) y = false
-    rw [testBit_shl, testBit_two_pow_sub_one]
-    by_cases h1 : lo ≤ y
-    · have h2 : ¬ (y - lo < 17 - lo) := by omega
-      simp [h1, h2]
-    · simp [h1]
-  rw [testBit_rep81 17 _ r (by omega) hhi]
-  have hr81 : r < 81 * 17 := by omega
-  simp only [hr81, ↓reduceIte]
-  change Nat.testBit (Nat.shiftLeft ((Nat.shiftLeft 1 (17 - lo)) - 1) lo) (r % 17) = _
-  rw [testBit_shl, testBit_two_pow_sub_one]
-  have hmod : r % 17 < 17 := Nat.mod_lt r (by omega)
-  by_cases h : lo ≤ r % 17
-  · have h2 : r % 17 - lo < 17 - lo := by omega
-    simp [h, h2]
-  · simp [h]
-
-private theorem q1Tbl_hi (lo y : Nat) (hlo : lo < 9) (hy : 1377 ≤ y) :
-    Nat.testBit (listGetD q1Tbl lo) y = false := by
-  unfold q1Tbl; rw [listGetD_map_range 9 _ lo hlo]
-  change Nat.testBit (Nat.shiftLeft ((Nat.shiftLeft 1 ((9 - lo) * 153)) - 1) (lo * 153)) y = false
-  rw [testBit_shl, testBit_two_pow_sub_one]
-  by_cases h1 : lo * 153 ≤ y
-  · have : ¬ (y - lo * 153 < (9 - lo) * 153) := by omega
-    simp [h1, this]
+  by_cases h1 : lo ≤ z
+  · by_cases h2 : z ≤ hi
+    · have h3 : z - lo < hi + 1 - lo := by omega
+      simp [h1, h2, h3]
+    · have h3 : ¬ (z - lo < hi + 1 - lo) := by omega
+      simp [h1, h2, h3]
   · simp [h1]
 
-private theorem q2Tbl_hi (lo y : Nat) (hlo : lo < 9) (hy : 1377 ≤ y) :
-    Nat.testBit (listGetD q2Tbl lo) y = false := by
-  unfold q2Tbl; rw [listGetD_map_range 9 _ lo hlo]
-  have hhi : ∀ z, 153 ≤ z →
-      Nat.testBit (eagerReduce (Nat.shiftLeft ((Nat.shiftLeft 1 ((9 - lo) * 17)) - 1) (lo * 17))) z = false := by
-    intro z hz; change Nat.testBit (Nat.shiftLeft ((Nat.shiftLeft 1 ((9 - lo) * 17)) - 1) (lo * 17)) z = false
-    rw [testBit_shl, testBit_two_pow_sub_one]
-    by_cases h1 : lo * 17 ≤ z
-    · have h2 : ¬ (z - lo * 17 < (9 - lo) * 17) := by omega
-      simp [h1, h2]
-    · simp [h1]
-  rw [testBit_rep9 153 _ y (by omega) hhi]; simp [show ¬ (y < 9 * 153) by omega]
+private theorem sumTbl_eq_horner (xs : List (Nat × Nat × Nat)) (q maxD t : Nat) :
+    ∀ k, k ≤ maxD + 1 →
+      sumTbl (slotTblOf xs q maxD) t k =
+        horner65 (fun x => if dqVal q x < k then (Nat.shiftLeft 1 (min 65 (t + dqVal q x + 1))) - 1 else 0) xs
+  | 0, _ => by
+    have h0 : horner65 (fun _ => 0) xs = 0 := by
+      induction xs with
+      | nil => rfl
+      | cons _ rest ih => simp only [horner65]; rw [eagerReduce_eq, ih]; rfl
+    have heq : (fun x => if dqVal q x < 0 then (Nat.shiftLeft 1 (min 65 (t + dqVal q x + 1))) - 1 else 0) =
+        (fun _ => 0) := by funext x; simp
+    rw [heq, h0]; rfl
+  | k + 1, hk => by
+    unfold sumTbl; dsimp only; rw [eagerReduce_eq, eagerReduce_eq]
+    rw [sumTbl_eq_horner xs q maxD t k (by omega)]
+    unfold slotTblOf; rw [listGetD_map_range (maxD + 1) _ k (by omega), eagerReduce_eq]
+    rw [horner65_mul, horner65_add]
+    congr 1; funext x
+    by_cases hlt : dqVal q x < k
+    · have hne : (dqVal q x == k) = false := by simp; omega
+      have hlt1 : dqVal q x < k + 1 := by omega
+      simp [hlt, hne, hlt1]
+    · by_cases heq : dqVal q x = k
+      · subst heq; simp
+      · have hne : (dqVal q x == k) = false := by simp [heq]
+        have hlt1 : ¬ (dqVal q x < k + 1) := by omega
+        simp [hlt, hne, hlt1]
 
-private theorem q3Tbl_hi (lo y : Nat) (hlo : lo < 17) (hy : 1377 ≤ y) :
-    Nat.testBit (listGetD q3Tbl lo) y = false := by
-  unfold q3Tbl; rw [listGetD_map_range 17 _ lo hlo]
-  have hhi : ∀ z, 17 ≤ z →
-      Nat.testBit (eagerReduce (Nat.shiftLeft ((Nat.shiftLeft 1 (17 - lo)) - 1) lo)) z = false := by
-    intro z hz; change Nat.testBit (Nat.shiftLeft ((Nat.shiftLeft 1 (17 - lo)) - 1) lo) z = false
-    rw [testBit_shl, testBit_two_pow_sub_one]
-    by_cases h1 : lo ≤ z
-    · have h2 : ¬ (z - lo < 17 - lo) := by omega
-      simp [h1, h2]
-    · simp [h1]
-  rw [testBit_rep81 17 _ y (by omega) hhi]; simp [show ¬ (y < 81 * 17) by omega]
-
-private theorem testBit_mkExtra (tbl : List Nat) (maxD : Nat)
-    (hhi : ∀ d y, d < maxD → 1377 ≤ y → Nat.testBit (listGetD tbl (d + 1)) y = false)
-    (k r : Nat) (hr : r < 1377) :
-    Nat.testBit (mkExtra tbl maxD) (k * 1377 + r) =
-      if k < maxD then Nat.testBit (listGetD tbl (k + 1)) r else false := by
-  unfold mkExtra
-  have hgen : ∀ (n init : Nat),
-      (∀ d y, d < n → 1377 ≤ y → Nat.testBit (listGetD tbl (d + 1)) y = false) →
-      Nat.testBit ((List.range n).foldl (fun acc d =>
-        eagerReduce (Nat.lor acc (Nat.shiftLeft (listGetD tbl (d + 1)) (d * 1377)))) init) (k * 1377 + r) =
-      (Nat.testBit init (k * 1377 + r) || if k < n then Nat.testBit (listGetD tbl (k + 1)) r else false) := by
-    intro n
-    induction n with
-    | zero => intro init _; simp
-    | succ m ihm =>
-      intro init hhi_m
-      rw [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil]
-      change Nat.testBit (Nat.lor _ (Nat.shiftLeft (listGetD tbl (m + 1)) (m * 1377))) (k * 1377 + r) = _
-      rw [testBit_bor, testBit_shl,
-          ihm init (fun d y hd hy => hhi_m d y (by omega) hy)]
-      by_cases hkm : k < m
-      · have hkm1 : k < m + 1 := by omega
-        have hlt : ¬ (m * 1377 ≤ k * 1377 + r) := by omega
-        simp [hkm, hkm1, hlt]
-      · by_cases hkeq : k = m
-        · subst hkeq
-          have hkm1 : k < k + 1 := Nat.lt_succ_self k
-          have hge : k * 1377 ≤ k * 1377 + r := by omega
-          have hsub : k * 1377 + r - k * 1377 = r := by omega
-          simp [hkm, hkm1, hge, hsub]
-        · have hkm1 : ¬ (k < m + 1) := by omega
-          have hge : m * 1377 ≤ k * 1377 + r := by omega
-          have hy : 1377 ≤ k * 1377 + r - m * 1377 := by omega
-          have h0 := hhi_m m (k * 1377 + r - m * 1377) (Nat.lt_succ_self m) hy
-          simp [hkm, hkm1, hge, h0]
-  simpa using hgen maxD 0 hhi
-
-private theorem testBit_wireMaskRaw (z00 d01 d10 d11 t q : Nat)
-    (hd01 : d01 ≤ 8) (hd10 : d10 ≤ 8) (hd11 : d11 ≤ 16) (hq : q < 4) :
-    Nat.testBit (wireMaskRaw extraQ1 extraQ2 extraQ3 t q) (dpIdx z00 d01 d10 d11) =
-      if q = 0 then decide (z00 ≤ t)
-      else if q = 1 then decide (z00 - d01 ≤ t)
-      else if q = 2 then decide (z00 - d10 ≤ t)
-      else decide (z00 - d11 ≤ t) := by
-  let r := (d01 * 9 + d10) * 17 + d11
-  have hr : r < 1377 := by omega
-  have hidx : dpIdx z00 d01 d10 d11 = z00 * 1377 + r := by unfold dpIdx r; omega
-  have hr_div153 : r / 153 = d01 := by unfold r; omega
-  have hr_mod153_div17 : (r % 153) / 17 = d10 := by
-    have : r % 153 = d10 * 17 + d11 := by
-      have h1 : r = d01 * 153 + (d10 * 17 + d11) := by unfold r; omega
-      rw [h1, Nat.mul_comm d01 153, Nat.mul_add_mod, Nat.mod_eq_of_lt (by omega)]
-    rw [this]; omega
-  have hr_mod17 : r % 17 = d11 := by
-    have h1 : r = (d01 * 9 + d10) * 17 + d11 := by unfold r; omega
-    rw [h1, Nat.mul_comm _ 17, Nat.mul_add_mod, Nat.mod_eq_of_lt (by omega)]
-  rw [hidx]; unfold wireMaskRaw; dsimp only
-  by_cases hq0 : q = 0
-  · subst hq0; simp only [beq_self_eq_true, ↓reduceIte]
-    change Nat.testBit ((Nat.shiftLeft 1 ((t + 1) * 1377)) - 1) (z00 * 1377 + r) = _
-    rw [testBit_two_pow_sub_one]
-    by_cases h : z00 ≤ t
-    · have h2 : z00 * 1377 + r < (t + 1) * 1377 := by omega
-      simp [h, h2]
-    · have h2 : ¬ (z00 * 1377 + r < (t + 1) * 1377) := by omega
-      simp [h, h2]
-  · by_cases hq1 : q = 1
-    · subst hq1; simp only [show (1 == 0) = false by rfl, beq_self_eq_true, Bool.false_eq_true, ↓reduceIte]
-      change Nat.testBit (Nat.lor ((Nat.shiftLeft 1 ((t + 1) * 1377)) - 1) (Nat.shiftLeft extraQ1 ((t + 1) * 1377))) (z00 * 1377 + r) = _
-      rw [testBit_bor, testBit_two_pow_sub_one, testBit_shl]
-      by_cases hle : z00 ≤ t
-      · have hlt : z00 * 1377 + r < (t + 1) * 1377 := by omega
-        have hsub : z00 - d01 ≤ t := by omega
-        simp [hlt, hsub]
-      · have hge : (t + 1) * 1377 ≤ z00 * 1377 + r := by omega
-        have hlt : ¬ (z00 * 1377 + r < (t + 1) * 1377) := by omega
-        have hdiff : z00 * 1377 + r - (t + 1) * 1377 = (z00 - (t + 1)) * 1377 + r := by omega
-        simp only [hlt, decide_false, hge, decide_true, Bool.false_or, Bool.true_and, hdiff]
-        unfold extraQ1
-        rw [testBit_mkExtra q1Tbl 8 (fun d y hd hy => q1Tbl_hi (d + 1) y (by omega) hy) (z00 - (t + 1)) r hr]
-        by_cases hk : z00 - (t + 1) < 8
-        · simp only [hk, ↓reduceIte, testBit_q1Tbl (z00 - (t + 1) + 1) r (by omega) hr, hr_div153]
-          by_cases hs : z00 - d01 ≤ t <;> simp [hs] <;> omega
-        · have : ¬ (z00 - d01 ≤ t) := by omega
-          simp [hk, this]
-    · by_cases hq2 : q = 2
-      · subst hq2
-        simp only [show (2 == 0) = false by rfl, show (2 == 1) = false by rfl, beq_self_eq_true, Bool.false_eq_true, ↓reduceIte]
-        change Nat.testBit (Nat.lor ((Nat.shiftLeft 1 ((t + 1) * 1377)) - 1) (Nat.shiftLeft extraQ2 ((t + 1) * 1377))) (z00 * 1377 + r) = _
-        rw [testBit_bor, testBit_two_pow_sub_one, testBit_shl]
-        by_cases hle : z00 ≤ t
-        · have hlt : z00 * 1377 + r < (t + 1) * 1377 := by omega
-          have hsub : z00 - d10 ≤ t := by omega
-          simp [hlt, hsub]
-        · have hge : (t + 1) * 1377 ≤ z00 * 1377 + r := by omega
-          have hlt : ¬ (z00 * 1377 + r < (t + 1) * 1377) := by omega
-          have hdiff : z00 * 1377 + r - (t + 1) * 1377 = (z00 - (t + 1)) * 1377 + r := by omega
-          simp only [hlt, decide_false, hge, decide_true, Bool.false_or, Bool.true_and, hdiff]
-          unfold extraQ2
-          rw [testBit_mkExtra q2Tbl 8 (fun d y hd hy => q2Tbl_hi (d + 1) y (by omega) hy) (z00 - (t + 1)) r hr]
-          by_cases hk : z00 - (t + 1) < 8
-          · simp only [hk, ↓reduceIte, testBit_q2Tbl (z00 - (t + 1) + 1) r (by omega) hr, hr_mod153_div17]
-            by_cases hs : z00 - d10 ≤ t <;> simp [hs] <;> omega
-          · have : ¬ (z00 - d10 ≤ t) := by omega
-            simp [hk, this]
-      · have hq3 : q = 3 := by omega
-        subst hq3
-        simp only [show (3 == 0) = false by rfl, show (3 == 1) = false by rfl, show (3 == 2) = false by rfl, Bool.false_eq_true, ↓reduceIte]
-        change Nat.testBit (Nat.lor ((Nat.shiftLeft 1 ((t + 1) * 1377)) - 1) (Nat.shiftLeft extraQ3 ((t + 1) * 1377))) (z00 * 1377 + r) = _
-        rw [testBit_bor, testBit_two_pow_sub_one, testBit_shl]
-        by_cases hle : z00 ≤ t
-        · have hlt : z00 * 1377 + r < (t + 1) * 1377 := by omega
-          have hsub : z00 - d11 ≤ t := by omega
-          simp [hlt, hsub]
-        · have hge : (t + 1) * 1377 ≤ z00 * 1377 + r := by omega
-          have hlt : ¬ (z00 * 1377 + r < (t + 1) * 1377) := by omega
-          have hdiff : z00 * 1377 + r - (t + 1) * 1377 = (z00 - (t + 1)) * 1377 + r := by omega
-          simp only [hlt, decide_false, hge, decide_true, Bool.false_or, Bool.true_and, hdiff]
-          unfold extraQ3
-          rw [testBit_mkExtra q3Tbl 16 (fun d y hd hy => q3Tbl_hi (d + 1) y (by omega) hy) (z00 - (t + 1)) r hr]
-          by_cases hk : z00 - (t + 1) < 16
-          · simp only [hk, ↓reduceIte, testBit_q3Tbl (z00 - (t + 1) + 1) r (by omega) hr, hr_mod17]
-            by_cases hs : z00 - d11 ≤ t <;> simp [hs] <;> omega
-          · have : ¬ (z00 - d11 ≤ t) := by omega
-            simp [hk, this]
+private theorem mem_validTriples (d01 d10 d11 : Nat)
+    (h01 : d01 ≤ 8) (h10 : d10 ≤ 8) (h11 : d11 ≤ 16)
+    (h1 : d01 ≤ d11) (h2 : d10 ≤ d11) (h3 : d11 ≤ d01 + 8) (h4 : d11 ≤ d10 + 8) :
+    (d01, d10, d11) ∈ validTriples := by
+  unfold validTriples
+  rw [List.mem_flatMap]; refine ⟨d01, List.mem_range.mpr (by omega), ?_⟩
+  rw [List.mem_flatMap]; refine ⟨d10, List.mem_range.mpr (by omega), ?_⟩
+  rw [List.mem_filterMap]; refine ⟨d11, List.mem_range.mpr (by omega), ?_⟩
+  simp [h1, h2, h3, h4]
 
 private theorem young4_sorts_young16 (M : Nat → Nat → Bool) (hY : PeriodicMerge.IsYoungDiagram 16 16 M)
     (v : Nat → Bool)
@@ -1993,29 +1458,75 @@ private theorem young4_sorts_young16 (M : Nat → Nat → Bool) (hY : PeriodicMe
             else if w % 4 = 2 then decide (z10 ≤ w / 4)
             else decide (z11 ≤ w / 4)) :
     IsSorted 256 (applyCEs young4Gates v) := by
-  have hreach := testBit_reachMask_of_young16 M hY
-  dsimp only at hreach
-  rcases hreach with ⟨h00, h01l, h01u, h10l, h10u, h11l, h11u, hrm⟩
   let z00 := PeriodicMerge.countZeros2D 8 8 (fun i j => M (2 * i) (2 * j))
   let z01 := PeriodicMerge.countZeros2D 8 8 (fun i j => M (2 * i) (2 * j + 1))
   let z10 := PeriodicMerge.countZeros2D 8 8 (fun i j => M (2 * i + 1) (2 * j))
   let z11 := PeriodicMerge.countZeros2D 8 8 (fun i j => M (2 * i + 1) (2 * j + 1))
-  let idx := dpIdx z00 (z00 - z01) (z00 - z10) (z00 - z11)
+  have hsk := PeriodicMerge.youngQuarterSplit_skew 8 8 M hY
+  have hpc := PeriodicMerge.youngQuarterSplit_parityCorner 8 8 M hY
+  have hz00_le : z00 ≤ 64 := PeriodicMerge.countZeros2D_le 8 8 _
+  dsimp only at hsk hpc
+  obtain ⟨_, _, _, _, ⟨h01l, h01u⟩, ⟨h11l, h11u⟩, ⟨h10l, h10u⟩, ⟨h11cl, h11cu⟩, _⟩ := hsk
+  let d01 := z00 - z01
+  let d10 := z00 - z10
+  let d11 := z00 - z11
+  have hmem : (d01, d10, d11) ∈ validTriples :=
+    mem_validTriples d01 d10 d11 (by omega) (by omega) (by omega) (by omega) (by omega) (by omega) (by omega)
+  rcases List.mem_iff_getElem.mp hmem with ⟨pos, hpos, hget⟩
+  let idx := pos * 65 + z00
+  have htr : tri2 (d01 + d10) d11 ≤ z11 ∧ tri2 (d01 + d10) d11 ≤ 64 - z00 := by
+    have hd_eq : (if z00 + z11 ≥ z01 + z10 then z00 + z11 - (z01 + z10) else z01 + z10 - (z00 + z11)) =
+        (if d01 + d10 ≥ d11 then d01 + d10 - d11 else d11 - (d01 + d10)) := by
+      dsimp only [d01, d10, d11]
+      split <;> split <;> omega
+    have ⟨hpc1, hpc2⟩ := hpc
+    unfold tri2; rw [← hd_eq]
+    exact ⟨Nat.div_le_of_le_mul (by omega), Nat.div_le_of_le_mul (by omega)⟩
+  have hrm_bit : Nat.testBit y4ReachMask idx = true := by
+    unfold y4ReachMask
+    rw [testBit_horner65 _ validTriples (fun x _ => runMask_lt _ _ (by omega)) pos z00 hpos (by omega), hget]
+    have hlo_hi : d11 + tri2 (d01 + d10) d11 ≤ 64 - tri2 (d01 + d10) d11 := by
+      dsimp only [d11] at *; omega
+    rw [testBit_runMask _ _ z00 hlo_hi]
+    dsimp only [d01, d10, d11] at *
+    simp only [decide_eq_true_eq]; omega
   have ht0 : Tree.full 8 y4InitTree := buildTreeFn_full _ 8 0
   have hinit : ∀ w, w < 256 → Nat.testBit (Tree.get 8 y4InitTree w) idx = v w := by
     intro w hw
-    unfold y4InitTree
-    dsimp only
-    rw [buildTreeFn_get _ 8 0 w hw, Nat.zero_add, y4InitMask_eq,
+    unfold y4InitTree; dsimp only
+    rw [buildTreeFn_get _ 8 0 w hw, Nat.zero_add, eagerReduce_eq, eagerReduce_eq,
         eagerReduce_eq, eagerReduce_eq, eagerReduce_eq, eagerReduce_eq,
-        testBit_band, hrm, Bool.true_and,
-        testBit_wireMaskRaw z00 (z00 - z01) (z00 - z10) (z00 - z11) (w / 4) (w % 4)
-          (by omega) (by omega) (by omega) (by omega),
-        hv w hw]
-    have hsub1 : z00 - (z00 - z01) = z01 := by omega
-    have hsub2 : z00 - (z00 - z10) = z10 := by omega
-    have hsub3 : z00 - (z00 - z11) = z11 := by omega
-    rw [hsub1, hsub2, hsub3]
+        testBit_band, hrm_bit, Bool.true_and, hv w hw]
+    let t := w / 4
+    let q := w % 4
+    have hcoeff_lt : ∀ k, (Nat.shiftLeft 1 (min 65 k)) - 1 < 2 ^ 65 := fun k => by
+      rw [shiftLeft_one]
+      exact Nat.lt_of_lt_of_le (Nat.sub_lt (Nat.two_pow_pos _) Nat.zero_lt_one)
+        (Nat.pow_le_pow_right (by omega) (Nat.min_le_left 65 k))
+    have heval : ∀ maxD, dqVal q (d01, d10, d11) ≤ maxD →
+        Nat.testBit (sumTbl (slotTbl q maxD) t (maxD + 1)) idx = decide (z00 - dqVal q (d01, d10, d11) ≤ t) := by
+      intro maxD hle
+      rw [show slotTbl q maxD = slotTblOf validTriples q maxD from rfl,
+          sumTbl_eq_horner validTriples q maxD t (maxD + 1) (Nat.le_refl _),
+          testBit_horner65 _ validTriples (fun x _ => by split; exact hcoeff_lt _; exact Nat.two_pow_pos 65) pos z00 hpos (by omega),
+          hget]
+      have hlt : dqVal q (d01, d10, d11) < maxD + 1 := by omega
+      simp only [hlt, ↓reduceIte, testBit_two_pow_sub_one]
+      by_cases h : z00 - dqVal q (d01, d10, d11) ≤ t
+      · have h2 : z00 < min 65 (t + dqVal q (d01, d10, d11) + 1) := by omega
+        simp [h, h2]
+      · have h2 : ¬ (z00 < min 65 (t + dqVal q (d01, d10, d11) + 1)) := by omega
+        simp [h, h2]
+    have hq4 : q = 0 ∨ q = 1 ∨ q = 2 ∨ q = 3 := by omega
+    rcases hq4 with hq | hq | hq | hq
+    · have h0 := heval 0 (by simp [dqVal, hq])
+      simpa [q, t, hq, dqVal] using h0
+    · have h1 := heval 8 (by simp [dqVal, hq]; omega)
+      simpa [q, t, hq, dqVal, show z00 - d01 = z01 by omega] using h1
+    · have h2 := heval 8 (by simp [dqVal, hq]; omega)
+      simpa [q, t, hq, dqVal, show z00 - d10 = z10 by omega] using h2
+    · have h3 := heval 16 (by simp [dqVal, hq]; omega)
+      simpa [q, t, hq, dqVal, show z00 - d11 = z11 by omega] using h3
   have hev := testBit_applyGates 8 young4Gates young4Gates_valid_gates y4InitTree ht0 v idx hinit
   have hsort := isSorted_of_checkSortedTree 8 (applyGates 8 young4Gates y4InitTree) idx checkY4Full_eq_true
   intro i j hij hj hi

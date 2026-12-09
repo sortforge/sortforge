@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  rust-pure:
+    name: Rust (pure, no SAT FFI)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Clippy (--no-default-features)
+        run: cargo clippy --no-default-features --all-targets -- -D warnings
+      - name: E2E Tests (--no-default-features)
+        run: cargo test --release --no-default-features
+
+  rust-cadical:
+    name: Rust + CaDiCaL
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Build CaDiCaL
+        run: ./scripts/build-cadical.sh
+      - name: Clippy (default features)
+        run: cargo clippy --all-targets -- -D warnings
+      - name: E2E Tests (default features)
+        run: cargo test --release
+
+  lean:
+    name: Lean 4 Proofs (zero-dependency)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install elan & Lean toolchain
+        run: |
+          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Build all proof modules and Palomar challenges
+        run: lake build

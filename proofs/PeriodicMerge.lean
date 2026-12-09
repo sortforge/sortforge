@@ -935,6 +935,209 @@ theorem youngDiagram_dual (R C : Nat) (M : Nat → Nat → Bool) (hY : IsYoungDi
   · have hm1 := hY (R - 1 - r2) (R - 1 - r1) (C - 1 - c2) (C - 1 - c1) (by omega) (by omega) (by omega) (by omega) hm2
     rw [hm1] at h1; cases h1
 
+private theorem sumRange_succ_zero (f : Nat → Nat) (n : Nat) :
+    sumRange f (n + 1) = f 0 + sumRange (fun j => f (j + 1)) n := by
+  induction n with
+  | zero => simp [sumRange]
+  | succ k ih =>
+    change sumRange f (k + 1) + f (k + 1) = f 0 + (sumRange (fun j => f (j + 1)) k + f (k + 1))
+    rw [ih]; omega
+
+private theorem sumRange_rev (f : Nat → Nat) (n : Nat) :
+    sumRange (fun i => f (n - 1 - i)) n = sumRange f n := by
+  induction n generalizing f with
+  | zero => rfl
+  | succ m ih =>
+    rw [sumRange_succ_zero]
+    have h0 : f (m + 1 - 1 - 0) = f m := by congr 1
+    have hrest : sumRange (fun j => f (m + 1 - 1 - (j + 1))) m = sumRange (fun j => f (m - 1 - j)) m :=
+      sumRange_congr fun j _ => by congr 1; omega
+    rw [h0, hrest, ih f]; simp only [sumRange]; omega
+
+private theorem countZeros1D_dual (n : Nat) (f : Nat → Bool) :
+    countZeros1D n (fun i => !(f (n - 1 - i))) + countZeros1D n f = n := by
+  unfold countZeros1D
+  rw [← sumRange_rev (fun i => if f i = false then 1 else 0) n, ← sumRange_add]
+  have h1 : sumRange (fun i => (if !(f (n - 1 - i)) = false then 1 else 0) + (if f (n - 1 - i) = false then 1 else 0)) n =
+      sumRange (fun _ => 1) n := sumRange_congr fun i _ => by cases f (n - 1 - i) <;> rfl
+  simpa [sumRange_const] using h1
+
+private theorem countZeros2D_dual (R C : Nat) (M : Nat → Nat → Bool) :
+    countZeros2D R C (fun r c => !(M (R - 1 - r) (C - 1 - c))) + countZeros2D R C M = R * C := by
+  unfold countZeros2D
+  rw [← sumRange_rev (fun r => countZeros1D C (M r)) R, ← sumRange_add]
+  have h1 : sumRange (fun r => countZeros1D C (fun c => !(M (R - 1 - r) (C - 1 - c))) + countZeros1D C (M (R - 1 - r))) R =
+      sumRange (fun _ => C) R := sumRange_congr fun r _ => countZeros1D_dual C (M (R - 1 - r))
+  simpa [sumRange_const] using h1
+
+private theorem mul_pred_succ (a : Nat) : (a + 1) * a = a * (a - 1) + 2 * a := by
+  cases a with
+  | zero => simp
+  | succ b => simp [Nat.mul_add, Nat.add_mul]; omega
+
+private theorem youngQuarterSplit_parityCorner_pos (r c : Nat) (M : Nat → Nat → Bool)
+    (hY : IsYoungDiagram (2 * r) (2 * c) M) :
+    let z00 := countZeros2D r c (fun i j => M (2 * i) (2 * j))
+    let z01 := countZeros2D r c (fun i j => M (2 * i) (2 * j + 1))
+    let z10 := countZeros2D r c (fun i j => M (2 * i + 1) (2 * j))
+    let z11 := countZeros2D r c (fun i j => M (2 * i + 1) (2 * j + 1))
+    let d := z00 + z11 - (z01 + z10)
+    d * (d - 1) ≤ 2 * z11 ∧ d * (d - 1) ≤ 2 * (r * c - z00) := by
+  let p (i : Nat) := countZeros1D c (fun j => M (2 * i) (2 * j))
+  let q (i : Nat) := countZeros1D c (fun j => M (2 * i) (2 * j + 1))
+  let u (i : Nat) := countZeros1D c (fun j => M (2 * i + 1) (2 * j))
+  let v (i : Nat) := countZeros1D c (fun j => M (2 * i + 1) (2 * j + 1))
+  let pos (i : Nat) : Nat := if p i = q i + 1 ∧ u i = v i then 1 else 0
+  have hrow : ∀ i, i < r → q i ≤ p i ∧ p i ≤ q i + 1 ∧ v i ≤ u i ∧ u i ≤ v i + 1 ∧
+      u i ≤ p i ∧ v i ≤ q i ∧ p i ≤ c := by
+    intro i hi
+    have h1 := countZeros1D_parity_bounds c (M (2 * i)) fun a b hab hb => hY _ _ a b (Nat.le_refl _) (by omega) hab hb
+    have h2 := countZeros1D_parity_bounds c (M (2 * i + 1)) fun a b hab hb => hY _ _ a b (Nat.le_refl _) (by omega) hab hb
+    have h3 : u i ≤ p i := countZeros1D_mono c _ _ fun j hj => hY _ _ _ _ (by omega) (by omega) (Nat.le_refl _) (by omega)
+    have h4 : v i ≤ q i := countZeros1D_mono c _ _ fun j hj => hY _ _ _ _ (by omega) (by omega) (Nat.le_refl _) (by omega)
+    exact ⟨h1.1, h1.2, h2.1, h2.2, h3, h4, countZeros1D_le c _⟩
+  have hstep : ∀ i, i + 1 < r → p (i + 1) ≤ u i := fun i hi =>
+    countZeros1D_mono c _ _ fun j hj => hY _ _ _ _ (by omega) (by omega) (Nat.le_refl _) (by omega)
+  have hdiff : ∀ k, k ≤ r →
+      sumRange p k + sumRange v k ≤ sumRange q k + sumRange u k + sumRange pos k := by
+    intro k hk; induction k with
+    | zero => simp [sumRange]
+    | succ m ih =>
+      have hm := ih (by omega); have hr := hrow m (by omega)
+      simp only [sumRange]
+      by_cases hp : p m = q m + 1 ∧ u m = v m
+      · have hpm : pos m = 1 := by simp [pos, hp]
+        rw [hpm]; omega
+      · have hpm : pos m = 0 := by simp [pos, hp]
+        rw [hpm]; omega
+  have htop : ∀ k, k ≤ r →
+      (k = 0 ∨ sumRange pos k + u (k - 1) ≤ c) ∧
+      sumRange pos k * (sumRange pos k - 1) ≤ 2 * (k * c - sumRange p k) := by
+    intro k hk; induction k with
+    | zero => simp [sumRange]
+    | succ m ih =>
+      obtain ⟨hu, hsq⟩ := ih (by omega); have hr := hrow m (by omega)
+      have hple : sumRange p m ≤ m * c := by
+        rw [← sumRange_const c m]; exact sumRange_mono _ _ m fun i hi => (hrow i (by omega)).2.2.2.2.2.2
+      have hpm : sumRange pos m + p m ≤ c := by
+        by_cases hm0 : m = 0
+        · subst hm0; simp [sumRange]; exact hr.2.2.2.2.2.2
+        · have hle : sumRange pos m + u (m - 1) ≤ c := hu.resolve_left hm0
+          have hpu := hstep (m - 1) (by omega)
+          have hsub : m - 1 + 1 = m := by omega
+          rw [hsub] at hpu; omega
+      simp only [sumRange]
+      have hsub1 : m + 1 - 1 = m := by omega
+      rw [hsub1]
+      by_cases hp : p m = q m + 1 ∧ u m = v m
+      · have hpos1 : pos m = 1 := by simp [pos, hp]
+        rw [hpos1]
+        have hmul : (sumRange pos m + 1) * (sumRange pos m + 1 - 1) =
+            sumRange pos m * (sumRange pos m - 1) + 2 * sumRange pos m := by
+          simpa using mul_pred_succ (sumRange pos m)
+        refine ⟨Or.inr (by omega), ?_⟩
+        rw [hmul, Nat.add_mul, Nat.one_mul]; omega
+      · have hpos0 : pos m = 0 := by simp [pos, hp]
+        simp only [hpos0, Nat.add_zero]
+        refine ⟨Or.inr (by omega), ?_⟩
+        rw [Nat.add_mul, Nat.one_mul]; omega
+  have hbot : ∀ k, k ≤ r →
+      (k = 0 ∨ sumRange (fun j => pos (r - k + j)) k ≤ p (r - k)) ∧
+      sumRange (fun j => pos (r - k + j)) k * (sumRange (fun j => pos (r - k + j)) k - 1) ≤
+        2 * sumRange (fun j => v (r - k + j)) k := by
+    intro k hk; induction k with
+    | zero => simp [sumRange]
+    | succ m ih =>
+      obtain ⟨hp0, hsq⟩ := ih (by omega)
+      have hshift : ∀ (g : Nat → Nat), sumRange (fun j => g (r - (m + 1) + j)) (m + 1) =
+          g (r - (m + 1)) + sumRange (fun j => g (r - m + j)) m := by
+        intro g
+        rw [sumRange_succ_zero]; congr 1
+        exact sumRange_congr fun j _ => by congr 1; omega
+      rw [hshift pos, hshift v]
+      have hr := hrow (r - (m + 1)) (by omega)
+      have hA : sumRange (fun j => pos (r - m + j)) m ≤ u (r - (m + 1)) := by
+        by_cases hm0 : m = 0
+        · subst hm0; simp [sumRange]
+        · have hle : sumRange (fun j => pos (r - m + j)) m ≤ p (r - m) := hp0.resolve_left hm0
+          have hpu := hstep (r - (m + 1)) (by omega)
+          have hsub : r - (m + 1) + 1 = r - m := by omega
+          rw [hsub] at hpu; omega
+      by_cases hp : p (r - (m + 1)) = q (r - (m + 1)) + 1 ∧ u (r - (m + 1)) = v (r - (m + 1))
+      · have hpos1 : pos (r - (m + 1)) = 1 := by simp [pos, hp]
+        rw [hpos1]
+        have hmul : (1 + sumRange (fun j => pos (r - m + j)) m) * (1 + sumRange (fun j => pos (r - m + j)) m - 1) =
+            sumRange (fun j => pos (r - m + j)) m * (sumRange (fun j => pos (r - m + j)) m - 1) +
+            2 * sumRange (fun j => pos (r - m + j)) m := by
+          rw [Nat.add_comm 1 _]; simpa using mul_pred_succ (sumRange (fun j => pos (r - m + j)) m)
+        refine ⟨Or.inr (by omega), ?_⟩
+        rw [hmul]; omega
+      · have hpos0 : pos (r - (m + 1)) = 0 := by simp [pos, hp]
+        simp only [hpos0, Nat.zero_add]
+        refine ⟨Or.inr (by omega), ?_⟩
+        omega
+  have hd_le : sumRange p r + sumRange v r - (sumRange q r + sumRange u r) ≤ sumRange pos r := by
+    have := hdiff r (Nat.le_refl r); omega
+  have hmono_sq : ∀ a b, a ≤ b → a * (a - 1) ≤ b * (b - 1) := fun a b hab =>
+    Nat.mul_le_mul hab (Nat.sub_le_sub_right hab 1)
+  have hbot_r := (hbot r (Nat.le_refl r)).2
+  have hbot_eq1 : sumRange (fun j => pos (r - r + j)) r = sumRange pos r :=
+    sumRange_congr fun j _ => by simp
+  have hbot_eq2 : sumRange (fun j => v (r - r + j)) r = sumRange v r :=
+    sumRange_congr fun j _ => by simp
+  rw [hbot_eq1, hbot_eq2] at hbot_r
+  have htop_r := (htop r (Nat.le_refl r)).2
+  exact ⟨Nat.le_trans (hmono_sq _ _ hd_le) hbot_r, Nat.le_trans (hmono_sq _ _ hd_le) htop_r⟩
+
+/-- Quadratic Parity-Corner Inequality (Van Voorhis 1974, p. 926, Conclusions #1):
+    For every `2r × 2c` binary Young diagram `M`, the alternating parity excess
+    `Δ = |z00 + z11 - (z01 + z10)|` satisfies `Δ * (Δ - 1) ≤ 2 * min(z11, r * c - z00)`. -/
+theorem youngQuarterSplit_parityCorner (r c : Nat) (M : Nat → Nat → Bool)
+    (hY : IsYoungDiagram (2 * r) (2 * c) M) :
+    let z00 := countZeros2D r c (fun i j => M (2 * i) (2 * j))
+    let z01 := countZeros2D r c (fun i j => M (2 * i) (2 * j + 1))
+    let z10 := countZeros2D r c (fun i j => M (2 * i + 1) (2 * j))
+    let z11 := countZeros2D r c (fun i j => M (2 * i + 1) (2 * j + 1))
+    let d := if z00 + z11 ≥ z01 + z10 then z00 + z11 - (z01 + z10) else z01 + z10 - (z00 + z11)
+    d * (d - 1) ≤ 2 * z11 ∧ d * (d - 1) ≤ 2 * (r * c - z00) := by
+  dsimp only
+  by_cases hge : countZeros2D r c (fun i j => M (2 * i) (2 * j)) + countZeros2D r c (fun i j => M (2 * i + 1) (2 * j + 1)) ≥
+      countZeros2D r c (fun i j => M (2 * i) (2 * j + 1)) + countZeros2D r c (fun i j => M (2 * i + 1) (2 * j))
+  · simp only [hge, ↓reduceIte]
+    exact youngQuarterSplit_parityCorner_pos r c M hY
+  · simp only [hge, ↓reduceIte]
+    let M' (i j : Nat) : Bool := !(M (2 * r - 1 - i) (2 * c - 1 - j))
+    have hY' : IsYoungDiagram (2 * r) (2 * c) M' := youngDiagram_dual (2 * r) (2 * c) M hY
+    have hpos := youngQuarterSplit_parityCorner_pos r c M' hY'
+    dsimp only at hpos
+    have hq : ∀ a b, a < 2 → b < 2 →
+        countZeros2D r c (fun i j => M' (2 * i + a) (2 * j + b)) +
+        countZeros2D r c (fun i j => M (2 * i + (1 - a)) (2 * j + (1 - b))) = r * c := by
+      intro a b ha hb
+      have heq : countZeros2D r c (fun i j => M' (2 * i + a) (2 * j + b)) =
+          countZeros2D r c (fun i j => !(M (2 * (r - 1 - i) + (1 - a)) (2 * (c - 1 - j) + (1 - b)))) := by
+        unfold countZeros2D countZeros1D
+        exact sumRange_congr fun i hi => sumRange_congr fun j hj => by
+          simp only [M', show 2 * r - 1 - (2 * i + a) = 2 * (r - 1 - i) + (1 - a) by omega,
+              show 2 * c - 1 - (2 * j + b) = 2 * (c - 1 - j) + (1 - b) by omega]
+      rw [heq]; exact countZeros2D_dual r c (fun i j => M (2 * i + (1 - a)) (2 * j + (1 - b)))
+    have h00 := hq 0 0 (by omega) (by omega)
+    have h01 := hq 0 1 (by omega) (by omega)
+    have h10 := hq 1 0 (by omega) (by omega)
+    have h11 := hq 1 1 (by omega) (by omega)
+    simp only [Nat.add_zero, Nat.sub_zero, Nat.sub_self] at h00 h01 h10 h11
+    have hsub : countZeros2D r c (fun i j => M' (2 * i) (2 * j)) + countZeros2D r c (fun i j => M' (2 * i + 1) (2 * j + 1)) -
+        (countZeros2D r c (fun i j => M' (2 * i) (2 * j + 1)) + countZeros2D r c (fun i j => M' (2 * i + 1) (2 * j))) =
+        countZeros2D r c (fun i j => M (2 * i) (2 * j + 1)) + countZeros2D r c (fun i j => M (2 * i + 1) (2 * j)) -
+        (countZeros2D r c (fun i j => M (2 * i) (2 * j)) + countZeros2D r c (fun i j => M (2 * i + 1) (2 * j + 1))) := by omega
+    rw [hsub] at hpos
+    have h1 : r * c - countZeros2D r c (fun i j => M' (2 * i) (2 * j)) =
+        countZeros2D r c (fun i j => M (2 * i + 1) (2 * j + 1)) := by omega
+    have h2 : countZeros2D r c (fun i j => M' (2 * i + 1) (2 * j + 1)) =
+        r * c - countZeros2D r c (fun i j => M (2 * i) (2 * j)) := by omega
+    rw [h2, h1] at hpos
+    exact ⟨hpos.2, hpos.1⟩
+
 def padColOnes (m : Nat) (col : Nat → Bool) (i : Nat) : Bool := if i < m then col i else true
 theorem padColOnes_sorted (m M : Nat) (col : Nat → Bool) (hcol : ∀ i j, i ≤ j → j < m → col i = true → col j = true) :
     ∀ i j, i ≤ j → j < M → padColOnes m col i = true → padColOnes m col j = true := by
@@ -1262,6 +1465,7 @@ end
 #print axioms PeriodicMerge.doubleSidedPad_sorts
 #print axioms PeriodicMerge.youngQuarterSplit_skew
 #print axioms PeriodicMerge.youngQuarterSplit_coupledCorner
+#print axioms PeriodicMerge.youngQuarterSplit_parityCorner
 #print axioms PeriodicMerge.youngDiagram_dual
 #print axioms PeriodicMerge.residueSplit_colSkew
 #print axioms PeriodicMerge.diagClampNet_sorts_young4
