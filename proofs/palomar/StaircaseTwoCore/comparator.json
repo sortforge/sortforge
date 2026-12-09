@@ -1,0 +1,18 @@
+{
+  "challenge_module": "StaircaseTwoCore.Challenge",
+  "solution_module": "StaircaseTwoCore",
+  "theorem_names": [
+    "StaircaseTwoCore.youngQuarterSplit_parityCorner",
+    "StaircaseTwoCore.youngQuarterSplit_diagBound",
+    "StaircaseTwoCore.youngQuarterSplit_linearCorner",
+    "StaircaseTwoCore.youngQuarterSplit_reachable_iff",
+    "StaircaseTwoCore.exists_pruned_young2d_even",
+    "StaircaseTwoCore.exists_pruned_young2d_odd"
+  ],
+  "definition_names": [],
+  "permitted_axioms": [
+    "propext",
+    "Quot.sound",
+    "Classical.choice"
+  ]
+}

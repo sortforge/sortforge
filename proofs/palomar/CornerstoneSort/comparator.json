@@ -1,0 +1,20 @@
+{
+  "challenge_module": "CornerstoneSort.Challenge",
+  "solution_module": "CornerstoneSort",
+  "theorem_names": [
+    "CornerstoneSort.exists_sort16_60",
+    "CornerstoneSort.exists_young16_1719",
+    "CornerstoneSort.exists_sort256_3639",
+    "CornerstoneSort.exists_sort_pow16_exact",
+    "CornerstoneSort.exists_sort4096_133581",
+    "CornerstoneSort.exists_young_pow2_beats_vv",
+    "CornerstoneSort.exists_sort_4pow2k_beats_vv",
+    "CornerstoneSort.exists_sort_65536_3864267"
+  ],
+  "definition_names": [],
+  "permitted_axioms": [
+    "propext",
+    "Quot.sound",
+    "Classical.choice"
+  ]
+}
