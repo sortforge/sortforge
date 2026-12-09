@@ -295,7 +295,7 @@ When $\Delta < 0$, let $j_1 < j_2 < \dots < j_m$ be the negative indices ($a_{j_
 
 \begin{remark}[Littlewood $2$-cores, BG-rank, and linear corner bounds]
 \label{rem:2core}
-In partition theory~\cite{littlewood1951,jameskerber1981,garvan1990,macdonald1995,stanley1999,berkovich2006}, the signed checkerboard excess $\Delta$ equals twice the \emph{BG-rank} of Berkovich and Garvan~\cite{berkovich2006} (up to sign), and the staircase $\delta_k$ is the Littlewood $2$-core of $\lambda$. Since $2|\Delta| \le |\Delta|(|\Delta| - 1) + 2$, \eqref{eq:parity-corner} immediately implies the linear corner inequalities
+In partition theory~\cite{littlewood1951,jameskerber1981,garvan1990,macdonald1995,stanley1999,berkovich2006}, the signed checkerboard excess $\Delta$ is precisely the \emph{BG-rank} of Berkovich and Garvan~\cite{berkovich2006}, and the staircase $\delta_k$ is the Littlewood $2$-core of $\lambda$. Since $2|\Delta| \le |\Delta|(|\Delta| - 1) + 2$, \eqref{eq:parity-corner} immediately implies the linear corner inequalities
 \begin{equation}
 \label{eq:linear-corner}
 z_{00} \le z_{01} + z_{10} + 1
@@ -402,7 +402,7 @@ The input entering Stage~4 is completely determined by $(z_{00}, z_{01}, z_{10},
 
 To synthesize a smaller Stage~4 merger, we start from the $867$-gate periodic cleanup and run valid-manifold local search (gate deletions, $2 \to 1$ wire-coupled contractions, and SAT-guided large neighborhood search) over the $25{,}017$ tuples admitted by \Cref{thm:young-split}(2) and \Cref{thm:parity-corner}. Enforcing the $180^\circ$ dual symmetry $(a, b) \leftrightarrow (255 - b, 255 - a)$ of \Cref{thm:young-split}(3) pairs comparators across opposite corners, halving the search dimension.
 
-The search produces an $835$-comparator merger of depth $10$, whose layer-by-layer structure (\Cref{tab:stage4}) directly mirrors the $2$-core geometry of \Cref{sec:young}. Across the interior wires $[64, 192)$, Layers~1--7 preserve the classical periodic spans $14, 6, 2, 15, 7, 3, 1$ verbatim. All compression occurs inside the two $64$-wire boundary regions $[0, 64)$ and $[192, 256)$, where Layers~1--7 drop $82$ gates relative to $867$ and Layers~8--10 finish with $50$ strictly corner-local gates (zero gates in $[64, 192)$, ending in the single dual pair $(7, 8)$ and $(247, 248)$).
+The search produces an $835$-comparator merger of depth $10$, whose layer-by-layer structure (\Cref{tab:stage4}) directly mirrors the $2$-core geometry of \Cref{sec:young}. Across the interior wires $[64, 192)$, Layers~1--7 predominantly preserve the classical periodic spans $14, 6, 2, 15, 7, 3, 1$ (with four re-routed swaps of spans $17$ and $13$ in Layer~3 and eight deferred span-$2$ gates in Layer~4). All compression occurs inside the two $64$-wire boundary regions $[0, 64)$ and $[192, 256)$, where Layers~1--7 drop $82$ gates relative to $867$ and Layers~8--10 finish with $50$ strictly corner-local gates (zero gates in $[64, 192)$, ending in the single dual pair $(7, 8)$ and $(247, 248)$).
 
 \begin{table}[t]
 \centering
@@ -417,7 +417,7 @@ Layer & Gates & Top ($<64$) & Mid ($[64,192)$) & Bot ($\ge 192$) & Cross & Domin
 \midrule
 1 & $118$ & $23$ & $56$ & $23$ & $16$ & $14$ ($56\times$) \\
 2 & $118$ & $25$ & $60$ & $25$ & $8$ & $6$ ($60\times$) \\
-3 & $106$ & $18$ & $58$ & $18$ & $12$ & $2$ ($54\times$) \\
+3 & $106$ & $18$ & $58$ & $18$ & $12$ & $2$ ($54\times$), $17$ ($2\times$), $13$ ($2\times$) \\
 4 & $112$ & $22$ & $60$ & $22$ & $8$ & $15$ ($52\times$), $2$ ($8\times$) \\
 5 & $114$ & $23$ & $60$ & $23$ & $8$ & $7$ ($60\times$) \\
 6 & $110$ & $22$ & $62$ & $22$ & $4$ & $3$ ($62\times$) \\
@@ -449,9 +449,9 @@ S(256) \le 1{,}920 + 884 + 835 = 3{,}639.
 
 This improves Van Voorhis's 1974 bounds ($f(16, 16) \le 1{,}731$ and $S(256) \le 3{,}651$) by $12$ comparators, Drysdale and Young's ($3{,}657$) by $18$, Green's ($3{,}725$) by $86$, and Batcher's ($3{,}839$) by $200$ comparators. Scheduling the comparators of \Cref{thm:s256} into parallel layers yields depth $D = 41$ because two layers of Stage~4 overlap on disjoint wires with the final two layers of Stage~3 (depth is verified externally alongside the Lean~4 size proof; depth-tuned SAT-verified $N = 256$ variants in the repository trade size for depth down to $(3{,}711, 34)$, strictly dominating Batcher $(3{,}839, 36)$ in both metrics~\cite{totomanov2026periodic}).
 
-\begin{remark}[Small-grid optimality and scaling boundary]
+\begin{remark}[Scaling boundary of $2$-core compression]
 \label{rem:limits}
-External SAT checks over all $\binom{8}{4} = 70$ binary $4 \times 4$ Young diagrams indicate that Van Voorhis's base grid $f(4, 4) = 21$ cannot be improved at depth $4$, nor at depth $\le 6$ under $180^\circ$ dual symmetry. Because $2$-core savings on a $2d \times 2d$ grid concentrate in the boundary pockets of size $O(d \log d) = O(\sqrt{N}\log N)$ rather than $\Theta(N)$, pushing $c$ substantially past $-0.41$ appears to require non-periodic constructions outside divide-sort-merge.
+Because $2$-core savings on a $2d \times 2d$ grid concentrate in the boundary pockets of size $O(d \log d) = O(\sqrt{N}\log N)$ rather than $\Theta(N)$, pushing $c$ substantially past $-0.41$ appears to require non-periodic constructions outside divide-sort-merge.
 \end{remark}
 
 \section{Completing Van Voorhis (1974) and the \texorpdfstring{$N = 4^{2^k}$}{N = 4\textasciicircum(2\textasciicircum k)} Bound}
@@ -551,9 +551,9 @@ Van Voorhis (1974)~\cite{vanvoorhis1974} & $3{,}651$ & $3{,}873{,}483$ & $-0.395
 \section{Formal Verification and Trusted Computing Base}
 \label{sec:verify}
 
-All Lean~4 proofs, explicit network artifacts, and verification scripts are available in the public repository \href{https://github.com/totomanov/sortforge}{\texttt{github.com/totomanov/sortforge}}. Rather than trusting an external SAT solver or computer-algebra script for any main theorem, the entire theorem chain of \Cref{sec:young,sec:s256,sec:asymp} is machine-checked inside the Lean~4.35.0 kernel~\cite{demoura2021} with zero external dependencies (not even Mathlib), zero \code{sorry}, zero \code{native\us decide}, and only Lean's standard foundational axioms (\code{propext} and \code{Quot.sound}).
+All Lean~4 proofs, explicit network artifacts, and verification scripts are available in the public repository \href{https://github.com/totomanov/sortforge}{\texttt{github.com/totomanov/sortforge}}. Rather than trusting an external SAT solver or computer-algebra script for any theorem in this paper, the entire theorem chain of \Cref{sec:young,sec:s256,sec:asymp} is machine-checked inside the Lean~4.35.0 kernel~\cite{demoura2021} with zero external dependencies (not even Mathlib), zero \code{sorry}, zero \code{native\us decide}, and only Lean's standard foundational axioms (\code{propext}, \code{Classical.choice}, and \code{Quot.sound}, with \code{zero\us one\us principle} using only \code{propext} and \code{Quot.sound}).
 
-\Cref{lst:tcb} displays the complete Trusted Computing Base required to inspect our sorting-network claims: the Boolean and total-preorder semantics (\code{applyCE}, \code{applyCEs}, \code{applyCEGen}, \code{applyCEsGen}), Knuth's constructively proved zero-one principle (\code{zero\us one\us principle}), the exact Lean definitions of Van Voorhis's recurrences (\code{fVV}, \code{sVV}, matching~\eqref{eq:vv-f}--\eqref{eq:vv-s}), and the headline theorems for $N = 256$ and $N = 4^{2^k}$. Note that Lean certifies comparator counts (\code{net.length}) and sortedness over arbitrary total preorders; parallel layer depth ($D = 41$ in \Cref{fig:arch-256}) and the small-grid optimality observation of \Cref{rem:limits} are checked externally (and independently audited across all $2^{256}$ binary inputs with CaDiCaL~3.1.0~\cite{biere2024}).
+\Cref{lst:tcb} displays the complete Trusted Computing Base required to inspect our sorting-network claims: the Boolean and total-preorder semantics (\code{applyCE}, \code{applyCEs}, \code{applyCEGen}, \code{applyCEsGen}), Knuth's constructively proved zero-one principle (\code{zero\us one\us principle}), the exact Lean definitions of Van Voorhis's recurrences (\code{fVV}, \code{sVV}, matching~\eqref{eq:vv-f}--\eqref{eq:vv-s}), and the headline theorems for $N = 256$ and $N = 4^{2^k}$. Lean certifies comparator counts (\code{net.length}) and sortedness over arbitrary total preorders; parallel layer depth ($D = 41$ in \Cref{fig:arch-256}) is computed externally, and the $N = 256$ network is also independently audited across all $2^{256}$ binary inputs with CaDiCaL~3.1.0~\cite{biere2024}.
 
 \begin{lstlisting}[float=htbp, language=Lean4, basicstyle=\scriptsize\ttfamily, caption={Complete trusted computing base, zero-one principle, Van Voorhis recurrence specification, and headline theorems in Lean~4.35.0 (zero external imports).}, label={lst:tcb}]
 def applyCE (a b : Nat) (v : Nat -> Bool) : Nat -> Bool :=
@@ -604,7 +604,7 @@ Characterizing the Littlewood $2$-core geometry of parity-split Young diagrams r
 
 \begin{enumerate}[leftmargin=2em,itemsep=3pt]
 \item \emph{Higher-order $p$-core and $3$D plane-partition obstructions.} Can $p$-core obstructions for $p$-way residue splits or $3$D octant inequalities on binary plane partitions (as suggested in Van Voorhis~\cite[p.~926, Conclusions~(2)]{vanvoorhis1974}) yield explicit $3$-way or cubic mergers pushing $c$ strictly below $-0.41$?
-\item \emph{Exact optimality of small and medium Young mergers.} Is $f(16, 16) = 1{,}719$ optimal, or can asymmetric or non-periodic Stage~4 mergers improve upon $835$ comparators? Even on $4 \times 4$ and $8 \times 8$, removing the depth-$6$ symmetry assumption on $f(4, 4) = 21$ and proving optimality of $f(8, 8) \le 221$ remain open.
+\item \emph{Exact optimality of small and medium Young mergers.} Is $f(16, 16) = 1{,}719$ optimal, or can asymmetric or non-periodic Stage~4 mergers improve upon $835$ comparators? Even on $4 \times 4$ and $8 \times 8$, proving unconditional optimality of $f(4, 4) = 21$ and $f(8, 8) \le 221$ remains open.
 \item \emph{Practical networks past the divide-sort-merge barrier.} Since Miltersen, Paterson, and Tarui~\cite{miltersen1996} fix the leading term $\frac{1}{4}N(\log_2 N)^2$ for merge-based architectures, does there exist an explicit non-merge construction improving upon $\frac{1}{4}N(\log_2 N)^2 - 0.407\,N\log_2 N$ at achievable wire counts such as $N \le 2^{20}$?
 \end{enumerate}
 
