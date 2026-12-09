@@ -88,6 +88,7 @@ mod imp {
         fn kissat_release(ptr: *mut CKissat);
         fn kissat_add(ptr: *mut CKissat, lit: c_int);
         fn kissat_solve(ptr: *mut CKissat) -> c_int;
+        fn kissat_terminate(ptr: *mut CKissat);
         fn kissat_value(ptr: *mut CKissat, lit: c_int) -> c_int;
         fn kissat_set_terminate(
             ptr: *mut CKissat,
@@ -145,13 +146,29 @@ mod imp {
         pub fn new_unsat_oneshot(timeout_ms: u64, want_drat: bool) -> Self {
             #[cfg(feature = "kissat")]
             if !want_drat {
+                return Self::new_kissat(timeout_ms, "plain");
+            }
+            let _ = want_drat;
+            let mut s = Self::new(timeout_ms);
+            s.set_unsat_mode();
+            s
+        }
+
+        /// Kissat solver with named configuration (`"sat"`, `"default"`, `"unsat"`, `"plain"`).
+        /// Falls back to CaDiCaL if the `kissat` feature is not compiled in.
+        pub fn new_kissat(timeout_ms: u64, config: &str) -> Self {
+            #[cfg(feature = "kissat")]
+            {
                 let raw = unsafe { kissat_init() };
                 let mut term = Box::new(TermState {
                     deadline: Instant::now() + Duration::from_millis(timeout_ms),
                     stop: None,
                 });
+                let c_cfg = std::ffi::CString::new(config).unwrap_or_else(|_| {
+                    std::ffi::CString::new("default").expect("valid cstr")
+                });
                 unsafe {
-                    kissat_set_configuration(raw, c"plain".as_ptr());
+                    kissat_set_configuration(raw, c_cfg.as_ptr());
                     kissat_set_option(raw, c"quiet".as_ptr(), 1);
                     kissat_set_terminate(
                         raw,
@@ -159,7 +176,7 @@ mod imp {
                         term_cb,
                     );
                 }
-                return Self {
+                Self {
                     raw: RawSolver::Kissat(raw),
                     nvars: 0,
                     term,
@@ -167,12 +184,13 @@ mod imp {
                     proof_file: std::ptr::null_mut(),
                     cnf_path: None,
                     cnf_clauses: Vec::new(),
-                };
+                }
             }
-            let _ = want_drat;
-            let mut s = Self::new(timeout_ms);
-            s.set_unsat_mode();
-            s
+            #[cfg(not(feature = "kissat"))]
+            {
+                let _ = config;
+                Self::new(timeout_ms)
+            }
         }
 
         pub fn set_stop_flag(&mut self, stop: Arc<AtomicBool>) {
@@ -254,6 +272,19 @@ mod imp {
 
         pub fn set_timeout_ms(&mut self, timeout_ms: u64) {
             self.term.deadline = Instant::now() + Duration::from_millis(timeout_ms);
+        }
+
+        pub fn set_seed(&mut self, seed: u64) {
+            let s = (seed & 0x7fff_ffff) as c_int;
+            match self.raw {
+                RawSolver::CaDiCaL(raw) => unsafe {
+                    ccadical_set_option(raw, c"seed".as_ptr(), s);
+                },
+                #[cfg(feature = "kissat")]
+                RawSolver::Kissat(raw) => unsafe {
+                    kissat_set_option(raw, c"seed".as_ptr(), s);
+                },
+            }
         }
 
         #[inline(always)]
@@ -345,7 +376,49 @@ mod imp {
                         "Kissat is strictly one-shot and does not support incremental solve"
                     );
                     self.solved_once = true;
-                    unsafe { kissat_solve(raw) }
+                    let dl = self.term.deadline;
+                    let stop_flag = self.term.stop.clone();
+                    if Instant::now() >= dl
+                        || stop_flag
+                            .as_ref()
+                            .is_some_and(|s| s.load(Ordering::Relaxed))
+                    {
+                        return 0;
+                    }
+                    let raw_addr = raw as usize;
+                    let done = Arc::new((std::sync::Mutex::new(false), std::sync::Condvar::new()));
+                    let done_w = done.clone();
+                    let handle = std::thread::spawn(move || {
+                        let (lock, cv) = &*done_w;
+                        let mut finished = lock.lock().unwrap();
+                        while !*finished {
+                            let now = Instant::now();
+                            let stopped = stop_flag
+                                .as_ref()
+                                .is_some_and(|s| s.load(Ordering::Relaxed));
+                            if now >= dl || stopped {
+                                unsafe {
+                                    kissat_terminate(raw_addr as *mut CKissat);
+                                }
+                                break;
+                            }
+                            let wait_dur = if stop_flag.is_some() {
+                                (dl - now).min(Duration::from_millis(50))
+                            } else {
+                                dl - now
+                            };
+                            let (g, _) = cv.wait_timeout(finished, wait_dur).unwrap();
+                            finished = g;
+                        }
+                    });
+                    let res = unsafe { kissat_solve(raw) };
+                    {
+                        let (lock, cv) = &*done;
+                        *lock.lock().unwrap() = true;
+                        cv.notify_one();
+                    }
+                    let _ = handle.join();
+                    res
                 }
             }
         }
@@ -606,6 +679,44 @@ mod imp {
         }
     }
 
+    #[inline]
+    fn extract_cex(sat: &Sat, inputs: &[i32]) -> u64 {
+        let mut cex = 0u64;
+        for (w, &v) in inputs.iter().enumerate() {
+            if sat.val_true(v) {
+                cex |= 1u64 << w;
+            }
+        }
+        cex
+    }
+
+    fn build_median_slice_sat(
+        n: usize,
+        nw: &[CE],
+        is_hi: bool,
+        timeout_ms: u64,
+    ) -> (Sat, Vec<i32>) {
+        let m = n / 2;
+        let wt = if is_hi {
+            m + 1
+        } else if n % 2 == 1 {
+            m
+        } else {
+            m - 1
+        };
+        let mut sat = Sat::new(timeout_ms);
+        let (inputs, wires) = sat.encode_network(n, nw);
+        sat.encode_exact_weight(&inputs, wt);
+        if n % 2 == 1 {
+            sat.add_clause(&[if is_hi { -wires[m] } else { wires[m] }]);
+        } else if is_hi {
+            sat.add_clause(&[-wires[m - 1], -wires[m]]);
+        } else {
+            sat.add_clause(&[wires[m - 1], wires[m]]);
+        }
+        (sat, inputs)
+    }
+
     /// Exact Tseitin SAT verification for `Mode::Sort` with counterexample extraction (`N <= 64`).
     /// Returns `Some(Ok(()))` on UNSAT (100% valid), `Some(Err(cex_in))` on SAT with the failing
     /// input bitvector, or `None` on timeout.
@@ -630,17 +741,90 @@ mod imp {
         sat.add_clause(&bad);
         match sat.solve() {
             20 => Some(Ok(())),
-            10 => {
-                let mut cex = 0u64;
-                for (w, &v) in inputs.iter().enumerate() {
-                    if sat.val_true(v) {
-                        cex |= 1u64 << w;
-                    }
-                }
-                Some(Err(cex))
-            }
+            10 => Some(Err(extract_cex(&sat, &inputs))),
             _ => None,
         }
+    }
+
+    /// Exact Tseitin SAT verification for `Mode::Median` with counterexample extraction (`N <= 64`).
+    /// Uses a two-stage incremental probe: first probes BOTH slices briefly (`<= 30ms` each) so a
+    /// counterexample on either slice returns immediately, then resumes unfinished slices up to
+    /// `timeout_ms`. Returns `Some(Ok(()))` ONLY when BOTH slices are proven UNSAT,
+    /// `Some(Err((cex_in, is_hi)))` on SAT, or `None` on timeout.
+    pub fn verify_cadical_median_cex_ordered(
+        n: usize,
+        nw: &[CE],
+        timeout_ms: u64,
+        hi_first: bool,
+    ) -> Option<Result<(), (u64, bool)>> {
+        if n <= 1 {
+            return Some(Ok(()));
+        }
+        assert!(
+            n <= 64,
+            "verify_cadical_median_cex_ordered requires N <= 64, got {n}"
+        );
+        let order = if hi_first {
+            [true, false]
+        } else {
+            [false, true]
+        };
+        let probe_ms = timeout_ms.min(30);
+        let mut pending: [Option<(Sat, Vec<i32>, bool)>; 2] = [None, None];
+        for (slot, &is_hi) in order.iter().enumerate() {
+            let (mut sat, inputs) = build_median_slice_sat(n, nw, is_hi, probe_ms);
+            match sat.solve() {
+                20 => {}
+                10 => return Some(Err((extract_cex(&sat, &inputs), is_hi))),
+                _ => {
+                    if timeout_ms <= probe_ms {
+                        return None;
+                    }
+                    pending[slot] = Some((sat, inputs, is_hi));
+                }
+            }
+        }
+        for (mut sat, inputs, is_hi) in pending.into_iter().flatten() {
+            sat.set_timeout_ms(timeout_ms);
+            match sat.solve() {
+                20 => {}
+                10 => return Some(Err((extract_cex(&sat, &inputs), is_hi))),
+                _ => return None,
+            }
+        }
+        Some(Ok(()))
+    }
+
+    /// Exact Tseitin SAT check on a SINGLE Median Hamming-weight slice (`is_hi == false`: `m`/`m-1`,
+    /// `is_hi == true`: `m+1`) with counterexample extraction.
+    pub fn verify_cadical_median_slice_cex(
+        n: usize,
+        nw: &[CE],
+        is_hi: bool,
+        timeout_ms: u64,
+    ) -> Option<Result<(), u64>> {
+        if n <= 1 {
+            return Some(Ok(()));
+        }
+        assert!(
+            n <= 64,
+            "verify_cadical_median_slice_cex requires N <= 64, got {n}"
+        );
+        let (mut sat, inputs) = build_median_slice_sat(n, nw, is_hi, timeout_ms);
+        match sat.solve() {
+            20 => Some(Ok(())),
+            10 => Some(Err(extract_cex(&sat, &inputs))),
+            _ => None,
+        }
+    }
+
+    /// Exact Tseitin SAT verification for `Mode::Median` with counterexample extraction (`N <= 64`).
+    pub fn verify_cadical_median_cex(
+        n: usize,
+        nw: &[CE],
+        timeout_ms: u64,
+    ) -> Option<Result<(), (u64, bool)>> {
+        verify_cadical_median_cex_ordered(n, nw, timeout_ms, false)
     }
 
     /// Exact Tseitin SAT verification (`N <= 256` for `Sort`, `N <= 64` for selection modes).
@@ -671,23 +855,8 @@ mod imp {
                 }
             }
             Mode::Median => {
-                let m = n / 2;
-                let slices = if n % 2 == 1 {
-                    [(m, false), (m + 1, true)]
-                } else {
-                    [(m - 1, false), (m + 1, true)]
-                };
-                for (wt, expect_ones) in slices {
-                    let mut sat = Sat::new(timeout_ms);
-                    let (inputs, wires) = sat.encode_network(n, nw);
-                    sat.encode_exact_weight(&inputs, wt);
-                    if n % 2 == 1 {
-                        sat.add_clause(&[if expect_ones { -wires[m] } else { wires[m] }]);
-                    } else if expect_ones {
-                        sat.add_clause(&[-wires[m - 1], -wires[m]]);
-                    } else {
-                        sat.add_clause(&[wires[m - 1], wires[m]]);
-                    }
+                for is_hi in [false, true] {
+                    let (mut sat, _) = build_median_slice_sat(n, nw, is_hi, timeout_ms);
                     match sat.solve() {
                         20 => {}
                         10 => return Some(false),
@@ -740,7 +909,10 @@ mod imp {
 }
 
 #[cfg(feature = "sat")]
-pub use imp::{verify_cadical_exact, verify_cadical_sort_cex, FLit, Sat};
+pub use imp::{
+    verify_cadical_exact, verify_cadical_median_cex, verify_cadical_median_cex_ordered,
+    verify_cadical_median_slice_cex, verify_cadical_sort_cex, FLit, Sat,
+};
 
 #[cfg(not(feature = "sat"))]
 pub fn verify_cadical_exact(_n: usize, _mode: Mode, _nw: &[CE], _timeout_ms: u64) -> Option<bool> {
@@ -749,5 +921,34 @@ pub fn verify_cadical_exact(_n: usize, _mode: Mode, _nw: &[CE], _timeout_ms: u64
 
 #[cfg(not(feature = "sat"))]
 pub fn verify_cadical_sort_cex(_n: usize, _nw: &[CE], _timeout_ms: u64) -> Option<Result<(), u64>> {
+    None
+}
+
+#[cfg(not(feature = "sat"))]
+pub fn verify_cadical_median_cex(
+    _n: usize,
+    _nw: &[CE],
+    _timeout_ms: u64,
+) -> Option<Result<(), (u64, bool)>> {
+    None
+}
+
+#[cfg(not(feature = "sat"))]
+pub fn verify_cadical_median_cex_ordered(
+    _n: usize,
+    _nw: &[CE],
+    _timeout_ms: u64,
+    _hi_first: bool,
+) -> Option<Result<(), (u64, bool)>> {
+    None
+}
+
+#[cfg(not(feature = "sat"))]
+pub fn verify_cadical_median_slice_cex(
+    _n: usize,
+    _nw: &[CE],
+    _is_hi: bool,
+    _timeout_ms: u64,
+) -> Option<Result<(), u64>> {
     None
 }

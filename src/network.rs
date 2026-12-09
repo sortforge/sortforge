@@ -53,7 +53,6 @@ impl CE {
     }
 
     /// Branchless compare-and-swap on a single `u64` bitvector.
-    #[cfg(feature = "sat")]
     #[inline(always)]
     pub const fn apply_u64(self, x: u64) -> u64 {
         let swap = ((x >> self.i) & 1) & !((x >> self.j) & 1);
@@ -129,7 +128,6 @@ pub struct Network {
     pub nw: Vec<CE>,
 }
 
-#[cfg(feature = "sat")]
 #[inline(always)]
 pub fn eval_ces_u64(mut x: u64, nw: &[CE]) -> u64 {
     for &ce in nw {
@@ -152,7 +150,6 @@ pub const fn rev_comp_u64(n: usize, x: u64) -> u64 {
 
 /// In-place 64x64 SWAR bit-matrix transpose (Hacker's Delight 6-stage butterfly).
 /// Bit `c` of `a[r]` swaps with bit `r` of `a[c]` in ~42 ALU ops instead of 4,096 scalar shifts.
-#[cfg(any(feature = "sat", test))]
 #[inline]
 pub fn transpose_64x64(a: &mut [u64; 64]) {
     let mut j = 32usize;

@@ -538,3 +538,71 @@ pub fn verify_selection_cg64(n: usize, mode: Mode, nw: &[CE]) -> Option<bool> {
     }
 }
 
+/// Fast exact Median verifier using weight-windowed connected components with a strict cluster cap
+/// so it never allocates huge buffers or stalls on large `N`.
+/// Returns:
+/// - `Some(Ok(()))` if BOTH exact median weight slices (`w_lo` and `w_hi`) are 100% valid
+/// - `Some(Err(is_hi))` if slice `is_hi` (`false` = `w_lo`, `true` = `w_hi`) has a failing output
+/// - `None` if `n > 64` or intermediate/materialized clusters exceeded `max_cluster_cap`.
+pub fn verify_median_cg64_fast(
+    n: usize,
+    nw: &[CE],
+    max_cluster_cap: usize,
+    hi_first: bool,
+) -> Option<Result<(), bool>> {
+    if n <= 1 {
+        return Some(Ok(()));
+    }
+    if n > 64 {
+        return None;
+    }
+    let m = n / 2;
+    let (w_lo, w_hi) = if n % 2 == 1 {
+        (m, m + 1)
+    } else {
+        (m - 1, m + 1)
+    };
+    let mut cg = ClusterGroup64::new_weight_windowed(n, w_lo, w_hi, max_cluster_cap);
+    cg.apply_prefix(nw);
+    if cg.overflowed {
+        return None;
+    }
+    let s1 = cg.materialize_weight(w_lo, max_cluster_cap)?;
+    let s2 = cg.materialize_weight(w_hi, max_cluster_cap)?;
+    if s1.is_empty() || s2.is_empty() {
+        return None;
+    }
+    let check_lo = || -> bool {
+        if n % 2 == 1 {
+            s1.iter().all(|&x| ((x >> m) & 1) == 0)
+        } else {
+            s1.iter()
+                .all(|&x| ((x >> (m - 1)) & 1) == 0 && ((x >> m) & 1) == 0)
+        }
+    };
+    let check_hi = || -> bool {
+        if n % 2 == 1 {
+            s2.iter().all(|&x| ((x >> m) & 1) == 1)
+        } else {
+            s2.iter()
+                .all(|&x| ((x >> (m - 1)) & 1) == 1 && ((x >> m) & 1) == 1)
+        }
+    };
+    if hi_first {
+        if !check_hi() {
+            return Some(Err(true));
+        }
+        if !check_lo() {
+            return Some(Err(false));
+        }
+    } else {
+        if !check_lo() {
+            return Some(Err(false));
+        }
+        if !check_hi() {
+            return Some(Err(true));
+        }
+    }
+    Some(Ok(()))
+}
+

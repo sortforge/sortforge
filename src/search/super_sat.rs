@@ -205,6 +205,12 @@ pub struct SuperSatConfig {
     pub timeout_ms: u64,
     pub per_min_step_ms: u64,
     pub seed: u64,
+    pub wire_ready: Option<Vec<usize>>,
+    pub wire_deadline: Option<Vec<usize>>,
+    pub no_win_opt: bool,
+    pub kissat_cfg: Option<String>,
+    pub fixed_tail: Vec<CE>,
+    pub max_spans: Option<Vec<usize>>,
 }
 
 struct SolveOutcome {
@@ -251,18 +257,42 @@ mod inner {
         // Never use one-shot Kissat when incremental solving (`--min-size` or `--cegis`) is active.
         let incremental = cfg.minimize_size || (cfg.use_cegis && states.len() > 64);
         let mut sat = if incremental {
+            assert!(
+                cfg.kissat_cfg.is_none(),
+                "--kissat is one-shot and cannot be combined with incremental --min-size or --cegis"
+            );
             Sat::new(cfg.timeout_ms)
+        } else if let Some(kc) = cfg.kissat_cfg.as_deref() {
+            Sat::new_kissat(cfg.timeout_ms, kc)
         } else {
             Sat::new_unsat_oneshot(cfg.timeout_ms, false)
         };
+        sat.set_seed(cfg.seed);
 
         // Exact Active-Pair matrix: a comparator (i, j) outside every state's unsorted window is a no-op.
+        // Exact Layer-0 Active-Inversion matrix: at k == 0, (i, j) is useful iff some state has x[i]=1, x[j]=0.
         let mut pair_active = vec![vec![false; n]; n];
+        let mut inv0 = vec![vec![false; n]; n];
         for &(x, _) in states {
             let (b, e) = state_window(n, x);
             for (i, row) in pair_active[..e].iter_mut().enumerate().skip(b) {
                 for cell in &mut row[(i + 1)..e] {
                     *cell = true;
+                }
+            }
+            let mut ones = x;
+            let zeros = (!x) & full_wire_mask_u64(n);
+            while ones != 0 {
+                let i = ones.trailing_zeros() as usize;
+                ones &= ones - 1;
+                if i + 1 >= n {
+                    break;
+                }
+                let mut z = zeros >> (i + 1);
+                while z != 0 {
+                    let off = z.trailing_zeros() as usize;
+                    z &= z - 1;
+                    inv0[i][i + 1 + off] = true;
                 }
             }
         }
@@ -271,6 +301,9 @@ mod inner {
                 for j in (i + 1)..n {
                     if pair_active[i][j] {
                         pair_active[n - 1 - j][n - 1 - i] = true;
+                    }
+                    if inv0[i][j] {
+                        inv0[n - 1 - j][n - 1 - i] = true;
                     }
                 }
             }
@@ -286,21 +319,41 @@ mod inner {
                     if !pair_active[i][j] {
                         continue;
                     }
-                    if cfg.mode == Mode::Sort {
-                        if k == d - 1 && j >= i + 2 {
+                    if k == 0 && !inv0[i][j] {
+                        continue;
+                    }
+                    if let Some(ref spans) = cfg.max_spans {
+                        if k < spans.len() && j - i > spans[k] {
                             continue;
                         }
-                        if d >= 2 && k == d - 2 && j >= i + 4 {
+                    }
+                    if let Some(ref r) = cfg.wire_ready {
+                        if k < r[i] || k < r[j] {
                             continue;
                         }
-                    } else if k == d - 1 {
-                        let touches_mid = if (n & 1) == 1 {
-                            i == mid || j == mid
-                        } else {
-                            i == mid - 1 || i == mid || j == mid - 1 || j == mid
-                        };
-                        if !touches_mid {
+                    }
+                    if let Some(ref dl) = cfg.wire_deadline {
+                        if k >= dl[i] || k >= dl[j] {
                             continue;
+                        }
+                    }
+                    if cfg.fixed_tail.is_empty() {
+                        if cfg.mode == Mode::Sort {
+                            if k == d - 1 && j >= i + 2 {
+                                continue;
+                            }
+                            if d >= 2 && k == d - 2 && j >= i + 4 {
+                                continue;
+                            }
+                        } else if k == d - 1 {
+                            let touches_mid = if (n & 1) == 1 {
+                                i == mid || j == mid
+                            } else {
+                                i == mid - 1 || i == mid || j == mid - 1 || j == mid
+                            };
+                            if !touches_mid {
+                                continue;
+                            }
                         }
                     }
                     if sym {
@@ -354,8 +407,56 @@ mod inner {
             }
         }
 
-        // 4. Codish et al. (2019) last-two-layers structural implication lemmas (Sort)
-        if cfg.mode == Mode::Sort && d >= 2 {
+        // 3b. Exact Left-Justification symmetry breaking:
+        // If (i, j) is placed in layer k >= 1 and is legally allowed in layer k - 1 (or had no
+        // k=0 inversion), at least one of wire i or wire j MUST have been used in layer k - 1;
+        // otherwise (i, j) could slide left to layer k - 1 (eliminates 2^{\Omega(S)} layer-slide symmetry).
+        let mut used = vec![vec![FLit::False; n]; d];
+        for k in 0..d {
+            for i in 0..n {
+                if sym && i >= n / 2 {
+                    used[k][i] = used[k][n - 1 - i];
+                } else {
+                    used[k][i] = sat.mk_or(one_up[k][0][i], one_down[k][i][n - 1]);
+                }
+            }
+        }
+        if cfg.wire_ready.is_none() && cfg.wire_deadline.is_none() {
+            for k in 1..d {
+                for i in 0..n {
+                    for j in (i + 1)..n {
+                        let gkij = g[k][i][j];
+                        if gkij == FLit::False {
+                            continue;
+                        }
+                        if sym {
+                            let (isym, jsym) = (n - 1 - j, n - 1 - i);
+                            if isym < i || (isym == i && jsym < j) {
+                                continue;
+                            }
+                        }
+                        let prev = g[k - 1][i][j];
+                        if prev != FLit::False {
+                            sat.add_fclause(&[prev.neg(), gkij.neg()]);
+                            sat.add_fclause(&[gkij.neg(), used[k - 1][i], used[k - 1][j]]);
+                        } else if k == 1 && !inv0[i][j] {
+                            let span_ok = cfg
+                                .max_spans
+                                .as_ref()
+                                .is_none_or(|sp| sp.is_empty() || j - i <= sp[0]);
+                            if span_ok {
+                                sat.add_fclause(&[gkij.neg(), used[0][i], used[0][j]]);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. Codish et al. (2019) last-two-layers structural implication lemmas (Sort).
+        // Do NOT force maximal packing of L[d-1] with Left-Justification: wires already sorted
+        // before L[d-2] are idle in L[d-2], so Left-Justification forbids redundant gates on them.
+        if cfg.fixed_tail.is_empty() && cfg.mode == Mode::Sort && d >= 2 {
             for i in 0..n.saturating_sub(3) {
                 let g2 = g[d - 2][i][i + 3];
                 if g2 != FLit::False {
@@ -367,24 +468,6 @@ mod inner {
                 let g2 = g[d - 2][i][i + 2];
                 if g2 != FLit::False {
                     sat.add_fclause(&[g2.neg(), g[d - 1][i][i + 1], g[d - 1][i + 1][i + 2]]);
-                }
-            }
-            if !cfg.minimize_size && cfg.max_ce.is_none() {
-                for i in 0..(n - 1) {
-                    // Only enforce last-layer maximality for edges actually allowed by `pair_active`;
-                    // otherwise inactive windows emit an empty clause (false UNSAT!).
-                    if g[d - 1][i][i + 1] == FLit::False {
-                        continue;
-                    }
-                    let mut cl = Vec::with_capacity(3);
-                    if i > 0 {
-                        cl.push(g[d - 1][i - 1][i]);
-                    }
-                    cl.push(g[d - 1][i][i + 1]);
-                    if i + 2 < n {
-                        cl.push(g[d - 1][i + 1][i + 2]);
-                    }
-                    sat.add_fclause(&cl);
                 }
             }
         }
@@ -413,30 +496,35 @@ mod inner {
             let mut v = vec![vec![FLit::False; n]; d + 1];
             for (k, vk) in v.iter_mut().enumerate() {
                 for (i, cell) in vk.iter_mut().enumerate() {
-                    *cell = if i < ch_beg {
-                        FLit::False
+                    if i < ch_beg {
+                        *cell = FLit::False;
                     } else if i >= ch_end {
-                        FLit::True
+                        *cell = FLit::True;
                     } else if k == 0 {
-                        if ((x >> i) & 1) != 0 {
+                        *cell = if ((x >> i) & 1) != 0 {
                             FLit::True
                         } else {
                             FLit::False
-                        }
-                    } else {
-                        FLit::Lit(sat.new_var())
-                    };
+                        };
+                    }
                 }
             }
             for k in 0..d {
                 for i in ch_beg..ch_end {
-                    sat.add_fclause(&[v[k][i], one_up[k][ch_beg][i], v[k + 1][i].neg()]);
+                    let up = one_up[k][ch_beg][i];
+                    let dn = one_down[k][i][ch_end - 1];
+                    if up == FLit::False && dn == FLit::False {
+                        v[k + 1][i] = v[k][i];
+                        continue;
+                    }
+                    v[k + 1][i] = FLit::Lit(sat.new_var());
+                    sat.add_fclause(&[v[k][i], up, v[k + 1][i].neg()]);
                     for j in ch_beg..i {
                         if g[k][j][i] != FLit::False {
                             sat.encode_imp_or(g[k][j][i], v[k + 1][i], v[k][j], v[k][i]);
                         }
                     }
-                    sat.add_fclause(&[v[k][i].neg(), one_down[k][i][ch_end - 1], v[k + 1][i]]);
+                    sat.add_fclause(&[v[k][i].neg(), dn, v[k + 1][i]]);
                     for j in (i + 1)..ch_end {
                         if g[k][i][j] != FLit::False {
                             sat.encode_imp_and(g[k][i][j], v[k + 1][i], v[k][i], v[k][j]);
@@ -444,7 +532,15 @@ mod inner {
                     }
                 }
             }
-            let out = &v[d];
+            let mut out = v[d].clone();
+            if !cfg.fixed_tail.is_empty() {
+                for &ce in &cfg.fixed_tail {
+                    let (ia, ib) = (ce.i as usize, ce.j as usize);
+                    let (a, b) = (out[ia], out[ib]);
+                    out[ia] = sat.mk_and(a, b);
+                    out[ib] = sat.mk_or(a, b);
+                }
+            }
             match ck {
                 0 => {
                     let n0 = n - x.count_ones() as usize;
@@ -490,7 +586,10 @@ mod inner {
         let find_cegs = |cand: &[CE], max_cegs: usize| -> Vec<(u64, u8)> {
             let mut bad = Vec::new();
             for &(x, ck) in states {
-                let y = eval_ces_u64(x, cand);
+                let mut y = eval_ces_u64(x, cand);
+                if !cfg.fixed_tail.is_empty() {
+                    y = eval_ces_u64(y, &cfg.fixed_tail);
+                }
                 let ok = match ck {
                     0 => y == sorted_target_u64(n, y.count_ones() as usize),
                     1 => {
@@ -565,7 +664,11 @@ mod inner {
                     raw_inputs.push(rev_comp_u64(n, x));
                 }
             }
-            let stripped = strip_redundant_ces(&cand, &raw_inputs);
+            let stripped = if cfg.fixed_tail.is_empty() {
+                strip_redundant_ces(&cand, &raw_inputs)
+            } else {
+                cand
+            };
             let cur_len = stripped.len();
             if best_suffix.as_ref().is_none_or(|b| cur_len < b.len()) {
                 best_suffix = Some(stripped);
@@ -621,6 +724,10 @@ mod inner {
             cfg.use_cegis,
             cfg.timeout_ms,
             cfg.per_min_step_ms,
+            &cfg.wire_ready,
+            &cfg.wire_deadline,
+            &cfg.kissat_cfg,
+            &cfg.max_spans,
         );
         SolveOutcome {
             solved: false,
@@ -658,7 +765,11 @@ pub fn synthesize_from_prefix(
         full_raw.dedup();
 
         let wb = total_window_sum(cfg.n, &full_raw);
-        let perm = optimize_window_size(cfg.n, &full_raw, sym, cfg.seed);
+        let perm = if cfg.no_win_opt || !cfg.fixed_tail.is_empty() {
+            (0..cfg.n).collect()
+        } else {
+            optimize_window_size(cfg.n, &full_raw, sym, cfg.seed)
+        };
         let mut p1: Vec<u64> = full_raw
             .iter()
             .map(|&x| permute_u64(x, &perm))
@@ -712,7 +823,23 @@ pub fn synthesize_from_prefix(
         states.push((x, 2));
     }
 
-    let res = inner::solve_tail(cfg, &states);
+    let mut eff_cfg = cfg.clone();
+    if let Some(ref r) = cfg.wire_ready {
+        let mut nr = vec![0usize; cfg.n];
+        for i in 0..cfg.n {
+            nr[perm[i]] = r[i];
+        }
+        eff_cfg.wire_ready = Some(nr);
+    }
+    if let Some(ref dl) = cfg.wire_deadline {
+        let mut ndl = vec![0usize; cfg.n];
+        for i in 0..cfg.n {
+            ndl[perm[i]] = dl[i];
+        }
+        eff_cfg.wire_deadline = Some(ndl);
+    }
+
+    let res = inner::solve_tail(&eff_cfg, &states);
     if !res.solved {
         println!(
             "  [SUPER-SAT] {} (rounds={}, {}ms)",
@@ -726,7 +853,9 @@ pub fn synthesize_from_prefix(
         );
         return None;
     }
-    let full = permute_suffix_standard(cfg.n, prefix, &perm, &res.suffix);
+    let mut full_suffix = res.suffix;
+    full_suffix.extend_from_slice(&cfg.fixed_tail);
+    let full = permute_suffix_standard(cfg.n, prefix, &perm, &full_suffix);
     println!(
         "  [super-sat] synthesized N={} L={} D={} (rounds={}, {}ms)",
         cfg.n,

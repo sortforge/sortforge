@@ -2,7 +2,10 @@
 
 use super::{load_layered, parse_mode, thread_count, ArgCursor};
 use crate::forge::dpx::{load_dpx_json, verify_dpx_exhaustive};
-use crate::network::{compute_depth, load_json, nw_to_ops, save_json, write_gpu_bin, Mode, CE};
+use crate::network::{
+    compute_depth, eval_ces_u64, load_json, nw_to_ops, rev_comp_u64, save_json, sorted_target_u64,
+    write_gpu_bin, Mode, CE,
+};
 #[cfg(feature = "sat")]
 use crate::prove::median::{run_prove_median_depth, ProveMedianConfig};
 use crate::sat::verify_cadical_exact;
@@ -12,6 +15,25 @@ use crate::search::xpollinate::{best_wire_fix_reduction, sat_prune_redundant};
 use crate::verify::cluster::{compute_prefix_outputs_u64, verify_selection_cg64};
 use crate::verify::surf64::{run_surf64, Surf64Config};
 use std::path::PathBuf;
+
+fn load_states_file(path: &str) -> Vec<u64> {
+    let txt = std::fs::read_to_string(path).expect("read states-file");
+    txt.lines()
+        .filter_map(|line| {
+            let t = line.trim();
+            if t.is_empty() || t.starts_with('#') {
+                return None;
+            }
+            Some(
+                if let Some(h) = t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")) {
+                    u64::from_str_radix(h, 16).expect("valid hex u64")
+                } else {
+                    t.parse::<u64>().expect("valid dec u64")
+                },
+            )
+        })
+        .collect()
+}
 
 pub fn cmd_surf(args: &[String]) {
     let mut cur = ArgCursor::new(args, 2);
@@ -25,6 +47,7 @@ pub fn cmd_surf(args: &[String]) {
     };
     let mut threads = thread_count();
     let mut seeds = Vec::new();
+    let mut states_file = String::new();
     let mut prefix_len: Option<usize> = None;
     let mut out_dir = PathBuf::from("forge_records");
     let mut tag = format!("{mode:?}");
@@ -38,6 +61,7 @@ pub fn cmd_surf(args: &[String]) {
             "--sym" => sym = cur.next_bool_flag(),
             "--threads" => threads = cur.next_parse(),
             "--seed" => seeds.push(cur.next_string()),
+            "--states-file" => states_file = cur.next_string(),
             "--prefix-len" => prefix_len = Some(cur.next_parse()),
             "--out" => out_dir = cur.next_path(),
             "--tag" => tag = cur.next_string(),
@@ -83,8 +107,19 @@ pub fn cmd_surf(args: &[String]) {
         (pref, Vec::new())
     };
 
-    let (s1, s2) = compute_prefix_outputs_u64(n, mode, sym, &prefix, 2_000_000)
-        .expect("prefix image too large (>2M states); increase --prefix-len");
+    let (s1, s2) = if !states_file.is_empty() {
+        let mut st: Vec<u64> = load_states_file(&states_file)
+            .into_iter()
+            .filter(|&val| val != sorted_target_u64(n, val.count_ones() as usize))
+            .map(|val| if sym { val.min(rev_comp_u64(n, val)) } else { val })
+            .collect();
+        st.sort_unstable();
+        st.dedup();
+        (st, Vec::new())
+    } else {
+        compute_prefix_outputs_u64(n, mode, sym, &prefix, 2_000_000)
+            .expect("prefix image too large (>2M states); increase --prefix-len")
+    };
 
     run_surf64(Surf64Config {
         n,
@@ -108,7 +143,10 @@ pub fn cmd_surf(args: &[String]) {
 pub fn cmd_cegis_surf(args: &[String]) {
     let mut cur = ArgCursor::new(args, 2);
     let mode = parse_mode(cur.next_str());
-    assert_eq!(mode, Mode::Sort, "cegis-surf currently supports Mode::Sort");
+    assert!(
+        matches!(mode, Mode::Sort | Mode::Median),
+        "cegis-surf currently supports Mode::Sort and Mode::Median"
+    );
     let n: usize = cur.next_parse();
     let seconds: f64 = cur.next_parse();
 
@@ -117,7 +155,7 @@ pub fn cmd_cegis_surf(args: &[String]) {
     let mut seed_file = String::new();
     let mut prefix_len = 0usize;
     let mut out_dir = PathBuf::from("forge_records");
-    let mut tag = format!("CEGIS_Sort_N{n}");
+    let mut tag = format!("CEGIS_{mode:?}_N{n}");
     let mut depth_bias = false;
     let mut max_depth = 999usize;
     let mut bridge = 2usize;
@@ -159,6 +197,7 @@ pub fn cmd_cegis_surf(args: &[String]) {
 
     run_cegis_surf(CegisSurfConfig {
         n,
+        mode,
         sym,
         threads,
         seconds,
@@ -183,21 +222,46 @@ pub fn cmd_super_sat(args: &[String]) {
 
     let mut sym = n.is_multiple_of(2);
     let mut seed_file = String::new();
+    let mut states_file = String::new();
     let mut plen = 0usize;
     let mut max_ce: Option<usize> = None;
     let mut minimize_size = false;
     let mut use_cegis = false;
+    let mut no_win_opt = false;
+    let mut wire_ready: Option<Vec<usize>> = None;
+    let mut wire_deadline: Option<Vec<usize>> = None;
+    let mut max_spans: Option<Vec<usize>> = None;
+    let mut kissat_cfg: Option<String> = None;
+    let mut fixed_tail_file = String::new();
+    let mut rng_seed: u64 = 42;
     let mut out_dir = PathBuf::from("forge_records");
     let mut tag = format!("SSAT_{mode:?}");
+
+    let parse_csv = |s: &str, expect: usize| -> Vec<usize> {
+        let v: Vec<usize> = s
+            .split(',')
+            .map(|t| t.trim().parse::<usize>().expect("valid usize in csv"))
+            .collect();
+        assert_eq!(v.len(), expect, "expected {expect} values, got {}", v.len());
+        v
+    };
 
     while let Some(flag) = cur.next_flag() {
         match flag {
             "--sym" => sym = cur.next_bool_flag(),
             "--seed" => seed_file = cur.next_string(),
+            "--states-file" => states_file = cur.next_string(),
             "--prefix-len" => plen = cur.next_parse(),
             "--max-ce" => max_ce = Some(cur.next_parse()),
             "--min-size" => minimize_size = true,
             "--cegis" => use_cegis = true,
+            "--no-win-opt" => no_win_opt = true,
+            "--ready" => wire_ready = Some(parse_csv(cur.next_str(), n)),
+            "--deadline" => wire_deadline = Some(parse_csv(cur.next_str(), n)),
+            "--max-spans" => max_spans = Some(parse_csv(cur.next_str(), d_rem)),
+            "--kissat" => kissat_cfg = Some(cur.next_string()),
+            "--fixed-tail" => fixed_tail_file = cur.next_string(),
+            "--seed-rng" => rng_seed = cur.next_parse(),
             "--out" => out_dir = cur.next_path(),
             "--tag" => tag = cur.next_string(),
             _ => panic!("unknown flag: {flag}"),
@@ -207,34 +271,69 @@ pub fn cmd_super_sat(args: &[String]) {
         sym = false;
     }
 
-    assert!(!seed_file.is_empty(), "super-sat requires --seed <file.json>");
-    let flat = load_layered(&seed_file, n);
     assert!(
-        plen <= flat.len(),
-        "--prefix-len {plen} exceeds seed length {}",
-        flat.len()
+        !seed_file.is_empty() || !states_file.is_empty(),
+        "super-sat requires --seed <file.json> or --states-file <file>"
     );
+    let flat = if seed_file.is_empty() {
+        assert_eq!(plen, 0, "--prefix-len requires --seed");
+        Vec::new()
+    } else {
+        let f = load_layered(&seed_file, n);
+        assert!(
+            plen <= f.len(),
+            "--prefix-len {plen} exceeds seed length {}",
+            f.len()
+        );
+        f
+    };
     let pref = &flat[..plen];
-    let (s1, s2) =
-        compute_prefix_outputs_u64(n, mode, sym, pref, 500_000).expect("prefix image too large");
+    let (s1, s2) = if !states_file.is_empty() {
+        (load_states_file(&states_file), Vec::new())
+    } else {
+        compute_prefix_outputs_u64(n, mode, sym, pref, 500_000).expect("prefix image too large")
+    };
     let _ = std::fs::create_dir_all(&out_dir);
+
+    let fixed_tail = if fixed_tail_file.is_empty() {
+        Vec::new()
+    } else {
+        no_win_opt = true;
+        load_layered(&fixed_tail_file, n)
+    };
 
     let cfg = SuperSatConfig {
         n,
         mode,
         sym,
         d_layers: d_rem,
-        max_ce: max_ce.map(|k| k.saturating_sub(pref.len())),
+        max_ce: max_ce.map(|k| k.saturating_sub(pref.len() + fixed_tail.len())),
         minimize_size,
         use_cegis,
         timeout_ms: (timeout_sec * 1000.0) as u64,
         per_min_step_ms: ((timeout_sec * 500.0) as u64).max(2000),
-        seed: 42,
+        seed: rng_seed,
+        wire_ready,
+        wire_deadline,
+        no_win_opt,
+        kissat_cfg,
+        fixed_tail,
+        max_spans,
     };
 
     if let Some(full) = synthesize_from_prefix(&cfg, pref, &s1, &s2) {
-        let ok = verify_cadical_exact(n, mode, &full, 30_000);
-        println!("  [verify] CaDiCaL exact check: {ok:?}");
+        let ok = if !states_file.is_empty() && seed_file.is_empty() {
+            let all_ok = s1.iter().all(|&x| {
+                let y = eval_ces_u64(x, &full);
+                y == sorted_target_u64(n, y.count_ones() as usize)
+            });
+            println!("  [verify] states-file exact check ({} states): {all_ok}", s1.len());
+            Some(all_ok)
+        } else {
+            let r = verify_cadical_exact(n, mode, &full, 30_000);
+            println!("  [verify] CaDiCaL exact check: {r:?}");
+            r
+        };
         if ok == Some(true) {
             let fname = format!("{tag}_N{n}_L{}_D{}.json", full.len(), compute_depth(&full));
             let path = out_dir.join(&fname);

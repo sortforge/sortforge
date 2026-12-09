@@ -200,7 +200,7 @@ pub fn run_surf64(cfg: Surf64Config) -> Vec<(usize, usize, Vec<CE>)> {
                     let mut first_mut = usize::MAX;
                     for _ in 0..nmut {
                         if let Some(mpos) = mutate_valid(
-                            &mctx, &mut cand, depth_bias || over_d, del_pct, &mut rng, &mut scratch,
+                            &mctx, &mut cand, depth_bias || over_d, del_pct, 0, &mut rng, &mut scratch,
                         ) {
                             first_mut = first_mut.min(mpos);
                         }

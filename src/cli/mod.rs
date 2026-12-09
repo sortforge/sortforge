@@ -118,9 +118,9 @@ fn load_layered(path: &str, expected_n: usize) -> Vec<CE> {
 pub fn print_usage() {
     eprintln!("sortforge — comparator network synthesizer, prover, and verifier\n");
     eprintln!("Usage:");
-    eprintln!("  sortforge surf         <sort|median|topk:K|trimmed:T> <N> <sec> [--seed f] [--prefix-len P] [--sym 0|1] [--max-depth D] [--depth] [--escape R] [--threads T]");
-    eprintln!("  sortforge cegis-surf   sort <N> <sec> --seed f [--prefix-len P] [--sym 0|1] [--max-depth D] [--bridge B] [--depth] [--escape R] [--threads T]");
-    eprintln!("  sortforge super-sat    <sort|median> <N> <d_rem> <sec> --seed f --prefix-len P [--sym 0|1] [--max-ce K] [--min-size] [--cegis]");
+    eprintln!("  sortforge surf         <sort|median|topk:K|trimmed:T> <N> <sec> [--seed f] [--states-file f] [--prefix-len P] [--sym 0|1] [--max-depth D] [--depth] [--escape R] [--threads T]");
+    eprintln!("  sortforge cegis-surf   <sort|median> <N> <sec> --seed f [--prefix-len P] [--sym 0|1] [--max-depth D] [--bridge B] [--depth] [--escape R] [--threads T]");
+    eprintln!("  sortforge super-sat    <sort|median> <N> <d_rem> <sec> [--seed f --prefix-len P] [--states-file f] [--sym 0|1] [--max-ce K] [--min-size] [--cegis] [--no-win-opt] [--ready r0,..] [--deadline d0,..] [--max-spans s0,..] [--kissat cfg] [--fixed-tail f] [--seed-rng S]");
     eprintln!("  sortforge prove-depth  median <N> <D> [--max-ce L] [--timeout S] [--threads T] [--drat-dir dir] [--resume file] [--shard-mod R M] [--out dir] [--tag TAG]");
     eprintln!("  sortforge xor-forge    <sort|median|topk:K|sorted-topk:K|trimmed:T> <N> <D> [--pow2] [--masks m1,m2,...] [--scan T] [--timeout S] [--out dir]");
     eprintln!("  sortforge stride-forge <sort|median|topk:K|sorted-topk:K|trimmed:T> <N> <D> [--std] [--hypercube] [--strides d1,d2,...] [--scan T] [--timeout S] [--out dir]");

@@ -16,6 +16,6 @@ All JSON circuits in `experimental/records/` are functionally verified over thei
   - [`window/`](experimental/records/window/) — Precondition-aware 1D/2D/3D sliding-window and joint multi-pixel medians.
   - [`ckks/`](experimental/records/ckks/) — Constant-stride CKKS SIMD FHE networks, `map_b` decimated medians, and `PG(2,q)` Singer halvers.
   - [`oblivious/`](experimental/records/oblivious/) — Half-CE dead-output-pruned networks for TFHE-rs and MPC (`MP-SPDZ`).
-- `experimental/cuda/` — GPU bit-parallel evaluator (`sortforge_surf64.cu`).
+- `experimental/cuda/` — GPU bit-parallel evaluators and surfers (`sortforge_surf64.cu`, `sortforge_surf64_v2.cu`, `sortforge_repair64.cu`).
 - `sim/` — Compiled-C GPU-less CUDA SASS simulator (`sfsim`).
 - `scripts/` — Hardware/protocol benchmark harnesses, codelet emission tests, and Google HEIR MLIR lowering prototype.

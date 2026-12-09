@@ -730,20 +730,27 @@ impl Oracle256 {
         }
     }
 
-    pub fn new_dynamic_sort(n: usize, sym: bool) -> Self {
+    pub fn new_dynamic(n: usize, mode: Mode, sym: bool) -> Self {
+        let (k0, k1, param) = mode_kinds(mode);
         Self {
             n,
             sym,
-            param: 0,
-            primary: KindPool::new_dynamic(0),
-            secondary: None,
+            param,
+            primary: KindPool::new_dynamic(k0),
+            secondary: (k1 != k0).then(|| KindPool::new_dynamic(k1)),
             d0: [Vec256::zero(); 64],
             d1: [Vec256::zero(); 64],
         }
     }
 
     #[inline]
-    pub fn push_pattern(&mut self, pat: u64, promote_front: bool) {
+    pub fn push_pattern(&mut self, pat: u64, is_hi: bool, promote_front: bool) {
+        if is_hi {
+            if let Some(ref mut sec) = self.secondary {
+                sec.push_pattern(self.n, pat, promote_front);
+                return;
+            }
+        }
         self.primary.push_pattern(self.n, pat, promote_front);
     }
 
@@ -778,12 +785,18 @@ impl Oracle256 {
     }
 
     pub fn first_failing_output(&self, ops: &[Op]) -> Option<u64> {
+        self.first_failing_output_kind(ops).map(|(p, _)| p)
+    }
+
+    pub fn first_failing_output_kind(&self, ops: &[Op]) -> Option<(u64, u8)> {
         self.primary
             .first_failing_output(self.n, self.param, self.sym, ops)
+            .map(|p| (p, self.primary.kind))
             .or_else(|| {
-                self.secondary
-                    .as_ref()
-                    .and_then(|s| s.first_failing_output(self.n, self.param, self.sym, ops))
+                self.secondary.as_ref().and_then(|s| {
+                    s.first_failing_output(self.n, self.param, self.sym, ops)
+                        .map(|p| (p, s.kind))
+                })
             })
     }
 
@@ -857,13 +870,141 @@ pub(crate) struct MutCtx<'a> {
     pub allow_conj: bool,
 }
 
+/// Atomic `2 -> 1` contraction: deletes 2 (preferentially wire-coupled) ops and inserts 1
+/// wire-coupled op = strictly net `-1` CE (or `-1..-3` CEs in `sym` mode).
+#[inline]
+fn contract_2_to_1(
+    ctx: &MutCtx<'_>,
+    ops: &mut Vec<Op>,
+    depth_bias: bool,
+    rng: &mut Rng,
+    scratch: &mut MutScratch,
+) -> Option<usize> {
+    let (n, sym, prefix_wl) = (ctx.n, ctx.sym, ctx.prefix_wl);
+    let len = ops.len();
+    if len < 2 {
+        return None;
+    }
+    let a0 = pick_op(prefix_wl, ops, depth_bias, 65, rng, scratch);
+    let ma = ops[a0].wire_mask_u64();
+
+    let b0 = if rng.usize(100) < 80 {
+        let lo = a0.saturating_sub(24);
+        let hi = (a0 + 25).min(len);
+        let (mut chosen, mut seen) = (None, 0usize);
+        for (k, op) in ops[lo..hi].iter().enumerate() {
+            let idx = lo + k;
+            if idx != a0 && (op.wire_mask_u64() & ma) != 0 {
+                seen += 1;
+                if seen == 1 || rng.usize(seen) == 0 {
+                    chosen = Some(idx);
+                }
+            }
+        }
+        chosen.unwrap_or_else(|| {
+            let k = rng.usize(len - 1);
+            if k >= a0 { k + 1 } else { k }
+        })
+    } else {
+        let mut chosen = None;
+        for _ in 0..8 {
+            let k = rng.usize(len);
+            if k != a0 {
+                chosen = Some(k);
+                if (ops[k].wire_mask_u64() & ma) != 0 {
+                    break;
+                }
+            }
+        }
+        chosen?
+    };
+
+    let (a, b) = if a0 < b0 { (a0, b0) } else { (b0, a0) };
+    let (op_a, op_b) = (ops[a], ops[b]);
+    let orig_ces = op_a.nce() + op_b.nce();
+
+    let b_ce = if sym && op_b.b != op_b.a {
+        let a_mask = (1u64 << op_a.a.i) | (1u64 << op_a.a.j);
+        let ba_mask = (1u64 << op_b.a.i) | (1u64 << op_b.a.j);
+        let bb_mask = (1u64 << op_b.b.i) | (1u64 << op_b.b.j);
+        if (a_mask & ba_mask) == 0 && (a_mask & bb_mask) != 0 {
+            op_b.b
+        } else {
+            op_b.a
+        }
+    } else {
+        op_b.a
+    };
+
+    let mut wires = [0u8; 4];
+    let mut nw = 0usize;
+    for w in [op_a.a.i, op_a.a.j, b_ce.i, b_ce.j] {
+        if !wires[..nw].contains(&w) {
+            wires[nw] = w;
+            nw += 1;
+        }
+    }
+
+    let (u, v) = if nw == 3 && rng.usize(100) < 75 {
+        let pairs = [(wires[0], wires[1]), (wires[0], wires[2]), (wires[1], wires[2])];
+        let third = pairs.iter().find_map(|&(x, y)| {
+            let ce = CE::new(x as usize, y as usize);
+            (ce != op_a.a && ce != b_ce).then_some((x as usize, y as usize))
+        });
+        if rng.usize(100) < 75 {
+            third.unwrap_or((wires[0] as usize, wires[1] as usize))
+        } else {
+            let (x, y) = pairs[rng.usize(3)];
+            (x as usize, y as usize)
+        }
+    } else if nw >= 3 && rng.usize(100) < 65 {
+        let i1 = rng.usize(nw);
+        let mut i2 = rng.usize(nw - 1);
+        if i2 >= i1 {
+            i2 += 1;
+        }
+        (wires[i1] as usize, wires[i2] as usize)
+    } else {
+        let u = wires[rng.usize(nw)] as usize;
+        let mut v = rng.usize(n - 1);
+        if v >= u {
+            v += 1;
+        }
+        (u, v)
+    };
+
+    let new_op = if sym { Op::sym_even(u, v, n) } else { Op::single(u, v) };
+    if new_op.nce() >= orig_ces {
+        return None;
+    }
+
+    ops.remove(b);
+    ops.remove(a);
+    let rem_len = len - 2;
+    let roll = rng.usize(100);
+    let ins_pos = if roll < 35 {
+        a
+    } else if roll < 70 {
+        b - 1
+    } else if roll < 90 {
+        a + rng.usize((b - 1) - a + 1)
+    } else {
+        rng.usize(rem_len + 1)
+    };
+    ops.insert(ins_pos, new_op);
+    Some(a.min(ins_pos))
+}
+
 /// Apply one valid-manifold mutation; returns `Some(first_mut_idx)` if modified, else `None`.
-/// Delete probability is sampled independently so all non-delete moves remain reachable at every `del_pct`.
+/// Delete and `2 -> 1` contraction probabilities are sampled independently so all neutral moves
+/// remain uniformly reachable at every `(del_pct, contract_pct)`.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn mutate_valid(
     ctx: &MutCtx<'_>,
     ops: &mut Vec<Op>,
     depth_bias: bool,
     del_pct: usize,
+    contract_pct: usize,
     rng: &mut Rng,
     scratch: &mut MutScratch,
 ) -> Option<usize> {
@@ -872,10 +1013,14 @@ pub(crate) fn mutate_valid(
     if len == 0 {
         return None;
     }
-    if rng.usize(100) < del_pct {
+    let d_roll = rng.usize(100);
+    if d_roll < del_pct {
         let a = rng.usize(len);
         ops.remove(a);
         return Some(a);
+    }
+    if d_roll < del_pct + contract_pct && len >= 2 {
+        return contract_2_to_1(ctx, ops, depth_bias, rng, scratch);
     }
     let mk_op = |i: usize, j: usize| if sym { Op::sym_even(i, j, n) } else { Op::single(i, j) };
     let r = rng.usize(100);

@@ -354,8 +354,21 @@ fn e2e_surf_and_cegis_roundtrip() {
         "EXACT_CG64_PASS",
     );
 
+    // Custom --states-file input to surf (4-wire unsorted binary states)
+    let st_file = tmp.p("states4.txt");
+    fs::write(&st_file, "# 4-wire states\n0x01\n0x02\n0x03\n0x04\n0x05\n0x06\n0x07\n0x09\n0x0a\n0x0b\n0x0d\n").unwrap();
+    let sfd = tmp.0.join("surf_st");
+    ok(
+        &format!(
+            "surf sort 4 0.05 --states-file {st_file} --sym 0 --threads 2 --out {} --tag sf",
+            sfd.display()
+        ),
+        "surf64",
+    );
+    assert!(Path::new(&find_json(&sfd)).exists());
+
     // Seed cegis-surf with a valid suboptimal 6-wire bubble-sort (L=15, D=9, no single-redundant gate)
-    // so it strictly improves the Pareto front, saves a JSON, and we verify that JSON with SAT!
+    // and a suboptimal 5-wire median (bubble5, L=10) so both sort & median improve and verify!
     #[cfg(feature = "sat")]
     {
         let cd = tmp.0.join("cegis");
@@ -375,6 +388,25 @@ fn e2e_surf_and_cegis_roundtrip() {
         ok(
             &format!("verify sort {}", find_json(&cd)),
             "EXACT_SAT_UNSAT_PASS",
+        );
+
+        let cm = tmp.0.join("cegis_med");
+        let bubble5 = tmp.p("bubble5.json");
+        fs::write(
+            &bubble5,
+            r#"{"N": 5, "nw": [[0,1],[1,2],[2,3],[3,4],[0,1],[1,2],[2,3],[0,1],[1,2],[0,1]]}"#,
+        )
+        .unwrap();
+        ok(
+            &format!(
+                "cegis-surf median 5 0.25 --seed {bubble5} --prefix-len 0 --sym 0 --threads 2 --out {} --tag cm",
+                cm.display()
+            ),
+            "cegis-surf",
+        );
+        ok(
+            &format!("verify median {}", find_json(&cm)),
+            "EXACT_CG64_PASS",
         );
     }
 }
@@ -547,6 +579,24 @@ fn e2e_sat_forges_and_provers() {
     );
     ok(
         &format!("verify sort {}", find_json(&ss_mc)),
+        "EXACT_SAT_UNSAT_PASS",
+    );
+
+    // super-sat with --states-file, --fixed-tail, --ready, --deadline, --max-spans, --kissat, --seed-rng
+    let st4 = tmp.p("ss_states4.txt");
+    fs::write(&st4, "1\n2\n3\n4\n5\n6\n7\n9\n10\n11\n13\n").unwrap();
+    let tail4 = tmp.p("ss_tail4.json");
+    fs::write(&tail4, r#"{"N": 4, "nw": [[1, 2]]}"#).unwrap();
+    let ss_ext = tmp.0.join("ss_ext");
+    ok(
+        &format!(
+            "super-sat sort 4 2 10 --states-file {st4} --fixed-tail {tail4} --no-win-opt --ready 0,0,0,0 --deadline 2,2,2,2 --max-spans 3,3 --kissat sat --seed-rng 7 --sym 0 --out {}",
+            ss_ext.display()
+        ),
+        "states-file exact check (11 states): true",
+    );
+    ok(
+        &format!("verify sort {}", find_json(&ss_ext)),
         "EXACT_SAT_UNSAT_PASS",
     );
 
