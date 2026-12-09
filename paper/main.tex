@@ -34,7 +34,7 @@
 
 \lstdefinelanguage{Lean4}{
   morekeywords=[1]{def,theorem,let,in,if,then,else,fun,by},
-  morekeywords=[2]{Nat,Bool,List,Prop,true,false},
+  morekeywords=[2]{Nat,Bool,List,Prop,Type,true,false},
   morecomment=[l]{--},
   morecomment=[s]{/-}{-/},
   sensitive=true,
@@ -70,14 +70,10 @@
 \newtheorem{remark}[theorem]{Remark}
 
 \newcommand{\N}{\mathbb{N}}
-\newcommand{\Lift}{\mathrm{Lift}}
-\newcommand{\Inst}{\mathrm{Inst}}
-\newcommand{\Prune}{\mathrm{Prune}}
 \newcommand{\code}[1]{\ifmmode\text{\ttfamily\small #1}\else{\ttfamily\small #1}\fi}
 \newcommand{\us}{\textunderscore\allowbreak}
 
-\title{\textbf{Improved Sorting Networks via Periodic Merging\\
-and Young Quarter-Splits}}
+\title{\textbf{Littlewood $2$-Cores of Young Diagrams and a Machine-Checked Improvement to Van Voorhis's Sorting Networks}}
 
 \author{Anton Totomanov\\
 \small Independent Researcher \quad $\cdot$ \quad ORCID: \href{https://orcid.org/0009-0006-9055-602X}{0009-0006-9055-602X}\\
@@ -89,11 +85,11 @@ and Young Quarter-Splits}}
 \maketitle
 
 \begin{abstract}
-Let $S(N)$ denote the minimum number of compare-exchange gates in an $N$-input sorting network. Within the divide-sort-merge family of size $\frac{1}{4}N(\log_2 N)^2 + c\,N\log_2 N + O(N)$, Van Voorhis's 1974 bounds $S(256) \le 3{,}651$ and $c_{\mathrm{VV}} \approx -0.395367$ on $N = 4^{2^k}$ have stood unimproved for over five decades. We improve both bounds via two complementary mechanisms: promoted periodic merge templates with maximized boundary shift sums, and a Littlewood $2$-core proof of Van Voorhis's 1974 parity-corner remark that yields an exact characterization of all reachable quadrant zero-counts $\mathcal{R}(2r,2c)$ together with analytic dead-gate pruning across all power-of-two grids. On $16 \times 16$, a dual-symmetric $835$-gate four-quadrant merger yields $f(16,16) \le 1{,}719$ and $S(256) \le 3{,}639$. Lifting gives an explicit dense family on $N = 16^k$ with $c = -617/1536 \approx -0.401693$, while seeding Van Voorhis's 1974 recursion lowers the constant on $N = 4^{2^k}$ to $c = c_{\mathrm{VV}} - \frac{3}{256} \approx -0.407086$ with $S(65{,}536) \le 3{,}864{,}267$. The complete theory, including Knuth's zero-one principle and Van Voorhis's 1974 Constructions~1--6, is machine-checked in Lean~4 with zero external dependencies.
+Let $S(N)$ denote the minimum number of compare-exchange gates in an $N$-input sorting network. Within the divide-sort-merge family of size $\frac{1}{4}N(\log_2 N)^2 + c\,N\log_2 N + O(N)$, Van Voorhis's 1974 bounds $S(256) \le 3{,}651$ and $c_{\mathrm{VV}} \approx -0.395367$ on $N = 4^{2^k}$ have stood unimproved for over five decades. In the same paper, Van Voorhis deferred the proofs of Constructions~2--6 to an unpublished report and remarked without proof that parity-split Young diagrams satisfy stronger corner inequalities than his linear bounds. We prove this quadratic Littlewood $2$-core inequality and complete it with a single diagonal-chain bound to obtain an exact necessary and sufficient characterization of all reachable quadrant zero-counts $\mathcal{R}(2r, 2c)$, removing an exact asymptotic fraction $1/10$ of the linear skew polytope volume. Exploiting this quadratic geometry yields a $180^\circ$ dual-symmetric $835$-comparator four-quadrant merger on $16 \times 16$ that fails on $556$ pure quadratic $2$-core violations while sorting every reachable diagram, giving $f(16, 16) \le 1{,}719$ and $S(256) \le 3{,}639$. Reconstructing and seeding Van Voorhis's Constructions~1--6 lowers the secondary constant on $N = 4^{2^k}$ to $c = c_{\mathrm{VV}} - \frac{3}{256} \approx -0.407086$ and gives $S(65{,}536) \le 3{,}864{,}267$. Every theorem in this chain, including Knuth's zero-one principle and Van Voorhis's previously unpublished Constructions~1--6, is machine-checked in Lean~4 with zero external dependencies.
 \end{abstract}
 
 \medskip
-\noindent\textbf{Keywords:} Sorting networks, periodic merging, Young diagrams, Littlewood $2$-cores, comparator networks, formal verification, Lean~4.
+\noindent\textbf{Keywords:} Sorting networks, Young diagrams, Littlewood $2$-cores, comparator networks, Van Voorhis construction, formal verification, Lean~4.
 
 \section{Introduction}
 \label{sec:intro}
@@ -107,234 +103,58 @@ S(N) = \frac{1}{4} N (\log_2 N)^2 + c\, N \log_2 N + O(N).
 \end{equation}
 Because Miltersen, Paterson, and Tarui~\cite{miltersen1996} proved that every $(n, n)$-merging network requires at least $n\log_2 n - O(n)$ comparators, the leading term $\frac{1}{4}N(\log_2 N)^2$ is an information-theoretic barrier for merge-based architectures. Constructive progress within divide-sort-merge is therefore measured by the secondary constant $c$ and by concrete benchmarks such as $N = 256$ and $N = 65{,}536$.
 
-In the $[g, d]$ periodic merging framework, $N = gR$ wires are arranged as an $R \times g$ grid of sorted columns whose zero-counts are non-increasing and differ by at most a skew bound $d$. A \emph{periodic cleanup template} $F(g, d)$ repeats a fixed list of $C$ gate patterns across every row $k = 0, \dots, R - 1$, omitting boundary copies that reach past wire $gR - 1$. On $R$ rows it uses $CR - \sigma$ comparators, where $\sigma$ is the total number of omitted boundary copies (the \emph{shift sum}).
+Van Voorhis's 1974 paper~\cite{vanvoorhis1974} established the strongest explicit construction in this family by sorting an $M \times M$ grid along columns and rows to produce a binary \emph{Young diagram}, then merging it recursively by splitting into four parity quadrants of size $(M/2) \times (M/2)$ with zero-counts $(z_{00}, z_{01}, z_{10}, z_{11})$. His Constructions~1--6 yielded $f(16, 16) \le 1{,}731$, $S(256) \le 3{,}651$, $S(65{,}536) \le 3{,}873{,}483$, and $c_{\mathrm{VV}} \approx -0.395367$ on $N = 4^{2^k}$, leaving two open ends in the paper itself: the proofs of Theorem~3 and Constructions~2--6 were deferred to an unpublished IBM report~\cite[Ref.~13]{vanvoorhis1974}, and the concluding section remarked without proof that the parity imbalance $\Delta = (z_{00} + z_{11}) - (z_{01} + z_{10})$ satisfies stronger corner bounds than the six linear inequalities used in his construction.
 
-Two sources of structural slack remain in Van Voorhis's 1974 bounds $S(256) \le 3{,}651$ and $c_{\mathrm{VV}} \approx -0.395367$. First, Van Voorhis's Method~A templates minimize the slope $C$ without maximizing the shift sum $\sigma$. Because row-stride lifting multiplies $\sigma$ by the stride factor, raising $\sigma_4$ from $9$ to $11$ on the $8$-gate base template $F(4, 4)$ grows geometrically to $\frac{2}{3}(4^m - 1)$ saved comparators on $F(4, 4^m)$.
+The geometry behind that unproved remark is elementary. Coloring the $0$-entries of a $2r \times 2c$ Young diagram like a checkerboard by $(i + j) \bmod 2$ makes $\Delta$ the signed excess of even-colored over odd-colored cells. Peeling off any $2$-cell domino from the boundary removes one cell of each color, preserving $\Delta$ until only the unique triangular staircase $2$-core remains inside both the $0$-region and the $1$-region. Consequently, large $|\Delta|$ is geometrically impossible near the top or bottom boundaries of the $4rc$-wire array: the worst-case skews between the four quadrants never occur in the boundary pockets, allowing substantial gate compression there.
 
-Second, consider sorting a $2r \times 2c$ row-and-column-sorted binary matrix (a \emph{Young diagram}) by splitting it by row and column parity into four $r \times c$ quadrants with zero-counts $(z_{00}, z_{01}, z_{10}, z_{11})$. The worst-case skew between the four sorted quadrants occurs when the parity imbalance $\Delta = (z_{00} + z_{11}) - (z_{01} + z_{10})$ is large. Coloring the $0$-entries like a checkerboard shows that peeling off $2$-cell dominoes preserves $\Delta$ until only a triangular staircase $2$-core remains inside both the $0$-region and the $1$-region. Consequently, large $|\Delta|$ is geometrically impossible near the top or bottom boundaries of the array: the long-span gates that classical periodic mergers place near the boundaries are never needed.
-
-Exploiting these two mechanisms yields four main results:
+This observation drives a single, self-contained chain of results:
 \begin{enumerate}[label=(\arabic*),leftmargin=2em,itemsep=2pt]
-\item We prove the quadratic $2$-core bound $\frac{1}{2}|\Delta|(|\Delta| - 1) \le \min(z_{11}, rc - z_{00})$ stated without proof by Van Voorhis~\cite[p.~926]{vanvoorhis1974} (\Cref{thm:parity-corner}) and complete it with a single diagonal chain bound $z_{00} - z_{11} \le r + c - 1$ to obtain an exact necessary and sufficient characterization of all reachable quadrant tuples $\mathcal{R}(2r, 2c)$ (\Cref{thm:exact-iff}), removing $1/10$ of the linear skew polytope volume asymptotically. Combining this corner law with our promoted $F(4, d)$ templates yields analytic dead-gate pruning saving $\frac{4}{3}d + O(1)$ comparators search-free on every power-of-two grid $2d \times 2d$ (\Cref{thm:diag-clamp}).
-\item On $16 \times 16$, a dual-symmetric $835$-gate four-quadrant merger yields $f(16, 16) \le 1{,}719$ and $S(256) \le 3{,}639$ at depth $41$, improving Van Voorhis's 1974 bound by $12$ comparators (\Cref{thm:s256}). Depth-tuned variants extend this to a seven-point SAT-verified $(L, D)$ Pareto frontier reaching $(3{,}711, 34)$, strictly dominating Batcher $(3{,}839, 36)$ in both size and depth.
-\item Lifting $f(16, 16) \le 1{,}719$ with our promoted $F(4, 16)$ template gives an explicit dense sorting-network family on $N = 16^k$ ($k \ge 2$) of size
+\item \emph{Exact $2$-core characterization.} We prove the quadratic parity-corner inequality $\frac{1}{2}|\Delta|(|\Delta| - 1) \le \min(z_{11}, rc - z_{00})$ (\Cref{thm:parity-corner}) and add a single diagonal-chain bound $z_{00} - z_{11} \le r + c - 1$ to obtain a necessary and sufficient characterization of all reachable quadrant tuples $\mathcal{R}(2r, 2c)$ (\Cref{thm:exact-iff}). Summing the lattice points yields exact closed forms for both the linear polytope and $\mathcal{R}(2r, 2r)$, proving that the $2$-core law removes an exact asymptotic fraction $1/10$ of the $4$-dimensional polytope volume (\Cref{cor:enum}).
+\item \emph{Improved $16 \times 16$ merger and $S(256) \le 3{,}639$.} On $16 \times 16$, a $180^\circ$ dual-symmetric $835$-gate four-quadrant merger yields $f(16, 16) \le 1{,}719$ and $S(256) \le 3{,}639$, beating Van Voorhis's 1974 bound by $12$ comparators (\Cref{thm:s256}). A forensic test over all $27{,}873$ tuples in the linear skew polytope proves that this merger fails on $556$ pure quadratic $2$-core violations that satisfy every linear skew and linear corner bound, confirming that the $12$-gate gain genuinely relies on the quadratic law.
+\item \emph{Rescuing Van Voorhis's Constructions~1--6 and asymptotic improvement on $N = 4^{2^k}$.} We reconstruct and prove Van Voorhis's unpublished Theorem~3 and Constructions~2--6 (identifying the boundary-repair mechanism needed in Construction~6, \Cref{rem:vv-c6}). Seeding the recursion with $f(16, 16) \le 1{,}719$ gives, for every $k \ge 2$ and $N = 4^{2^k}$,
 \[
-S(N) \le \frac{1}{4} N (\log_2 N)^2 - \frac{617}{1536}\, N \log_2 N + \frac{1651}{1152}\, N - \frac{11}{9}
-\qquad \bigl(c \approx -0.401693\bigr)
+S(N) \le S_{\mathrm{VV}}(N) - \left(\frac{3}{256}\log_2 N - \frac{3}{64}\right) N,
 \]
-(\Cref{thm:asymp-16}), including $S(4{,}096) \le 133{,}581$.
-\item Formalizing Van Voorhis's 1974 Constructions~1--6 and seeding them with $f(16, 16) \le 1{,}719$ gives, for every $k \ge 2$ and $N = 4^{2^k}$,
-\[
-S(N) \le S_{\mathrm{VV}}(N) - \left(\frac{3}{256}\log_2 N - \frac{3}{64}\right) N
-\]
-(\Cref{thm:asymp-vv}), lowering the secondary constant to $c = c_{\mathrm{VV}} - \frac{3}{256} \approx -0.407086$ and yielding $S(65{,}536) \le 3{,}864{,}267$.
+lowering the secondary constant to $c = c_{\mathrm{VV}} - \frac{3}{256} \approx -0.407086$ and yielding $S(65{,}536) \le 3{,}864{,}267$ (\Cref{thm:asymp-vv}).
+\item \emph{Zero-dependency Lean~4 certification.} Every theorem above (the $2$-core characterization, $f(16, 16) \le 1{,}719$, $S(256) \le 3{,}639$, Van Voorhis's Constructions~1--6, the $N = 4^{2^k}$ family, and a constructive proof of Knuth's zero-one principle) is machine-checked inside the Lean~4.35.0 kernel with zero external imports (\Cref{sec:verify}).
 \end{enumerate}
 
-All structural theorems, the $S(256) \le 3{,}639$ network, both infinite families, Knuth's zero-one principle, and Van Voorhis's previously unpublished Constructions~1--6 are formally verified in Lean~4 without external libraries (\Cref{sec:verify}). The remaining six Pareto-frontier networks at $N = 256$ are verified via SAT unsatisfiability.
-
-\paragraph{Organization.} \Cref{sec:periodic} develops the periodic-template algebra and promoted $F(4, d)$ families. \Cref{sec:young} establishes the Littlewood $2$-core characterization of $\mathcal{R}(2r, 2c)$, proves analytic dead-gate pruning across all power-of-two grids, and presents the $S(256) \le 3{,}639$ construction and Pareto frontier. \Cref{sec:asymp} derives both infinite families, \Cref{sec:verify} describes the Lean~4 formalization and trusted computing base, \Cref{sec:conclusion} closes with open problems, and \Cref{app:formal} maps each theorem to its Lean~4 declaration.
+A companion note~\cite{totomanov2026periodic} develops a separate boundary-shift optimization for periodic merging templates $F(4, d)$, yielding analytic corner pruning on $2d \times 2d$ grids, a dense $N = 16^k$ family ($c = -617/1536$), and depth-tuned $N = 256$ networks down to $(3{,}711, 34)$. None of those periodic-template constructions are needed here: every theorem in the present paper flows directly from the Littlewood $2$-core characterization through $S(256) \le 3{,}639$ into Van Voorhis's $N = 4^{2^k}$ recursion.
 
 \subsection{Related Work}
 \label{sec:related}
 
-Batcher~\cite{batcher1968} introduced odd-even and bitonic merging networks, achieving $c = -0.250$ and $S(256) \le 3{,}839$ at depth $36$. Gale and Karp~\cite{galekarp1970} proved that sorting the columns of a row-sorted matrix preserves row order, providing the monotonicity foundation for multi-dimensional merge networks. Green~\cite{green1972} (recorded in Knuth~\cite[Section~5.3.4, p.~229]{knuth1998}) constructed a $16$-input sorter of size $60$ and depth $10$, yielding $S(256) \le 3{,}725$ via pairwise merging. Van Voorhis~\cite{vanvoorhis1971a,vanvoorhis1971b,vanvoorhis1972,vanvoorhis1974} developed general $[g, d]$ periodic merging (achieving $S(256) \le 3{,}673$ and $c \approx -0.37$ in~\cite[Table~3]{vanvoorhis1971b}) and introduced square-grid Young merging in~\cite{vanvoorhis1974}, obtaining $f(8, 8) \le 221$, $f(16, 16) \le 1{,}731$, $S(256) \le 3{,}651$, $S(65{,}536) \le 3{,}873{,}483$, and $c_{\mathrm{VV}} \approx -0.395367$ on $N = 4^{2^k}$, with full proofs of Theorem~3 and Constructions~2--6 deferred to an unpublished IBM working paper~\cite[Ref.~13]{vanvoorhis1974}. Independently, Drysdale and Young~\cite{drysdale1975} improved multi-way divide-sort-merge to $c \approx -0.386$ and $S(256) \le 3{,}657$. On the lower-bound side, Miltersen, Paterson, and Tarui~\cite{miltersen1996} showed $M(n, n) \ge n\log_2 n - O(n)$ for $(n, n)$-merging networks, confirming that $\frac{1}{4}N(\log_2 N)^2$ is tight for merge-based architectures.
+Batcher~\cite{batcher1968} introduced odd-even and bitonic merging networks, achieving $c = -0.250$ and $S(256) \le 3{,}839$ at depth $36$. Gale and Karp~\cite{galekarp1970} proved that sorting the columns of a row-sorted matrix preserves row order, providing the monotonicity foundation for multi-dimensional merge networks. Green~\cite{green1972} (recorded in Knuth~\cite[Section~5.3.4, p.~229]{knuth1998}) constructed a $16$-input sorter of size $60$ and depth $10$, yielding $S(256) \le 3{,}725$ via pairwise merging. Van Voorhis~\cite{vanvoorhis1971a,vanvoorhis1971b,vanvoorhis1972,vanvoorhis1974} developed $[g, d]$ periodic merging (reaching $S(256) \le 3{,}673$ and $c \approx -0.37$ in~\cite[Table~3]{vanvoorhis1971b}) and introduced square-grid Young merging in~\cite{vanvoorhis1974}, obtaining $f(8, 8) \le 221$, $f(16, 16) \le 1{,}731$, $S(256) \le 3{,}651$, $S(65{,}536) \le 3{,}873{,}483$, and $c_{\mathrm{VV}} \approx -0.395367$ on $N = 4^{2^k}$. Independently, Drysdale and Young~\cite{drysdale1975} improved multi-way divide-sort-merge to $c \approx -0.386$ and $S(256) \le 3{,}657$. On the lower-bound side, Miltersen, Paterson, and Tarui~\cite{miltersen1996} showed $M(n, n) \ge n\log_2 n - O(n)$ for $(n, n)$-merging networks, confirming that $\frac{1}{4}N(\log_2 N)^2$ is tight for merge-based architectures.
 
-Exact size optimality is known only for small wire counts: Codish, Cruz-Filipe, Frank, and Schneider-Kamp~\cite{codish2016} proved $S(9) = 25$ and $S(10) = 29$ via SAT (with Coq proof-checker extraction in~\cite{cruzfilipe2017}), and Harder~\cite{harder2020} established $S(11) = 35$ and $S(12) = 39$. Optimal depth is known through $N = 16$~\cite{bundala2014}, whereas $S(16) \le 60$ remains an upper bound, and search tables through $N = 64$~\cite{dobbelaere2024} do not improve $c$ or $S(256)$. Asymptotically, the Ajtai--Koml\'os--Szemer\'edi (AKS) network~\cite{aks1983} and refinements~\cite{paterson1990,chvatal1992,seiferas2009,goodrich2014} achieve $O(N\log N)$ size. On the formal-verification side, Th\'ery~\cite{thery2022} formalized bitonic and odd-even merge sorting networks in Coq/SSReflect, Eberl and Lammich~\cite{eberl2024} formalized parallel shear sort in Isabelle/HOL, and Irving~\cite{irving2026} formalized AKS in Lean~4 with Mathlib. Even Chv\'atal's non-constructive AKS constant crosses below $\frac{1}{4}N(\log_2 N)^2$ only past $N > 2^{3{,}662}$, and the formalized AKS constant crosses only past $N \approx 2^{2.82 \times 10^{64}}$; our explicit families improve concrete networks at every $N \ge 256$ in their domains.
+Exact size optimality is known only for small wire counts: Codish, Cruz-Filipe, Frank, and Schneider-Kamp~\cite{codish2016} proved $S(9) = 25$ and $S(10) = 29$ via SAT (with Coq proof-checker extraction in~\cite{cruzfilipe2017}), and Harder~\cite{harder2020} established $S(11) = 35$ and $S(12) = 39$. Optimal depth is known through $N = 16$~\cite{bundala2014}, whereas $S(16) \le 60$ remains an upper bound, and search tables through $N = 64$~\cite{dobbelaere2024} do not improve $c$ or $S(256)$. Asymptotically, the Ajtai--Koml\'os--Szemer\'edi (AKS) network~\cite{aks1983} and refinements~\cite{paterson1990,chvatal1992,seiferas2009,goodrich2014} achieve $O(N\log N)$ size. On the formal-verification side, Th\'ery~\cite{thery2022} formalized bitonic and odd-even merge sorting networks in Coq/SSReflect, Eberl and Lammich~\cite{eberl2024} formalized parallel shear sort in Isabelle/HOL, and Irving~\cite{irving2026} formalized AKS in Lean~4 with Mathlib. Even Chv\'atal's non-constructive AKS constant crosses below $\frac{1}{4}N(\log_2 N)^2$ only past $N > 2^{3{,}662}$, and the formalized AKS constant crosses only past $N \approx 2^{2.82 \times 10^{64}}$; our construction improves concrete explicit networks at every $N = 4^{2^k} \ge 256$.
 
-\section{Periodic Merge Templates and Promoted Families}
-\label{sec:periodic}
-
-Fix a column count $g \ge 1$. A \emph{periodic gate} is a pair $\gamma = (u, s) \in \N^2$, called \emph{well-formed} if $u < g$ and $s > 0$. Its \emph{row shift} is
-\[
-\delta_g(u, s) = \left\lfloor \frac{u + s}{g} \right\rfloor,
-\]
-and the \emph{shift sum} of a template $\mathcal{N} = [\gamma_1, \dots, \gamma_C]$ is $\sigma_g(\mathcal{N}) = \sum_{i=1}^C \delta_g(\gamma_i)$. For a row count $R \in \N$, the finite instantiation $\Inst(g, R, \mathcal{N})$ replaces each $(u, s) \in \mathcal{N}$ by the list of comparators $(u + kg,\, u + kg + s)$ over $k = 0, \dots, R - 1$ satisfying $u + kg + s < gR$ (\Cref{fig:periodic}). For example, on $g = 4$ columns, the four-gate template $\mathcal{B}_2 = [(2, 2),\, (3, 2),\, (1, 1),\, (3, 1)]$ has row shifts $1, 1, 0, 1$ and shift sum $\sigma_4(\mathcal{B}_2) = 3$; instantiating it on $R = 2$ rows yields the five comparators $(2,4), (3,5), (1,2), (5,6), (3,4)$ ($4 \cdot 2 - 3 = 5$), and on $R = 4$ rows yields $13$ comparators.
-
-To certify a periodic template for all row counts $R \in \N$ by a single finite check, and to compose small templates into larger skews, we establish four properties: exact comparator counting, constant-padding invariance, shift-invariance reduction, and row-stride lifting.
-
-\begin{figure}[t]
-\centering
-\begin{subfigure}[t]{0.48\linewidth}
-\centering
-\begin{tikzpicture}[
-    scale=0.86,
-    >=Latex,
-    wire/.style={circle, draw=black!75, fill=white, inner sep=1.7pt},
-    ghost/.style={circle, draw=black!40, dashed, fill=black!5, inner sep=1.7pt},
-    lbl/.style={font=\scriptsize}
-]
-\foreach \c in {0,1,2,3} {
-  \node[lbl, text=black!65] at (\c*1.0, 2.25) {$c{=}\c$};
-}
-\foreach \r in {0,1,2,3} {
-  \node[lbl, anchor=east, text=black!65] at (-0.40, 1.75 - \r*0.72) {$k{=}\r$};
-  \foreach \c in {0,1,2,3} {
-    \node[wire] (n-\r-\c) at (\c*1.0, 1.75 - \r*0.72) {};
-  }
-}
-\draw[dashed, black!55] (-0.35, -0.78) -- (3.35, -0.78);
-\node[lbl, anchor=west, text=black!60] at (3.38, -0.78) {$gR{=}16$};
-\foreach \r in {4,5} {
-  \node[lbl, anchor=east, text=black!40] at (-0.40, 1.75 - \r*0.72) {$k{=}\r$};
-  \foreach \c in {0,1,2,3} {
-    \node[ghost] (n-\r-\c) at (\c*1.0, 1.75 - \r*0.72) {};
-  }
-}
-\draw[->, thick, NavyBlue, shorten >=2pt, shorten <=1.5pt] (n-0-2) to[out=-155, in=35] (n-2-0);
-\draw[->, thick, NavyBlue, shorten >=2pt, shorten <=1.5pt] (n-1-2) to[out=-155, in=35] (n-3-0);
-\draw[->, thick, BrickRed!85!black, dashed, shorten >=2pt, shorten <=1.5pt] (n-2-2) to[out=-155, in=35] (n-4-0);
-\draw[->, thick, BrickRed!85!black, dashed, shorten >=2pt, shorten <=1.5pt] (n-3-2) to[out=-155, in=35] (n-5-0);
-\end{tikzpicture}
-\subcaption{Gate $(u,s)=(2,6)$ on $g=4,\, R=4$ ($\delta_4 = 2$): \textcolor{NavyBlue}{active} $R - \delta_4 = 2$ copies; \textcolor{BrickRed!85!black}{omitted} $\delta_4 = 2$ copies.}
-\label{fig:periodic-inst}
-\end{subfigure}\hfill
-\begin{subfigure}[t]{0.48\linewidth}
-\centering
-\begin{tikzpicture}[
-    scale=0.86,
-    >=Latex,
-    wire/.style={circle, draw=black!75, fill=white, inner sep=1.7pt},
-    lbl/.style={font=\scriptsize}
-]
-\foreach \c in {0,1,2,3} {
-  \node[lbl, text=black!65] at (\c*1.0, 2.25) {$c{=}\c$};
-}
-\foreach \r in {0,1,2,3,4,5} {
-  \pgfmathtruncatemacro{\rpar}{mod(\r,2)}
-  \node[lbl, anchor=east, text=black!65] at (-0.40, 1.75 - \r*0.72) {$k{=}\r$};
-  \foreach \c in {0,1,2,3} {
-    \ifnum\rpar=0
-      \node[wire, fill=NavyBlue!12, draw=NavyBlue!85!black] (m-\r-\c) at (\c*1.0, 1.75 - \r*0.72) {};
-    \else
-      \node[wire, fill=BurntOrange!16, draw=BurntOrange!85!black] (m-\r-\c) at (\c*1.0, 1.75 - \r*0.72) {};
-    \fi
-  }
-}
-\draw[->, thick, NavyBlue, shorten >=2pt, shorten <=1.5pt] (m-0-2) to[out=-160, in=35] (m-4-0);
-\draw[->, thick, BurntOrange!90!black, shorten >=2pt, shorten <=1.5pt] (m-1-2) to[out=-160, in=35] (m-5-0);
-\end{tikzpicture}
-\subcaption{Lift $\Lift_{4,2}(2,6) = (2,14)$ ($\delta_4 = 4$): decouples into \textcolor{NavyBlue}{even} / \textcolor{BurntOrange!90!black}{odd} residue classes and doubles $\delta_g$.}
-\label{fig:periodic-lift}
-\end{subfigure}
-\caption{Periodic gate instantiation and row-stride lifting. (a)~A periodic gate $(u, s)$ repeats across rows $k = 0, \dots, R - 1$, omitting $\delta_g(u, s) = \lfloor (u + s)/g \rfloor$ boundary copies whose target exceeds $gR - 1$. (b)~Row-stride-$d_2$ lifting keeps column endpoints fixed while multiplying the row shift by $d_2$, partitioning execution into $d_2$ independent sub-instances modulo $d_2$.}
-\label{fig:periodic}
-\end{figure}
-
-\begin{theorem}[Exact comparator count]
-\label{thm:inst-len}
-Let $g \ge 1$ and let $\mathcal{N}$ be a list of periodic gates. If $\delta_g(\gamma) \le R$ for every $\gamma \in \mathcal{N}$, then
-\[
-|\Inst(g, R, \mathcal{N})| = |\mathcal{N}| \cdot R - \sigma_g(\mathcal{N}).
-\]
-\end{theorem}
-\begin{proof}
-For $\gamma = (u, s)$ and $k \in \N$, Euclidean division of $u + kg + s < gR$ by $g$ gives $\delta_g(u, s) + k < R$. Thus the valid rows form the prefix $0 \le k < R - \delta_g(u, s)$ of length $R - \delta_g(u, s)$. Summing over $\gamma \in \mathcal{N}$ yields the formula.
-\end{proof}
-
-View $gR$ wires as an $R \times g$ grid read in row-major order, so wire $kg + c$ sits in row $k$ and column $c$. Given column zero-counts $z(0), \dots, z(g - 1)$, each column $c$ holds $z(c)$ zeros on top followed by $R - z(c)$ ones below; formally, identifying binary vectors with functions $v : \N \to \{0, 1\}$, the associated row-major input is
-\[
-v_z(w) = \mathbf{1}\bigl[z(w \bmod g) \le \lfloor w / g \rfloor\bigr].
-\]
-We call $z$ a \emph{monotone profile} of skew at most $d$ on $R$ rows if $z(c_2) \le z(c_1)$ for all $0 \le c_1 \le c_2 < g$, $z(0) \le R$, and $z(0) \le z(g - 1) + d$. A vector $v$ is \emph{sorted on $W$ wires with $Z$ zeros} if $Z \le W$ and $v(w) = \mathbf{1}[Z \le w]$ for all $w < W$. A template $\mathcal{N}$ is a \emph{valid periodic $F(g, d)$ template} if for every $R \in \N$ and every monotone profile $z$ of skew at most $d$ on $R$ rows, applying $\Inst(g, R, \mathcal{N})$ to $v_z$ yields a vector sorted on $gR$ wires with $Z = \sum_{c=0}^{g-1} z(c)$ zeros.
-
-Padding a vector with leading $0$s and trailing $1$s commutes with pruning comparators that touch the constant pads. For $v : \N \to \{0, 1\}$ and $N, k_0 \in \N$, define $\operatorname{pad}_{N, k_0}(v)(w)$ to be $0$ for $w < k_0$, $v(w - k_0)$ for $k_0 \le w < k_0 + N$, and $1$ for $w \ge k_0 + N$. For a standard-form network $\mathcal{M}$ (every $(a, b) \in \mathcal{M}$ satisfies $a < b$), let $\Prune(k_0, k_0 + N, \mathcal{M})$ retain only comparators with $k_0 \le a < b < k_0 + N$, shifted down by $k_0$.
-
-\begin{theorem}[Constant-padding invariance]
-\label{thm:pad}
-Let $\mathcal{M}$ be a standard-form network, $v : \N \to \{0, 1\}$, and $N, k_0 \in \N$.
-\begin{enumerate}[label=(\arabic*),leftmargin=2em]
-\item Applying $\mathcal{M}$ to $\operatorname{pad}_{N, k_0}(v)$ yields $\operatorname{pad}_{N, k_0}(v')$, where $v'$ is obtained by applying $\Prune(k_0, k_0 + N, \mathcal{M})$ to $v$.
-\item If $\mathcal{M}$ sorts $\operatorname{pad}_{N, k_0}(v)$ on $k_0 + N + k_1$ wires with $k_0 + z$ zeros, then $\Prune(k_0, k_0 + N, \mathcal{M})$ sorts $v$ on $N$ wires with $z$ zeros.
-\end{enumerate}
-\end{theorem}
-\begin{proof}
-Because $a < b$, any comparator with $a < k_0$ reads $0$ on wire $a$ and acts as the identity; symmetrically, any comparator with $b \ge k_0 + N$ reads $1$ on wire $b$ and acts as the identity. Comparators strictly inside $[k_0, k_0 + N)$ commute with shifting by $k_0$. Induction on $\mathcal{M}$ proves~(1). For~(2), if $k_1 = 0$ then $k_0 + z \le k_0 + N$ gives $z \le N$ directly, while if $k_1 > 0$ evaluating part~(1) at wire $k_0 + N$ gives $1 = \mathbf{1}[k_0 + z \le k_0 + N]$, again forcing $z \le N$; restricting to wires $k_0 + w$ ($0 \le w < N$) completes the proof.
-\end{proof}
-
-\Cref{thm:pad} reduces the universal quantifier over $R \in \N$ in periodic validity to a single finite check at $R = d$.
-
-\begin{theorem}[Shift-invariance reduction]
-\label{thm:shift-inv}
-Let $g \ge 1$, $d \in \N$, and let $\mathcal{N}$ be a well-formed periodic template. If $\Inst(g, d, \mathcal{N})$ sorts $v_z$ on $gd$ wires with $\sum_{c=0}^{g-1} z(c)$ zeros for every monotone profile $z$ on $d$ rows satisfying $z(g - 1) = 0$, then $\mathcal{N}$ is a valid periodic $F(g, d)$ template for all $R \in \N$.
-\end{theorem}
-\begin{proof}
-Given $R \in \N$ and a monotone profile $z$ of skew at most $d$ on $R$ rows, set $b = z(g - 1)$, $R' = \max(R, b + d)$, and $z_0(c) = z(c) - b$. Then $z_0$ is a monotone profile on $d$ rows with $z_0(g - 1) = 0$, and $v_z$ coincides on $[0, gR')$ with both $\operatorname{pad}_{gR, 0}(v_z)$ and $\operatorname{pad}_{gd, gb}(v_{z_0})$. Pruning $\Inst(g, R', \mathcal{N})$ to any contiguous $d$-row band $[gb, g(b + d))$ recovers $\Inst(g, d, \mathcal{N})$ identically. Applying \Cref{thm:pad} twice, first to $[gb, g(b+d))$ inside $R'$ and then to $[0, gR)$ inside $R'$, transfers sortedness from $v_{z_0}$ on $gd$ wires to $v_z$ on $gR$ wires.
-\end{proof}
-
-To compose templates into larger skews, define the \emph{row-stride-$d_2$ lift} of a gate $(u, s)$ by keeping its column endpoints $u$ and $(u + s) \bmod g$ fixed while multiplying its row shift by $d_2$:
-\[
-\Lift_{g, d_2}(u, s) = \bigl(u,\; d_2\, \delta_g(u, s)\, g + ((u + s) \bmod g) - u\bigr),
-\]
-extended gatewise to templates $\mathcal{N}$.
-
-\begin{theorem}[Row-stride composition]
-\label{thm:row-stride}
-Let $g, d_1, d_2 \ge 1$. If $\mathcal{N}_1$ is a well-formed valid $F(g, d_1)$ template and $\mathcal{N}_2$ is a valid $F(g, d_2)$ template, then $\mathcal{N} = \Lift_{g, d_2}(\mathcal{N}_1) \mathbin{\Vert} \mathcal{N}_2$ is a valid $F(g, d_1 d_2)$ template with
-\[
-|\mathcal{N}| = |\mathcal{N}_1| + |\mathcal{N}_2| \qquad \text{and} \qquad \sigma_g(\mathcal{N}) = d_2\, \sigma_g(\mathcal{N}_1) + \sigma_g(\mathcal{N}_2).
-\]
-\end{theorem}
-\begin{proof}
-By definition, $\delta_g(\Lift_{g, d_2}(\gamma)) = d_2\, \delta_g(\gamma)$, giving the shift-sum formula immediately. For soundness, fix $R \in \N$ and a monotone profile $z$ of skew at most $d_1 d_2$. Partition rows $\{0, \dots, R - 1\}$ into $d_2$ residue classes modulo $d_2$; class $t \in \{0, \dots, d_2 - 1\}$ has $r_t(R) = \lfloor (R + d_2 - 1 - t) / d_2 \rfloor$ rows. Every comparator in $\Inst(g, R, \Lift_{g, d_2}(\mathcal{N}_1))$ connects wires whose row indices are congruent modulo $d_2$, so the first stage decomposes into $d_2$ independent copies of $\mathcal{N}_1$, one per residue class $t$. On class $t$, column $c$ contains $z_t(c) = r_t(z(c))$ zeros, forming a monotone profile of skew at most $d_1$ since $z(0) - z(g - 1) \le d_1 d_2$ implies $r_t(z(0)) \le r_t(z(g - 1)) + d_1$.
-
-By validity of $\mathcal{N}_1$, each class $t$ emerges sorted with $Z_t = \sum_{c=0}^{g-1} z_t(c)$ zeros. Because $z_t(c)$ is non-increasing in $t$ and varies by at most $1$ across $0 \le t < d_2$, the class totals $Z_t$ are non-increasing in $t$ with $Z_{t_1} - Z_{t_2} \le g$ for $t_1 \le t_2$. Hence in any fixed column $c$, the per-class column zero-counts $f_c(t) = \lfloor (Z_t + g - 1 - c) / g \rfloor$ are also non-increasing in $t$ and differ by at most $1$. Write their sum as $z'(c) = \sum_{t=0}^{d_2-1} f_c(t) = q d_2 + r$ with $0 \le r < d_2$; then the $0$-entries of column $c$ fill the first $q$ complete blocks of $d_2$ rows together with the first $r$ residue classes of block $q$, which upon interleaving back into the $R \times g$ grid is precisely a contiguous prefix of $z'(c)$ zeros. Thus the intermediate vector is already the profile $v_{z'}$. Each summand $f_c(t)$ drops by at most $1$ across $0 \le c < g$, so $z'(0) - z'(g - 1) \le d_2$ and $\sum_{c=0}^{g-1} z'(c) = \sum_{c=0}^{g-1} z(c)$, and the second stage $\mathcal{N}_2$ completes the sort.
-\end{proof}
-
-Iterating \Cref{thm:row-stride} $m$ times on a base template $\mathcal{B} \in F(g, d)$ yields a valid $F(g, d^m)$ family of slope $m|\mathcal{B}|$ and shift sum satisfying $(d - 1)\sigma_g = \sigma_g(\mathcal{B})(d^m - 1)$.
-
-Using exact SAT synthesis over normalized monotone profiles at $R = d$ (sufficient by \Cref{thm:shift-inv}), we obtain the promoted eight-gate $F(4, 4)$ base template
-\[
-[(2, 6),\; (3, 6),\; (1, 3),\; (3, 3),\; (3, 5),\; (2, 2),\; (3, 2),\; (3, 1)].
-\]
-Its row shifts are $2, 2, 1, 1, 2, 1, 1, 1$, giving $\sigma_4 = 11$ versus $\sigma_4 = 9$ for Van Voorhis's Method~A because three gates span two rows instead of one; both $C = 7$ and $(C = 8, \sigma_4 = 12)$ are unsatisfiable. By \Cref{thm:row-stride}, iterating this Lean-checked base template lifts to $F(4, 4^m)$ with $C = 8m$ and $3\sigma_4 = 11(4^m - 1)$, giving $F(4, 16)$ with $C = 16$ and $\sigma_4 = 55$ versus Method~A's $45$. Composing with our four-gate $F(4, 2)$ template $\mathcal{B}_2$ ($C = 4$, $\sigma_4 = 3$) yields odd powers $F(4, 2 \cdot 4^m)$ with $C = 8m + 4$ and $3\sigma_4 = 22 \cdot 4^m - 13$, including $F(4, 8)$ with $\sigma_4 = 25$ versus Method~A's $21$ (\Cref{tab:periodic}).
-
-\begin{table}[t]
-\centering
-\caption{Lean-verified promoted $F(4, d)$ periodic cleanup families compared to Van Voorhis's Method~A.}
-\label{tab:periodic}
-\smallskip
-\begin{tabular}{@{}lcrrr@{}}
-\toprule
-Template $F(4, d)$ & Slope $C$ & Promoted $\sigma_4$ & Method~A $\sigma_4$ & Gain $\Delta\sigma_4$ \\
-\midrule
-$F(4, 2)$ & $4$ & $3$ & $3$ & $0$ \\
-$F(4, 4)$ & $8$ & $11$ & $9$ & $+2$ \\
-$F(4, 8)$ & $12$ & $25$ & $21$ & $+4$ \\
-$F(4, 16)$ & $16$ & $55$ & $45$ & $+10$ \\
-$F(4, 4^m)$ & $8m$ & $\frac{11}{3}(4^m - 1)$ & $3(4^m - 1)$ & $\frac{2}{3}(4^m - 1)$ \\
-$F(4, 2 \cdot 4^m)$ & $8m + 4$ & $\frac{22 \cdot 4^m - 13}{3}$ & $6 \cdot 4^m - 3$ & $\frac{4(4^m - 1)}{3}$ \\
-\bottomrule
-\end{tabular}
-\end{table}
-
-\section{Young Quarter-Splits, \texorpdfstring{$2$}{2}-Core Geometry, and \texorpdfstring{$S(256) \le 3{,}639$}{S(256) <= 3,639}}
+\section{Parity-Split Young Diagrams and Littlewood \texorpdfstring{$2$}{2}-Cores}
 \label{sec:young}
 
-A binary matrix $M$ on $R \times C$ is a \emph{Young diagram} if whenever $0 \le r_1 \le r_2 < R$, $0 \le c_1 \le c_2 < C$, and $M(r_1, c_1) = 1$, we also have $M(r_2, c_2) = 1$. Following Van Voorhis~\cite{vanvoorhis1974}, merging a $2r \times 2c$ Young diagram reduces to sorting its four $r \times c$ parity submatrices recursively and then merging the four resulting sorted sequences. The cost of that final four-quadrant merge depends only on the four quadrant zero-counts, so characterizing which $4$-tuples can actually occur is the key to improving both analytic and SAT-synthesized mergers. Specifically, split $M$ by row and column parity into four $r \times c$ submatrices
+A binary matrix $M$ on $R \times C$ is a \emph{Young diagram} if whenever $0 \le r_1 \le r_2 < R$, $0 \le c_1 \le c_2 < C$, and $M(r_1, c_1) = 1$, we also have $M(r_2, c_2) = 1$. Following Van Voorhis~\cite{vanvoorhis1974}, merging a $2r \times 2c$ Young diagram reduces to sorting its four $r \times c$ parity submatrices recursively and then merging the four resulting sorted sequences. Because each sorted quadrant is determined solely by its number of $0$-entries, the state entering the final four-quadrant merge is completely specified by the $4$-tuple $(z_{00}, z_{01}, z_{10}, z_{11}) \in \{0, \dots, rc\}^4$, where
 \[
-M_{ab}(i, j) = M(2i + a, 2j + b), \qquad a, b \in \{0, 1\},
+M_{ab}(i, j) = M(2i + a, 2j + b) \qquad (a, b \in \{0, 1\})
 \]
-and let $z_{ab}$ denote the number of $0$-entries in $M_{ab}$ (\Cref{fig:young}).
+and $z_{ab}$ is the number of $0$-entries in $M_{ab}$. Let $\mathcal{R}(2r, 2c) \subseteq \N^4$ denote the set of all $4$-tuples realized by some $2r \times 2c$ binary Young diagram.
 
 \begin{theorem}[Basic quarter-split invariants]
 \label{thm:young-split}
 Let $M$ be a $2r \times 2c$ binary Young diagram with parity quadrants $M_{ab}$ and zero-counts $z_{ab}$.
-\begin{enumerate}[label=(\arabic*),leftmargin=2em]
+\begin{enumerate}[label=(\arabic*),leftmargin=2em,itemsep=1pt]
 \item Each quadrant $M_{ab}$ is an $r \times c$ binary Young diagram.
 \item The zero-counts satisfy $0 \le z_{00} - z_{01} \le r$, $0 \le z_{10} - z_{11} \le r$, $0 \le z_{00} - z_{10} \le c$, and $0 \le z_{01} - z_{11} \le c$, hence $0 \le (z_{00} + z_{01}) - (z_{10} + z_{11}) \le 2c$.
-\item If $z_{01} = 0$, then $z_{11} = 0$, $z_{00} \le r$, and $z_{10} \le r$.
 \item The complemented $180^\circ$ rotation $M^*(i, j) = 1 - M(2r - 1 - i, 2c - 1 - j)$ is also a $2r \times 2c$ Young diagram, mapping $(z_{00}, z_{01}, z_{10}, z_{11})$ to $(rc - z_{11}, rc - z_{10}, rc - z_{01}, rc - z_{00})$.
 \end{enumerate}
 \end{theorem}
 \begin{proof}
-Part~(1) holds because $i \mapsto 2i + a$ and $j \mapsto 2j + b$ preserve order. In any sorted binary vector of length $2c$, the even positions hold at least as many $0$s as the odd positions and at most $1$ more; summing over $r$ rows gives the first two inequalities of~(2), and transposing $M$ gives the other two. Part~(3) follows from~(2) since $z_{11} \le z_{01} = 0$, $z_{00} \le z_{01} + r = r$, and $z_{10} \le z_{11} + r = r$. Part~(4) holds because reversing both indices reverses $\le$ while complementing flips $0$ and $1$.
+Part~(1) holds because $i \mapsto 2i + a$ and $j \mapsto 2j + b$ preserve order. In any sorted binary vector of length $2c$, the even positions hold at least as many $0$s as the odd positions and at most $1$ more; summing over $r$ rows gives the first two inequalities of~(2), and transposing $M$ gives the other two. Part~(3) holds because reversing both indices reverses $\le$ while complementing flips $0$ and $1$.
 \end{proof}
 
 \begin{figure}[t]
 \centering
-\begin{subfigure}[t]{0.46\linewidth}
+\begin{subfigure}[t]{0.42\linewidth}
 \centering
-\begin{tikzpicture}[scale=0.52, >=Latex]
+\begin{tikzpicture}[scale=0.53, >=Latex]
 \def\rowzeros{7,6,5,4,3,2,1,0}
 \foreach \r [count=\ri from 0] in \rowzeros {
   \foreach \c in {0,...,7} {
@@ -364,53 +184,79 @@ Part~(1) holds because $i \mapsto 2i + a$ and $j \mapsto 2j + b$ preserve order.
   \node[font=\scriptsize, anchor=east] at (-0.20, 7 - 2*\i) {$i{=}\i$};
 }
 \end{tikzpicture}
-\subcaption{Extremal $8 \times 8$ staircase ($r{=}c{=}4$): \textcolor{NavyBlue}{$z_{00}{=}10$}, \textcolor{TealBlue!85!black}{$z_{01}{=}6$}, \textcolor{BurntOrange!90!black}{$z_{10}{=}6$}, \textcolor{BrickRed!85!black}{$z_{11}{=}6$}, $\Delta{=}4$, saturating $\binom{4}{2}{=}6$.}
+\subcaption{Extremal $8 \times 8$ staircase ($r{=}c{=}4$): \textcolor{NavyBlue}{$z_{00}{=}10$}, \textcolor{TealBlue!85!black}{$z_{01}{=}6$}, \textcolor{BurntOrange!90!black}{$z_{10}{=}6$}, \textcolor{BrickRed!85!black}{$z_{11}{=}6$}, $\Delta{=}4$, saturating $\binom{4}{2}{=}6$ on both sides.}
 \label{fig:young-staircase}
 \end{subfigure}\hfill
-\begin{subfigure}[t]{0.51\linewidth}
+\begin{subfigure}[t]{0.54\linewidth}
 \centering
-\begin{tikzpicture}[scale=0.52, >=Latex]
-% 4 columns: z00, z10, z01, z11 (y in [1.4, 7.8])
-\draw[fill=NavyBlue!16, draw=NavyBlue!85!black, thick] (0.0, 3.0) rectangle (1.15, 7.6);
-\draw[fill=BurntOrange!16, draw=BurntOrange!85!black, thick] (2.05, 3.9) rectangle (3.20, 7.6);
-\draw[fill=TealBlue!16, draw=TealBlue!85!black, thick] (4.85, 4.5) rectangle (6.00, 7.6);
-\draw[fill=BrickRed!18, draw=BrickRed!85!black, thick] (6.90, 5.6) rectangle (8.05, 7.6);
+\begin{tikzpicture}
+\begin{axis}[
+    width=\linewidth,
+    height=5.9cm,
+    xlabel={Parity imbalance $\Delta$},
+    ylabel={Corner count $z_{11}$},
+    xmin=-8.6, xmax=8.6,
+    ymin=0, ymax=66,
+    xtick={-8,-6,-4,-2,0,2,4,6,8},
+    ytick={0,16,32,48,64},
+    grid=major,
+    grid style={black!8},
+    label style={font=\footnotesize},
+    tick label style={font=\scriptsize},
+    axis line style={black!65}
+]
+% Quadratic 2-core cut region below lower parabola (above linear corner line)
+\addplot[draw=none, fill=BrickRed!22] coordinates {
+  (-8,0) (-7,0) (-6,0) (-5,0) (-4,0) (-3,0) (-2,0) (-1,0)
+  (0,0) (1,0) (2,1) (3,2) (4,3) (5,4) (6,5) (7,6) (8,7)
+  (8,28) (7,21) (6,15) (5,10) (4,6) (3,3) (2,1) (1,0)
+  (0,0) (-1,0) (-2,1) (-3,3) (-4,6) (-5,10) (-6,15) (-7,21) (-8,28)
+} -- cycle;
 
-\draw[fill=black!4, draw=black!45] (0.0, 1.4) rectangle (1.15, 3.0);
-\draw[fill=black!4, draw=black!45] (2.05, 1.4) rectangle (3.20, 3.9);
-\draw[fill=black!4, draw=black!45] (4.85, 1.4) rectangle (6.00, 4.5);
-\draw[fill=black!4, draw=black!45] (6.90, 1.4) rectangle (8.05, 5.6);
+% Linear-corner cut wedge (0 <= z11 <= Delta - 1 for Delta >= 1)
+\addplot[draw=none, fill=BurntOrange!26] coordinates {
+  (1,0) (8,0) (8,7) (1,0)
+} -- cycle;
 
-\node[font=\scriptsize] at (0.575, 8.15) {$z_{00}$};
-\node[font=\scriptsize] at (2.625, 8.15) {$z_{10}$};
-\node[font=\scriptsize] at (5.425, 8.15) {$z_{01}$};
-\node[font=\scriptsize] at (7.475, 8.15) {$z_{11}$};
-\node[font=\scriptsize, text=black!65] at (0.575, 5.3) {$0$s};
-\node[font=\scriptsize, text=black!65] at (7.475, 6.6) {$0$s};
-\node[font=\scriptsize, text=black!45] at (7.475, 3.5) {$1$s};
+% Reachable 2-core lens between lower and upper parabolas
+\addplot[draw=none, fill=NavyBlue!11] coordinates {
+  (-8,28) (-7,21) (-6,15) (-5,10) (-4,6) (-3,3) (-2,1) (-1,0)
+  (0,0) (1,0) (2,1) (3,3) (4,6) (5,10) (6,15) (7,21) (8,28)
+  (7,36) (6,43) (5,49) (4,54) (3,58) (2,61) (1,63) (0,64)
+  (-1,63) (-2,61) (-3,58) (-4,54) (-5,49) (-6,43) (-7,36) (-8,28)
+} -- cycle;
 
-% Clean (1,1) comparator between col 1 and col 2 with generous gap
-\draw[<->, very thick, black!78, shorten >=2pt, shorten <=2pt] (3.22, 5.75) --
-  node[midway, above=3pt, font=\scriptsize] {$(1,1)$} (4.83, 5.75);
+\addplot[black!45, densely dotted, semithick] coordinates {(-8,56) (0,64) (8,56)};
+\addplot[BurntOrange!90!black, dashed, thick] coordinates {(1,0) (8,7)};
+\addplot[NavyBlue, very thick] coordinates {
+  (-8,28) (-7,21) (-6,15) (-5,10) (-4,6) (-3,3) (-2,1) (-1,0)
+  (0,0) (1,0) (2,1) (3,3) (4,6) (5,10) (6,15) (7,21) (8,28)
+};
+\addplot[NavyBlue, thick] coordinates {
+  (-8,28) (-7,36) (-6,43) (-5,49) (-4,54) (-3,58) (-2,61) (-1,63)
+  (0,64) (1,63) (2,61) (3,58) (4,54) (5,49) (6,43) (7,36) (8,28)
+};
+\addplot[only marks, mark=*, mark size=1.8pt, NavyBlue] coordinates {(-8,28) (8,28)};
 
-% Clean external bus for (3, 4d-3) routed below all four bars with zero overlap
-\draw[<->, very thick, Plum!85!black, rounded corners=7pt]
-  (8.05, 5.1) -- (8.75, 5.1) -- (8.75, 0.35) -- (-0.65, 0.35) -- (-0.65, 3.35) -- (0.0, 3.35);
-\node[font=\scriptsize, text=Plum!85!black, fill=white, inner sep=2pt] at (4.05, 0.35) {$(3,\, 4d{-}3)$};
-
-% Skew bracket on the far right
-\draw[|<->|, thin, black!65] (9.45, 5.6) -- node[right=2pt, font=\scriptsize] {$\le 2d \to d$} (9.45, 3.0);
+\node[font=\scriptsize\bfseries, text=NavyBlue] at (axis cs:0,33.5) {Reachable $\mathcal{R}(16,16)$};
+\node[font=\tiny, text=NavyBlue!85!black] at (axis cs:0,27.0) {$24{,}968$ tuples};
+\node[font=\tiny, text=black!65, fill=white, inner sep=1pt, align=center] at (axis cs:-5.1,61.6) {Linear skew $64{-}|\Delta|$};
+\node[font=\tiny\bfseries, text=BrickRed!85!black, align=center] at (axis cs:-5.8,5.2) {$2$-core cut\\($|\Delta|{\ge}3$)};
+\node[font=\tiny, text=BurntOrange!90!black] at (axis cs:5.7,1.5) {Lin.\ corner};
+\node[font=\tiny, text=NavyBlue] at (axis cs:5.8,28.0) {$(8,28)$};
+\node[font=\tiny, text=NavyBlue] at (axis cs:-5.7,28.0) {$(-8,28)$};
+\end{axis}
 \end{tikzpicture}
-\subcaption{Diagonal-clamp step on a $Q_2$ skew-$d$ profile: $(3, 4d{-}3)$ clamps $z'_{00} - z'_{11} \le d$, and $(1, 1)$ orders $z_{10}, z_{01}$ for $F(4, d)$.}
-\label{fig:young-clamp}
+\subcaption{Projection of $\mathcal{R}(16,16)$ onto $(\Delta, z_{11})$. The shaded \textcolor{BrickRed!85!black}{quadratic cut} ($|\Delta| \ge 3$) hosts the $556$ pure-quadratic failures of our $835$-gate merger.}
+\label{fig:twocore-parabola}
 \end{subfigure}
-\caption{Parity quarter-splitting of a binary Young diagram. (a)~An extremal $8 \times 8$ staircase saturates the Quadratic Parity-Corner Inequality (\Cref{thm:parity-corner}) on both sides: $\Delta = 4$ forces at least $\binom{4}{2} = 6$ zeros in $M_{11}$ and $6$ ones in $M_{00}$. (b)~The diagonal-clamp layer $(3, 4d-3)$ followed by $(1,1)$ reduces any $Q_2$ skew-$d$ quadrant profile to a monotone $F(4, d)$ profile (\Cref{thm:diag-clamp}).}
-\label{fig:young}
+\caption{Littlewood $2$-core geometry of parity-split binary Young diagrams.}
+\label{fig:twocore-geom}
 \end{figure}
 
-Linear skew inequalities alone miss a sharp quadratic obstruction on the parity imbalance $\Delta = (z_{00} + z_{11}) - (z_{01} + z_{10})$, whose contrapositive Van Voorhis~\cite[p.~926, Conclusions~(1)]{vanvoorhis1974} stated without proof. The geometric reason is transparent when we color the $0$-entries of $M$ like a checkerboard by $(i + j) \bmod 2$: then $M_{00}$ and $M_{11}$ are the even-colored cells, $M_{01}$ and $M_{10}$ are the odd-colored cells, and $\Delta$ is simply the signed excess of even over odd cells in the Ferrers diagram $\lambda$ of zeros. Removing any $2$-cell domino ($2$-rim-hook) from the boundary removes one cell of each color, leaving $\Delta$ unchanged while shrinking $\lambda$ until only its unique staircase $2$-core $\delta_k = (k, k-1, \dots, 1)$ remains ($k = 2|\Delta| - 1$ for $\Delta > 0$, or $k = 2|\Delta|$ for $\Delta < 0$). That staircase alone already forces $\binom{|\Delta|}{2}$ zeros into $M_{11}$ (\Cref{fig:young-staircase}), and applying the same argument to the rotated $1$-diagram $M^*$ forces $\binom{|\Delta|}{2}$ ones into $M_{00}$.
+Linear skew inequalities alone miss a sharp quadratic obstruction on the parity imbalance $\Delta = (z_{00} + z_{11}) - (z_{01} + z_{10})$, whose contrapositive Van Voorhis~\cite[p.~926, Conclusions~(1)]{vanvoorhis1974} stated without proof. Coloring the $0$-entries of $M$ like a checkerboard by $(i + j) \bmod 2$ makes $M_{00}, M_{11}$ the even-colored cells and $M_{01}, M_{10}$ the odd-colored cells, so $\Delta$ is the signed excess of even over odd cells in the Ferrers diagram $\lambda$ of zeros. Removing any $2$-cell domino ($2$-rim-hook) from the boundary removes one cell of each color, leaving $\Delta$ invariant while shrinking $\lambda$ until only its unique triangular staircase $2$-core $\delta_k = (k, k-1, \dots, 1)$ remains ($k = 2|\Delta| - 1$ for $\Delta > 0$, or $k = 2|\Delta|$ for $\Delta < 0$). That staircase alone forces $\binom{|\Delta|}{2}$ zeros into $M_{11}$ (\Cref{fig:young-staircase}), and applying the same argument to the rotated $1$-diagram $M^*$ forces $\binom{|\Delta|}{2}$ ones into $M_{00}$.
 
-Below we give a self-contained elementary proof via row-pair parities (mirroring our Lean~4 formalization) without invoking general partition-core machinery.
+Below we give an elementary, self-contained proof via row-pair parities (mirroring our Lean~4 proof) without invoking general partition-core machinery.
 
 \begin{theorem}[Quadratic parity-corner inequality]
 \label{thm:parity-corner}
@@ -447,16 +293,23 @@ Similarly, $2q_{i_u} \ge 2p_{i_u} \ge 2q_{i_v} + 1$ forces $q_{i_u} \ge q_{i_v} 
 When $\Delta < 0$, let $j_1 < j_2 < \dots < j_m$ be the negative indices ($a_{j_u} = 0$, $b_{j_u} = 1$), so $m \ge |\Delta|$. For $j_u < j_v$, the even integer $2q_{j_u} = \ell_{2j_u} \ge \ell_{2j_u+1} = 2p_{j_u} + 1$ forces $q_{j_u} \ge p_{j_u} + 1$, while $2p_{j_u} + 1 \ge \ell_{2j_v} = 2q_{j_v}$ gives $p_{j_u} \ge q_{j_v}$. Combining both yields $q_{j_u} \ge p_{j_u} + 1 \ge q_{j_v} + 1$ and $p_{j_u} \ge q_{j_v} \ge p_{j_v} + 1$. Thus both sequences $p_{j_1} > \dots > p_{j_m} \ge 0$ and $c \ge q_{j_1} > \dots > q_{j_m}$ are strictly decreasing, again yielding $z_{11} \ge \binom{m}{2}$ and $rc - z_{00} \ge \binom{m}{2} \ge \frac{|\Delta|(|\Delta| - 1)}{2}$.
 \end{proof}
 
-\begin{remark}[Connection to Littlewood $2$-cores and BG-rank]
+\begin{remark}[Littlewood $2$-cores, BG-rank, and linear corner bounds]
 \label{rem:2core}
-In partition theory~\cite{littlewood1951,jameskerber1981,garvan1990,macdonald1995,stanley1999,berkovich2006}, the signed checkerboard excess $\Delta$ equals twice the \emph{BG-rank} of Berkovich and Garvan~\cite{berkovich2006} (up to sign), and the staircase $\delta_k$ is the Littlewood $2$-core of $\lambda$. For comparator networks,~\eqref{eq:parity-corner} has a direct physical meaning: large parity imbalance $|\Delta|$ cannot occur when $M_{11}$ is nearly empty or $M_{00}$ is nearly full, so the worst-case skews between the four quadrants never appear near the top or bottom boundaries of the $4rc$-wire array.
+In partition theory~\cite{littlewood1951,jameskerber1981,garvan1990,macdonald1995,stanley1999,berkovich2006}, the signed checkerboard excess $\Delta$ equals twice the \emph{BG-rank} of Berkovich and Garvan~\cite{berkovich2006} (up to sign), and the staircase $\delta_k$ is the Littlewood $2$-core of $\lambda$. Since $2|\Delta| \le |\Delta|(|\Delta| - 1) + 2$, \eqref{eq:parity-corner} immediately implies the linear corner inequalities
+\begin{equation}
+\label{eq:linear-corner}
+z_{00} \le z_{01} + z_{10} + 1
+\qquad \text{and} \qquad
+rc - z_{11} \le (rc - z_{01}) + (rc - z_{10}) + 1,
+\end{equation}
+which are Eqs.~(9)--(10) of Van Voorhis~\cite{vanvoorhis1974}. For $|\Delta| \ge 3$, \eqref{eq:parity-corner} is strictly stronger than~\eqref{eq:linear-corner} (\Cref{fig:twocore-parabola}).
 \end{remark}
 
-As \Cref{fig:young-staircase} illustrates, \Cref{thm:parity-corner} is tight for every $|\Delta| \le \min(r, c)$: the diagonal staircase with $\ell_t = 2d - 1 - t$ attains $|\Delta| = d$ and $z_{11} = rc - z_{00} = \binom{d}{2}$. On $16 \times 16$ ($r = c = 8$), the four linear skew inequalities of \Cref{thm:young-split}(2) admit $27{,}873$ integer $4$-tuples $(z_{00}, z_{01}, z_{10}, z_{11})$, while exact dynamic programming along the lattice boundary shows that among all $\binom{32}{16} = 601{,}080{,}390$ Young diagrams, $24{,}968$ distinct $4$-tuples are reachable. Adding \Cref{thm:parity-corner} alone cuts the polytope from $27{,}873$ down to $25{,}017$ tuples, eliminating $98.3\%$ of unreachable corner states. The remaining $49$-tuple gap is closed completely by a single additional linear constraint, yielding an \emph{exact necessary and sufficient} characterization for all grid dimensions $r, c \ge 1$.
+Adding a single diagonal-chain inequality to \Cref{thm:young-split}(2) and \Cref{thm:parity-corner} closes the characterization completely for all dimensions $r, c \ge 1$.
 
 \begin{theorem}[Exact characterization of reachable quadrant tuples $\mathcal{R}(2r, 2c)$]
 \label{thm:exact-iff}
-Let $r, c \ge 1$ and let $(z_{00}, z_{01}, z_{10}, z_{11}) \in \N^4$ with $\Delta = (z_{00} + z_{11}) - (z_{01} + z_{10})$. There exists a $2r \times 2c$ binary Young diagram realizing $(z_{00}, z_{01}, z_{10}, z_{11})$ if and only if:
+Let $r, c \ge 1$ and let $(z_{00}, z_{01}, z_{10}, z_{11}) \in \N^4$ with $\Delta = (z_{00} + z_{11}) - (z_{01} + z_{10})$. Then $(z_{00}, z_{01}, z_{10}, z_{11}) \in \mathcal{R}(2r, 2c)$ if and only if:
 \begin{enumerate}[label=(\arabic*),leftmargin=2em,itemsep=1pt]
 \item (Linear skew bounds) $z_{11} \le z_{01}, z_{10} \le z_{00} \le rc$, $z_{00} - z_{01}, z_{10} - z_{11} \le r$, and $z_{00} - z_{10}, z_{01} - z_{11} \le c$;
 \item (Diagonal chain bound) $z_{00} - z_{11} \le r + c - 1$;
@@ -464,9 +317,9 @@ Let $r, c \ge 1$ and let $(z_{00}, z_{01}, z_{10}, z_{11}) \in \N^4$ with $\Delt
 \end{enumerate}
 \end{theorem}
 \begin{proof}
-For necessity of~(2), suppose for contradiction that $z_{00} - z_{11} = r + c$, which forces $z_{10} - z_{11} = r$ and $z_{00} - z_{10} = c$. The first equality requires every odd row $2i + 1$ ($0 \le i < r$) to have strictly more zeros in even columns than odd columns, so the last odd row $2r - 1$ must have $M(2r - 1, 0) = 0$. Monotonicity then forces the entire first column $M(t, 0) = 0$ ($0 \le t < 2r$), giving $r$ zeros in both even and odd rows of column $0$, contradicting $z_{00} - z_{10} = c$, which requires every even column to have strictly more zeros in even rows than odd rows. Necessity of~(1) and~(3) is given by \Cref{thm:young-split,thm:parity-corner}.
+For necessity of~(2), suppose for contradiction that $z_{00} - z_{11} = r + c$, forcing $z_{10} - z_{11} = r$ and $z_{00} - z_{10} = c$. The first equality requires every odd row $2i + 1$ ($0 \le i < r$) to have strictly more zeros in even columns than odd columns, so the last odd row $2r - 1$ satisfies $M(2r - 1, 0) = 0$. Monotonicity then forces the entire first column $M(t, 0) = 0$ ($0 \le t < 2r$), giving $r$ zeros in both even and odd rows of column $0$, contradicting $z_{00} - z_{10} = c$, which requires every even column to have strictly more zeros in even rows than odd rows. Necessity of~(1) and~(3) is given by \Cref{thm:young-split,thm:parity-corner}.
 
-For sufficiency, by $180^\circ$ duality (\Cref{thm:young-split}(4)) we may assume $\Delta \ge 0$. Set $a = z_{00} - z_{01}$, $b = z_{10} - z_{11}$, $\Delta = a - b \ge 0$, and $q = z_{01} - z_{11}$. Note that $q + \Delta = z_{00} - z_{10} \le c$ by~(1), so $H := c - \Delta \ge q \ge 0$.
+For sufficiency, by $180^\circ$ duality (\Cref{thm:young-split}(3)) we may assume $\Delta \ge 0$. Set $a = z_{00} - z_{01}$, $b = z_{10} - z_{11}$, $\Delta = a - b \ge 0$, and $q = z_{01} - z_{11}$. Note that $q + \Delta = z_{00} - z_{10} \le c$ by~(1), so $H := c - \Delta \ge q \ge 0$.
 
 Assume first that $\Delta \ge 1$. Write the $2r$ row lengths as $\ell_k = 2x_k + e_k$ ($e_k \in \{0, 1\}$), choosing $r$ row-parity pairs $(e_{2i}, e_{2i+1})$ consisting of $\Delta$ pairs $(1, 0)$, $b$ pairs $(1, 1)$, and $r - a$ pairs $(0, 0)$. For any ordering of these $r$ pairs, monotonicity of $\ell$ forces a unique minimal staircase $x^{\min}_k$ that drops by $1$ after each $(1, 0)$ pair, with maximum height $\Delta$ and zero drop inside each pair ($x^{\min}_{2i} = x^{\min}_{2i+1}$). Setting $x_k = x^{\min}_k + y_k$ with a non-increasing \emph{headroom} sequence $y_k \in [0, H]$ satisfying $\sum_{i=0}^{r-1}(y_{2i} - y_{2i+1}) = q$ yields a valid Young diagram realizing $(z_{00}, z_{01}, z_{10}, z_{11})$ whenever the odd-row headroom sum $\sum_{i=0}^{r-1} y_{2i+1} = z_{11} - \sum_{i=0}^{r-1} x^{\min}_{2i+1}$ lies in $[0, rH - q]$.
 
@@ -480,190 +333,80 @@ Because $z_{11} + a + q = z_{00}$, the achievable range for $z_{11}$ is the enti
 Finally, when $\Delta = 0$ (so $a = b$), the same headroom construction uses $b$ pairs $(1, 1)$ and $r - b$ pairs $(0, 0)$ whenever $q < c$; if $q = c$, then condition~(2) gives $b + c = z_{00} - z_{11} \le r + c - 1$, so $b \le r - 1$, allowing one $(0, 0)$ pair to be replaced by $(0, 1)$ to absorb the extra drop.
 \end{proof}
 
-Summing the lattice points of \Cref{thm:exact-iff} on square grids $2r \times 2r$ yields the exact degree-$5$ polynomial
-\[
-|\mathcal{R}(2r, 2r)| = \frac{r(18r^4 + 35r^3 + 30r^2 - 5r + 102)}{30}
-\qquad (r \ge 1),
-\]
-giving $|\mathcal{R}(4, 4)| = 62$, $|\mathcal{R}(8, 8)| = 944$, and $|\mathcal{R}(16, 16)| = 24{,}968$. Because the linear skew polytope $\mathcal{L}(2r, 2r)$ grows as $\frac{2}{3}r^5 + O(r^4)$ while $|\mathcal{R}(2r, 2r)| = \frac{3}{5}r^5 + O(r^4)$, the quadratic $2$-core law removes an asymptotic fraction $1 - \frac{3/5}{2/3} = \frac{1}{10}$ of the $4$-dimensional polytope volume for all $r$.
-
-Before exploiting these corner constraints at $16 \times 16$, we show that even purely periodic four-quadrant merging can be improved for every power-of-two grid $2d \times 2d$, and further pruned analytically using the linear corner corollary of \Cref{thm:parity-corner}: since $2|\Delta| \le |\Delta|(|\Delta| - 1) + 2$,~\eqref{eq:parity-corner} immediately implies
-\begin{equation}
-\label{eq:linear-corner}
-z_{00} \le z_{01} + z_{10} + 1
-\qquad \text{and} \qquad
-rc - z_{11} \le (rc - z_{01}) + (rc - z_{10}) + 1.
-\end{equation}
-When $r = c = d$, interleaving the four sorted quadrants in column order $(z_0, z_1, z_2, z_3) = (z_{00}, z_{10}, z_{01}, z_{11})$ gives a four-column profile on $R$ rows with $z_0 \le R$ and $0 \le z_0 - z_1,\, z_0 - z_2,\, z_1 - z_3,\, z_2 - z_3 \le d$. We call this a \emph{$Q_2$ skew-$d$ profile}: its extreme columns differ by up to $2d$, while the two middle columns $z_1, z_2$ are unordered.
-
-\begin{theorem}[Diagonal-clamp periodic merger and analytic dead-gate pruning]
-\label{thm:diag-clamp}
-Let $d \ge 1$ and let $f_4$ be a valid periodic $F(4, d)$ template.
-\begin{enumerate}[label=(\arabic*),leftmargin=2em,itemsep=2pt]
-\item \emph{Unpruned periodic merger.} The template $\mathcal{D}_d(f_4) = [(3, 4d - 3),\, (1, 1)] \mathbin{\Vert} f_4$ sorts every four-column $Q_2$ skew-$d$ profile on any $R \in \N$ rows, with slope $2 + |f_4|$ and shift sum $\sigma_4(\mathcal{D}_d(f_4)) = d + \sigma_4(f_4)$. For every power of two $d = 2^k$ ($k \ge 2$), taking $f_4$ to be our promoted $F(4, d)$ template achieves the same slope $4k + 2$ as the classical two-step merge $2 F(2, d) + F(2, 2d)$ while strictly exceeding its shift sum $4d - 3$.
-\item \emph{Analytic corner dead-gate pruning.} Let $\Prune_{\mathrm{corner}}(R, f_4)$ delete from $\Inst(4, R, f_4)$ the first $\delta_4(\gamma)$ copies of every gate with $u = 1$ and $(u + s) \bmod 4 = 0$, the last $\delta_4(\gamma)$ copies of every gate with $u = 3$ and $(u + s) \bmod 4 = 2$, and the two endpoint copies $k \in \{0, R - 1\}$ of $(1, 1)$. For every power of two $d = 2^k$ ($k \ge 1$) and every $2d \times 2d$ binary Young diagram (more generally, every $Q_2$ skew-$d$ profile satisfying~\eqref{eq:linear-corner}), the pruned network $[(3, 4d-3), (1,1)] \mathbin{\Vert} \Prune_{\mathrm{corner}}(R, f_4)$ remains globally valid and removes exactly
-\[
-\Delta_{\mathrm{dead}}(d) =
-\begin{cases}
-\frac{2}{3}(d - 1) & \text{if } k \text{ is even},\\[2pt]
-\frac{2d + 2}{3} & \text{if } k \text{ is odd}
-\end{cases}
-\]
-provably dead comparators (for $R \ge d$). Combined with~(1), total search-free savings over classical $2 F(2, d) + F(2, 2d)$ reach $\frac{4}{3}(d - 1)$ (even $k$) and $\frac{4d - 2}{3}$ (odd $k$).
-\end{enumerate}
-\end{theorem}
+\begin{corollary}[Exact lattice-point count and asymptotic $1/10$ volume cut]
+\label{cor:enum}
+Let $\mathcal{L}(2r, 2r) \subseteq \N^4$ denote the lattice points satisfying only the linear skew bounds~\Cref{thm:exact-iff}(1) on a square $2r \times 2r$ grid ($r \ge 1$). Then
+\begin{align*}
+|\mathcal{L}(2r, 2r)| &= \frac{(r + 1)(2r^2 + 4r + 3)(r^2 - r + 1)}{3} = \frac{2}{3}r^5 + O(r^4),\\
+|\mathcal{R}(2r, 2r)| &= \frac{r(18r^4 + 35r^3 + 30r^2 - 5r + 102)}{30} = \frac{3}{5}r^5 + O(r^4).
+\end{align*}
+In particular, the diagonal-chain bound removes exactly $(r - 1)^2$ tuples, while the quadratic $2$-core bound removes exactly $2\sum_{D=1}^{r}(r - D + 1)^2 D(D - 1) = \frac{1}{15}r^5 + O(r^4)$ tuples, cutting an asymptotic fraction $1 - \frac{3/5}{2/3} = \frac{1}{10}$ of the $4$-dimensional polytope volume for all $r$.
+\end{corollary}
 \begin{proof}
-For~(1), the gate $(3, 4d - 3)$ pairs wire $4k + 3$ with wire $4(k + d)$ for $0 \le k < R - d$ and has row shift $\delta_4(3, 4d - 3) = d$ (\Cref{fig:young-clamp}). Because these pairs are wire-disjoint across $k$, the layer maps $(z_0, z_1, z_2, z_3)$ to $(z'_0, z_1, z_2, z'_3)$ with $z'_0 = \min(z_0, z_3 + d)$ and $z'_3 = \max(z_3, z_0 - d)$. The sum $z'_0 + z'_3 = z_0 + z_3$ is preserved, $z'_0 - z'_3 \le d$, and the $Q_2$ inequalities ensure $z'_3 \le z_1, z_2 \le z'_0$. Next, $(1, 1)$ has row shift $0$ and orders columns $1$ and $2$ within each row, producing a monotone profile $(z'_0, \max(z_1, z_2), \min(z_1, z_2), z'_3)$ of skew at most $d$ with unchanged total zero-count. Applying $f_4$ completes the sort. Comparing $\sigma_4(\mathcal{D}_d(f_4))$ to $4d - 3$ gives $\frac{14}{3}4^m - \frac{11}{3} > 4 \cdot 4^m - 3$ for $d = 4^m$ and $\frac{28}{3}4^m - \frac{13}{3} > 8 \cdot 4^m - 3$ for $d = 2 \cdot 4^m$.
-
-For~(2), after $(3, 4d - 3)$ and $(1, 1)$, the monotone profile $z''$ still satisfies the corner invariants
-\[
-z''_0 \le 2 z''_1 + 1
-\qquad \text{and} \qquad
-2 z''_2 \le R + z''_3 + 1,
-\]
-because $z''_0 \le z_0 \le z_1 + z_2 + 1 \le 2\max(z_1, z_2) + 1$ and symmetrically at the bottom. Crucially, both invariants are preserved by residue-class slicing and reassembly in \Cref{thm:row-stride}: for every residue class $t < d_2$, $\lceil (z''_0 - t)/d_2 \rceil \le 2\lceil (z''_1 - t)/d_2 \rceil + 1$, and after sorting each class the reassembled totals $z'''_c = \sum_t \lceil (Z_t - c)/4 \rceil$ again satisfy $z'''_0 \le 2z'''_1 + 1$ and $2z'''_2 \le R + z'''_3 + 1$.
-
-Why does this invariant kill boundary comparators? Consider the base gate $(1, 3)$ in $F(4, 4)$, whose $k = 0$ copy is the comparator $(1, 4)$ connecting row $0$ of column $1$ to row $1$ of column $0$. Gate $(1, 4)$ can swap only if wire $1$ holds $1$ (meaning $z''_1 = 0$) while wire $4$ holds $0$ (meaning $z''_0 \ge 2$). That contradicts $z''_0 \le 2z''_1 + 1$, so $(1, 4)$ is an unconditional no-op on every corner profile. By $180^\circ$ duality, the last copy $(4R - 5, 4R - 2)$ of $(3, 3)$ is likewise a no-op, and the identical argument kills $(1, 2)$ and $(4R - 3, 4R - 2)$ in $F(4, 2)$. Because lifting multiplies each gate's $\delta_4$ by $d_2$ and commutes with $\Prune_{\mathrm{corner}}$, induction on $m$ yields global validity and
-\[
-\Delta_{\mathrm{dead}}(4^m) = 2\sum_{j=0}^{m-1} 4^j = \frac{2}{3}(4^m - 1),
-\qquad
-\Delta_{\mathrm{dead}}(2 \cdot 4^m) = 2\Delta_{\mathrm{dead}}(4^m) + 2 = \frac{2(2 \cdot 4^m) + 2}{3}. \qedhere
-\]
+Parameterize $(z_{00}, z_{01}, z_{10}, z_{11})$ by $(a, b, q, z_{11})$ with $a = z_{00} - z_{01}$, $b = z_{10} - z_{11}$, $q = z_{01} - z_{11}$, and $\Delta = a - b$. For fixed $\Delta = D \ge 1$, the linear skew bounds~\Cref{thm:exact-iff}(1) are $b, q \in \{0, \dots, r - D\}$ and $0 \le z_{11} \le r^2 - (a + q)$, where $a + q = D + b + q \le 2r - D \le 2r - 1$, so~\Cref{thm:exact-iff}(2) holds automatically. Moreover, $a + q + D(D - 1) \le 2r + D^2 - 2D = r^2 - (r - D)(r + D - 2) \le r^2$, so the $2$-core interval $\bigl[\binom{D}{2},\, r^2 - (a + q) - \binom{D}{2}\bigr]$ for $z_{11}$ is always nonempty and removes exactly $D(D - 1)$ values of $z_{11}$ for each of the $(r - D + 1)^2$ pairs $(b, q)$. Because the average of $a + q$ over $\{0, \dots, r - D\}^2$ is $D + \frac{r-D}{2} + \frac{r-D}{2} = r$, summing the interval length $r^2 + 1 - (a + q)$ over $(b, q)$ gives $(r - D + 1)^2 (r^2 - r + 1)$ before the $2$-core cut. By $\Delta \leftrightarrow -\Delta$ symmetry (\Cref{thm:young-split}(3)), the same holds for $\Delta = -D$. At $\Delta = 0$, $(b, q) \in \{0, \dots, r\}^2$ gives $(r + 1)^2 (r^2 - r + 1)$ tuples in $\mathcal{L}(2r, 2r)$, of which only $b = q = r$ violates $a + q \le 2r - 1$, removing $(r - 1)^2$ values of $z_{11}$. Summing over $D$ gives
+\begin{align*}
+|\mathcal{L}(2r, 2r)| &= \Bigl((r + 1)^2 + 2\sum_{D=1}^{r}(r - D + 1)^2\Bigr)(r^2 - r + 1),\\
+|\mathcal{R}(2r, 2r)| &= |\mathcal{L}(2r, 2r)| - (r - 1)^2 - 2\sum_{D=1}^{r}(r - D + 1)^2 D(D - 1),
+\end{align*}
+and standard power sums evaluate both expressions to the stated polynomials.
 \end{proof}
 
-In particular, \Cref{thm:diag-clamp} lowers the search-free four-quadrant comparator count on $16 \times 16$ ($d = 8$) from $867$ (classical two-step) to $863$ (unpruned diagonal clamp) to $857$ (corner-pruned diagonal clamp, $-10$ gates with zero SAT search), and on $32 \times 32$ ($d = 16$) from $1{,}779$ to $1{,}759$ ($-20$ gates).
+Evaluating \Cref{cor:enum} gives $|\mathcal{R}(4, 4)| = 52$, $|\mathcal{R}(8, 8)| = 988$, and $|\mathcal{R}(16, 16)| = 24{,}968$. On $16 \times 16$ ($r = 8$), the linear skew polytope contains $|\mathcal{L}(16, 16)| = 27{,}873$ tuples; the quadratic $2$-core bound~\eqref{eq:parity-corner} removes $2{,}856$ of the $2{,}905$ unreachable tuples ($98.3\%$), leaving $25{,}017$ tuples, and the diagonal-chain bound removes the remaining $(8 - 1)^2 = 49$ tuples.
+
+\section{The \texorpdfstring{$16 \times 16$}{16 x 16} Merger and \texorpdfstring{$S(256) \le 3{,}639$}{S(256) <= 3,639}}
+\label{sec:s256}
+
+We now specialize to $N = 256$ ($2r = 2c = 16$, quadrant size $64$) to build our sorting network in four stages (\Cref{fig:arch-256}):
+\begin{enumerate}[leftmargin=1.8em,itemsep=2pt]
+\item Sort each of the $16$ columns of length $16$ using Green's $60$-comparator network~\cite{green1972} ($16 \times 60 = 960$ gates, depth $10$).
+\item Sort each of the $16$ rows of length $16$ ($960$ gates, depth $10$). By Gale and Karp~\cite{galekarp1970}, sorting rows preserves column order, so the $16 \times 16$ matrix is now a binary Young diagram.
+\item Split into the four $8 \times 8$ parity quadrants $M_{00}, M_{01}, M_{10}, M_{11}$ and sort each using an $8 \times 8$ Young merger of size $221$ (matching Van Voorhis's~\cite{vanvoorhis1974} size $f(8, 8) = 221$ at depth $13$), costing $4 \times 221 = 884$ gates.
+\item Interleave the four sorted $64$-wire quadrants so wire $4t + q$ carries element $t$ of quadrant $q$, and merge them.
+\end{enumerate}
 
 \begin{figure}[t]
-\centering
-\begin{subfigure}[t]{0.50\linewidth}
-\centering
-\begin{tikzpicture}
-\begin{axis}[
-    width=\linewidth,
-    height=6.2cm,
-    xlabel={Parity imbalance $\Delta$},
-    ylabel={Corner count $z_{11}$},
-    xmin=-8.6, xmax=8.6,
-    ymin=0, ymax=66,
-    xtick={-8,-6,-4,-2,0,2,4,6,8},
-    ytick={0,16,32,48,64},
-    grid=major,
-    grid style={black!8},
-    label style={font=\footnotesize},
-    tick label style={font=\scriptsize},
-    axis line style={black!65}
-]
-% Shade quadratic 2-core cut region below lower parabola (above linear corner line)
-\addplot[draw=none, fill=BrickRed!22] coordinates {
-  (-8,0) (-7,0) (-6,0) (-5,0) (-4,0) (-3,0) (-2,0) (-1,0)
-  (0,0) (1,0) (2,1) (3,2) (4,3) (5,4) (6,5) (7,6) (8,7)
-  (8,28) (7,21) (6,15) (5,10) (4,6) (3,3) (2,1) (1,0)
-  (0,0) (-1,0) (-2,1) (-3,3) (-4,6) (-5,10) (-6,15) (-7,21) (-8,28)
-} -- cycle;
-
-% Shade linear-corner cut wedge (0 <= z11 <= Delta - 1 for Delta >= 1)
-\addplot[draw=none, fill=BurntOrange!26] coordinates {
-  (1,0) (8,0) (8,7) (1,0)
-} -- cycle;
-
-% Shade reachable 2-core lens between lower and upper parabolas
-\addplot[draw=none, fill=NavyBlue!11] coordinates {
-  (-8,28) (-7,21) (-6,15) (-5,10) (-4,6) (-3,3) (-2,1) (-1,0)
-  (0,0) (1,0) (2,1) (3,3) (4,6) (5,10) (6,15) (7,21) (8,28)
-  (7,36) (6,43) (5,49) (4,54) (3,58) (2,61) (1,63) (0,64)
-  (-1,63) (-2,61) (-3,58) (-4,54) (-5,49) (-6,43) (-7,36) (-8,28)
-} -- cycle;
-
-% Linear skew upper envelope z11 <= 64 - |Delta|
-\addplot[black!45, densely dotted, semithick] coordinates {(-8,56) (0,64) (8,56)};
-
-% Linear corner bound z11 >= Delta - 1 (for Delta >= 1)
-\addplot[BurntOrange!90!black, dashed, thick] coordinates {(1,0) (8,7)};
-
-% Lower 2-core parabola z11 = |Delta|(|Delta|-1)/2
-\addplot[NavyBlue, very thick] coordinates {
-  (-8,28) (-7,21) (-6,15) (-5,10) (-4,6) (-3,3) (-2,1) (-1,0)
-  (0,0) (1,0) (2,1) (3,3) (4,6) (5,10) (6,15) (7,21) (8,28)
-};
-
-% Upper dual 2-core parabola z11 = 64 - |Delta|(|Delta|+1)/2
-\addplot[NavyBlue, thick] coordinates {
-  (-8,28) (-7,36) (-6,43) (-5,49) (-4,54) (-3,58) (-2,61) (-1,63)
-  (0,64) (1,63) (2,61) (3,58) (4,54) (5,49) (6,43) (7,36) (8,28)
-};
-
-% Extremal staircase corners
-\addplot[only marks, mark=*, mark size=1.8pt, NavyBlue] coordinates {(-8,28) (8,28)};
-
-% Clean non-overlapping annotations
-\node[font=\scriptsize\bfseries, text=NavyBlue] at (axis cs:0,33.5) {Reachable $\mathcal{R}(16,16)$};
-\node[font=\tiny, text=NavyBlue!85!black] at (axis cs:0,27.0) {$24{,}968$ tuples};
-\node[font=\tiny, text=black!65, fill=white, inner sep=1pt, align=center] at (axis cs:-5.2,61.6) {Linear skew $64{-}|\Delta|$};
-\node[font=\tiny\bfseries, text=BrickRed!85!black, align=center] at (axis cs:-5.85,5.0) {$2$-core cut\\($|\Delta|{\ge}3$)};
-\node[font=\tiny, text=BurntOrange!90!black] at (axis cs:5.7,1.5) {Lin.\ corner};
-\node[font=\tiny, text=NavyBlue] at (axis cs:5.8,28.0) {$(8,28)$};
-\node[font=\tiny, text=NavyBlue] at (axis cs:-5.7,28.0) {$(-8,28)$};
-\end{axis}
-\end{tikzpicture}
-\subcaption{Projection of $\mathcal{R}(16,16)$ onto $(\Delta, z_{11})$. The shaded \textcolor{BrickRed!85!black}{quadratic cut} ($|\Delta| \ge 3$) hosts the $556$ pure-quadratic failures of the $835$-gate merger.}
-\label{fig:twocore-parabola}
-\end{subfigure}\hfill
-\begin{subfigure}[t]{0.47\linewidth}
 \centering
 \begin{tikzpicture}[
     >=Latex,
     stage/.style={rectangle, rounded corners=3.5pt, draw=NavyBlue!75!black, fill=NavyBlue!6,
-                  minimum width=4.65cm, minimum height=0.82cm, align=center, font=\scriptsize},
+                  minimum width=5.4cm, minimum height=0.78cm, align=center, font=\scriptsize},
     arr/.style={->, thick, black!65, shorten >=1.5pt, shorten <=1.5pt}
 ]
 \node[stage] (s1) at (0, 0)
-  {\textbf{Stage 1: 16 Column Sorts}\\$16 \times 60 = 960$ gates,\quad $D = 10$};
-\node[stage] (s2) at (0, -1.35)
-  {\textbf{Stage 2: 16 Row Sorts}\\$16 \times 60 = 960$ gates,\quad $D = 10$};
-\node[stage, draw=TealBlue!85!black, fill=TealBlue!8] (s3) at (0, -2.85)
-  {\textbf{Stage 3: 4 Quadrant Mergers}\\$4 \times 221 = 884$ gates,\quad $D = 13$};
-\node[stage, draw=BrickRed!85!black, fill=BrickRed!8] (s4) at (0, -4.25)
-  {\textbf{Stage 4: 4-Quad Corner Merge}\\$835$ gates,\quad $D = 10$};
+  {\textbf{Stage 1: 16 Column Sorts}\quad ($16 \times 60 = 960$ gates, $D = 10$)};
+\node[stage] (s2) at (0, -1.25)
+  {\textbf{Stage 2: 16 Row Sorts}\quad ($16 \times 60 = 960$ gates, $D = 10$)};
+\node[stage, draw=TealBlue!85!black, fill=TealBlue!8] (s3) at (0, -2.55)
+  {\textbf{Stage 3: 4 Quadrant Mergers}\quad ($4 \times 221 = 884$ gates, $D = 13$)};
+\node[stage, draw=BrickRed!85!black, fill=BrickRed!8] (s4) at (0, -3.85)
+  {\textbf{Stage 4: 4-Quad Corner Merge}\quad ($835$ gates, $D = 10$)};
 
 \draw[arr] (s1) -- (s2);
-\draw[arr] (s2) -- node[right=3pt, font=\tiny, text=black!70] {$16{\times}16$ Young (Gale--Karp)} (s3);
-\draw[arr] (s3) -- node[right=3pt, font=\tiny, text=black!70] {$4 \times 64$-wire parity split} (s4);
+\draw[arr] (s2) -- node[right=4pt, font=\tiny, text=black!70] {$16{\times}16$ Young diagram (Gale--Karp)} (s3);
+\draw[arr] (s3) -- node[right=4pt, font=\tiny, text=black!70] {$4 \times 64$-wire parity split ($\mathcal{R}(16,16)$)} (s4);
 
-% 2-layer wire-disjoint overlap brace on right of Stages 3-4
 \draw[decorate, decoration={brace, amplitude=4.5pt}, BrickRed!85!black, thick]
-  (2.48, -2.55) -- (2.48, -4.55)
-  node[midway, right=5pt, align=left, font=\tiny\bfseries, text=BrickRed!85!black]
+  (2.90, -2.25) -- (2.90, -4.15)
+  node[midway, right=6pt, align=left, font=\tiny\bfseries, text=BrickRed!85!black]
   {$-2$ layers\\wire-disjoint\\overlap};
 
-% Summary banner
 \node[rectangle, rounded corners=3pt, draw=black!40, fill=black!4,
-      minimum width=4.65cm, inner sep=4pt, font=\scriptsize, align=center]
-  at (0, -5.40) {\textbf{Total: $L = 3{,}639$,\quad $D = 41$} \;\;($f(16,16) = 1{,}719$)};
+      minimum width=5.4cm, inner sep=4pt, font=\scriptsize, align=center]
+  at (0, -4.90) {\textbf{Total: $L = 3{,}639$ comparators,\quad $D = 41$}\;\; ($f(16,16) = 1{,}719$)};
 \end{tikzpicture}
-\subcaption{Four-stage $16 \times 16 \to N = 256$ pipeline. Two layers of Stage~4 overlap on disjoint wires with Stage~3, giving $D = 10{+}10{+}13{+}10{-}2 = 41$.}
+\caption{Four-stage $16 \times 16 \to N = 256$ sorting network architecture. Two layers of Stage~4 overlap on disjoint wires with the final two layers of Stage~3, giving parallel depth $10 + 10 + 13 + 10 - 2 = 41$.}
 \label{fig:arch-256}
-\end{subfigure}
-\caption{Geometric mechanism and four-stage architecture behind $S(256) \le 3{,}639$.}
-\label{fig:twocore-arch}
 \end{figure}
 
-We now specialize to $N = 256$ ($2r = 2c = 16$, $R = 64$) to build our main sorting network in four stages (\Cref{fig:arch-256}):
-\begin{enumerate}[leftmargin=1.8em,itemsep=2pt]
-\item Sort each of the $16$ columns of length $16$ using Green's $60$-comparator network~\cite{green1972} ($16 \times 60 = 960$ gates, depth $10$).
-\item Sort each of the $16$ rows of length $16$ ($960$ gates, depth $10$). By Gale and Karp~\cite{galekarp1970}, sorting rows preserves column order, so the $16 \times 16$ matrix is now a binary Young diagram.
-\item Split into the four $8 \times 8$ quadrants $M_{00}, M_{01}, M_{10}, M_{11}$ and sort each using an $8 \times 8$ Young merger of size $221$ (matching Van Voorhis's~\cite{vanvoorhis1974} size $f(8, 8) = 221$; our Lean-certified kernel achieves depth $13$ and a further SAT-refined kernel achieves depth $12$, improving prior depth $15$), costing $4 \times 221 = 884$ gates.
-\item Interleave the four sorted $64$-wire quadrants so wire $4t + q$ carries element $t$ of quadrant $q$, and merge them.
-\end{enumerate}
+The input entering Stage~4 is completely determined by $(z_{00}, z_{01}, z_{10}, z_{11}) \in \mathcal{R}(16, 16)$. A classical two-step periodic merge costs $2(3 \cdot 64 - 7) + (4 \cdot 128 - 15) = 867$ gates ($D = 7$), while Van Voorhis's~\cite{vanvoorhis1974} Construction~2 uses $120 + 727 = 847$ gates ($f(16, 16) = 4 \cdot 221 + 847 = 1{,}731$).
 
-The state entering Stage~4 is completely determined by $(z_{00}, z_{01}, z_{10}, z_{11}) \in \{0, \dots, 64\}^4$. The classical two-step periodic merge uses $2(3 \cdot 64 - 7) + (4 \cdot 128 - 15) = 867$ gates ($D = 7$), \Cref{thm:diag-clamp} lowers the search-free cleanup to $863$ (unpruned) and $857$ (corner-pruned), and Van Voorhis's~\cite{vanvoorhis1974} construction uses $120 + 727 = 847$ gates ($f(16, 16) = 4 \cdot 221 + 847 = 1{,}731$).
+To synthesize a smaller Stage~4 merger, we start from the $867$-gate periodic cleanup and run valid-manifold local search (gate deletions, $2 \to 1$ wire-coupled contractions, and SAT-guided large neighborhood search) over the $25{,}017$ tuples admitted by \Cref{thm:young-split}(2) and \Cref{thm:parity-corner}. Enforcing the $180^\circ$ dual symmetry $(a, b) \leftrightarrow (255 - b, 255 - a)$ of \Cref{thm:young-split}(3) pairs comparators across opposite corners, halving the search dimension.
 
-To synthesize a smaller Stage~4 merger, we start from the $867$-gate periodic cleanup and run valid-manifold local search (gate deletions, $2 \to 1$ wire-coupled contractions, and SAT-guided large neighborhood search) over the $25{,}017$ parity-corner tuples admitted by \Cref{thm:parity-corner}. Enforcing the $180^\circ$ dual symmetry $(a, b) \leftrightarrow (255 - b, 255 - a)$ of \Cref{thm:young-split}(4) pairs comparators across opposite corners, halving the search dimension.
-
-The search produces an $835$-comparator merger of depth $10$, whose layer-by-layer structure (\Cref{tab:stage4}) directly mirrors the $2$-core geometry of \Cref{rem:2core}. Across the interior wires $[64, 192)$, Layers~1--7 preserve the classical periodic spans $14, 6, 2, 15, 7, 3, 1$ verbatim. All compression occurs inside the two $64$-wire boundary regions $[0, 64)$ and $[192, 256)$, where Layers~1--7 drop $82$ gates relative to $867$ and Layers~8--10 finish with $50$ strictly corner-local gates (zero gates in $[64, 192)$, ending in the single dual pair $(7, 8)$ and $(247, 248)$).
+The search produces an $835$-comparator merger of depth $10$, whose layer-by-layer structure (\Cref{tab:stage4}) directly mirrors the $2$-core geometry of \Cref{sec:young}. Across the interior wires $[64, 192)$, Layers~1--7 preserve the classical periodic spans $14, 6, 2, 15, 7, 3, 1$ verbatim. All compression occurs inside the two $64$-wire boundary regions $[0, 64)$ and $[192, 256)$, where Layers~1--7 drop $82$ gates relative to $867$ and Layers~8--10 finish with $50$ strictly corner-local gates (zero gates in $[64, 192)$, ending in the single dual pair $(7, 8)$ and $(247, 248)$).
 
 \begin{table}[t]
 \centering
-\caption{Layer-by-layer anatomy of our $180^\circ$ dual-symmetric $835$-gate Stage~4 merger on $256$ wires. Every layer is invariant under $(a, b) \leftrightarrow (255 - b, 255 - a)$; Layers~8--10 act exclusively within the top and bottom boundary pockets ($[5, 36]$ and $[219, 250]$).}
+\caption{Layer-by-layer anatomy of our $180^\circ$ dual-symmetric $835$-gate Stage~4 merger on $256$ wires. Every layer is invariant under $(a, b) \leftrightarrow (255 - b, 255 - a)$; Layers~8--10 act exclusively inside the top and bottom boundary pockets ($[5, 36]$ and $[219, 250]$).}
 \label{tab:stage4}
 \smallskip
 \footnotesize
@@ -689,142 +432,30 @@ Layer & Gates & Top ($<64$) & Mid ($[64,192)$) & Bot ($\ge 192$) & Cross & Domin
 \end{tabular}
 \end{table}
 
-A forensic partition of all $27{,}873$ tuples in the linear skew polytope $\mathcal{L}(16, 16)$ reveals precisely why this $835$-gate merger beats Van Voorhis's $847$ (\Cref{fig:twocore-parabola}):
+Evaluating this $835$-gate merger across all $27{,}873$ tuples in the linear skew polytope $\mathcal{L}(16, 16)$ reveals why it beats Van Voorhis's $847$-gate stage (\Cref{fig:twocore-parabola}):
 \begin{itemize}[leftmargin=1.8em,itemsep=1pt]
 \item $0 / 24{,}968$ failures on $\mathcal{R}(16, 16)$ and $0 / 49$ failures on diagonal-chain-only violations ($0 / 25{,}017$ on all tuples satisfying \Cref{thm:parity-corner});
 \item $940 / 2{,}856$ failures on $2$-core violations, decomposing into $384$ failures of the linear corner law~\eqref{eq:linear-corner} and \textbf{$556$ pure quadratic $2$-core failures} ($|\Delta| \ge 3$) that satisfy every linear skew and linear corner inequality.
 \end{itemize}
-Thus our $835$-gate merger genuinely exploits the \emph{quadratic} $2$-core geometry of \Cref{thm:parity-corner}, unavailable to any linear-condition construction such as Van Voorhis's Eqs.~(9)--(14), while \Cref{thm:parity-corner} alone certifies Stage~4 without any dynamic-programming table. Two layers of Stage~4 overlap on disjoint wires with the final two layers of Stage~3, giving total depth $10 + 10 + 13 + 10 - 2 = 41$.
+Thus our $835$-gate merger genuinely exploits the \emph{quadratic} $2$-core geometry of \Cref{thm:parity-corner}, unavailable to any construction relying solely on linear inequalities such as Van Voorhis's Eqs.~(9)--(14), while \Cref{thm:parity-corner} alone suffices to certify Stage~4 inside Lean~4.
 
-\begin{theorem}[Upper bounds and Pareto frontier at $N = 256$]
+\begin{theorem}[Improved $16 \times 16$ merger and $256$-input sorting network]
 \label{thm:s256}
-There exist an explicit $16 \times 16$ Young-diagram merger of size $f(16, 16) \le 4 \cdot 221 + 835 = 1{,}719$ and an explicit $256$-input sorting network with
+There exist an explicit $16 \times 16$ Young-diagram merger of size $f(16, 16) \le 4 \cdot 221 + 835 = 1{,}719$ and an explicit $256$-input sorting network of size
 \[
-S(256) \le 1{,}920 + 884 + 835 = 3{,}639 \qquad \text{and} \qquad D = 41.
-\]
-Moreover, pairing depth-reduced $8 \times 8$ mergers (size $221$ at depth $12$ and size $223$ at depth $9$) with depth-reduced $16 \times 16$ four-quadrant mergers (size $837$ at depth $9$, size $839$ at depth $8$, and the depth-$7$ $867$-gate periodic merge) and depth-$9$ $61$-gate $16$-sorters yields a seven-point SAT-verified $(L, D)$ Pareto frontier at $N = 256$:
-\[
-(3{,}639, 41),\; (3{,}641, 40),\; (3{,}643, 39),\; (3{,}649, 38),\; (3{,}651, 37),\; (3{,}683, 35),\; (3{,}711, 34).
+S(256) \le 1{,}920 + 884 + 835 = 3{,}639.
 \]
 \end{theorem}
 
-This improves Van Voorhis's 1974 bounds ($f(16, 16) \le 1{,}731$ and $S(256) \le 3{,}651$) by $12$ comparators, Drysdale and Young's ($3{,}657$) by $18$, Green's ($3{,}725$) by $86$, and Batcher's ($3{,}839$, $D = 36$) by $200$ comparators; moreover, $(3{,}683, 35)$ and $(3{,}711, 34)$ strictly dominate Batcher in both size and depth simultaneously (\Cref{fig:pareto256}). The $S(256) \le 3{,}639$ network is formally verified in Lean~4 (\Cref{sec:verify}), and all seven frontier networks are independently checked across all $2^{256}$ binary inputs via CaDiCaL SAT unsatisfiability.
+This improves Van Voorhis's 1974 bounds ($f(16, 16) \le 1{,}731$ and $S(256) \le 3{,}651$) by $12$ comparators, Drysdale and Young's ($3{,}657$) by $18$, Green's ($3{,}725$) by $86$, and Batcher's ($3{,}839$) by $200$ comparators. Scheduling the comparators of \Cref{thm:s256} into parallel layers yields depth $D = 41$ because two layers of Stage~4 overlap on disjoint wires with the final two layers of Stage~3 (depth is verified externally alongside the Lean~4 size proof; depth-tuned SAT-verified $N = 256$ variants in the repository trade size for depth down to $(3{,}711, 34)$, strictly dominating Batcher $(3{,}839, 36)$ in both metrics~\cite{totomanov2026periodic}).
 
-\begin{figure}[t]
-\centering
-\begin{tikzpicture}
-\begin{axis}[
-    width=0.92\linewidth,
-    height=5.8cm,
-    xlabel={Comparator count $L$},
-    ylabel={Parallel depth $D$},
-    xmin=3625, xmax=3865,
-    ymin=33, ymax=42.8,
-    xtick={3640,3680,3720,3760,3800,3840},
-    ytick={34,36,38,40,42},
-    xticklabel style={/pgf/number format/fixed, /pgf/number format/1000 sep={,}},
-    grid=major,
-    grid style={black!8},
-    label style={font=\small},
-    tick label style={font=\footnotesize},
-    axis line style={black!65}
-]
-% Soft green region strictly dominating Batcher (L <= 3839, D <= 36)
-\fill[ForestGreen!10] (axis cs:3625,33) rectangle (axis cs:3839,36);
-\draw[ForestGreen!45!black, densely dotted] (axis cs:3625,36) -- (axis cs:3839,36) -- (axis cs:3839,33);
-\node[font=\scriptsize\itshape, text=ForestGreen!65!black] at (axis cs:3780,33.65) {Strictly dominates Batcher};
-
-% Van Voorhis (1974) vertical size benchmark L = 3,651
-\draw[BrickRed!75!black, dashed, semithick] (axis cs:3651,33) -- (axis cs:3651,42.8);
-\node[font=\scriptsize, text=BrickRed!80!black, fill=white, inner sep=1pt, anchor=west] at (axis cs:3653,42.1) {Van Voorhis (1974): $L{=}3{,}651$};
-
-% Green (1972) vertical size benchmark L = 3,725
-\draw[black!50, densely dotted, semithick] (axis cs:3725,33) -- (axis cs:3725,42.8);
-\node[font=\scriptsize, text=black!65, anchor=west] at (axis cs:3728,40.3) {Green (1972): $L = 3{,}725$};
-
-% Batcher (1968) benchmark (3839, 36)
-\addplot[only marks, mark=diamond*, mark size=3.2pt, BurntOrange!90!black] coordinates {(3839,36)};
-\node[font=\scriptsize\bfseries, text=BurntOrange!90!black, anchor=south east] at (axis cs:3838,36.35) {Batcher (1968): $(3{,}839,\, 36)$};
-
-% Our 7-point Pareto frontier
-\addplot[NavyBlue, very thick, mark=*, mark size=2.1pt] coordinates {
-  (3639,41)
-  (3641,40)
-  (3643,39)
-  (3649,38)
-  (3651,37)
-  (3683,35)
-  (3711,34)
-};
-
-% Clean callout labels on key frontier points (zero line crossings)
-\draw[NavyBlue!65, thin] (axis cs:3640.8,41.0) -- (axis cs:3654.5,41.0);
-\node[font=\scriptsize\bfseries, text=NavyBlue, fill=white, inner sep=1.2pt, anchor=west] at (axis cs:3654.5,41.0) {$(3{,}639,\, 41)$\;\textnormal{\scriptsize (Lean~4)}};
-\node[font=\scriptsize, text=NavyBlue, anchor=west] at (axis cs:3655,37.25) {$(3{,}651,\, 37)$};
-\node[font=\scriptsize, text=NavyBlue, anchor=west] at (axis cs:3687,35.25) {$(3{,}683,\, 35)$};
-\node[font=\scriptsize\bfseries, text=NavyBlue, anchor=east] at (axis cs:3706,33.75) {$(3{,}711,\, 34)$};
-\end{axis}
-\end{tikzpicture}
-\caption{Size-depth $(L, D)$ Pareto frontier at $N = 256$. Our seven SAT-verified networks sweep from $(3{,}639, 41)$ (also verified in Lean~4) down to $(3{,}711, 34)$, with the final two points strictly dominating Batcher $(3{,}839, 36)$ in both size and depth.}
-\label{fig:pareto256}
-\end{figure}
-
-\begin{remark}[Small-grid optimality and scaling limits]
+\begin{remark}[Small-grid optimality and scaling boundary]
 \label{rem:limits}
-Exact SAT encodings over all $\binom{8}{4} = 70$ binary $4 \times 4$ Young diagrams show that Van Voorhis's base grid $f(4, 4) = 21$ cannot be improved at depth $4$, nor at depth $\le 6$ under $180^\circ$ dual symmetry. Because corner savings on a $2d \times 2d$ grid scale as $O(d \log d) = O(\sqrt{N}\log N)$ rather than $\Theta(N)$, pushing $c$ substantially past $-0.41$ appears to require non-periodic constructions outside divide-sort-merge.
+External SAT checks over all $\binom{8}{4} = 70$ binary $4 \times 4$ Young diagrams indicate that Van Voorhis's base grid $f(4, 4) = 21$ cannot be improved at depth $4$, nor at depth $\le 6$ under $180^\circ$ dual symmetry. Because $2$-core savings on a $2d \times 2d$ grid concentrate in the boundary pockets of size $O(d \log d) = O(\sqrt{N}\log N)$ rather than $\Theta(N)$, pushing $c$ substantially past $-0.41$ appears to require non-periodic constructions outside divide-sort-merge.
 \end{remark}
 
-\section{Asymptotic Upper Bounds}
+\section{Completing Van Voorhis (1974) and the \texorpdfstring{$N = 4^{2^k}$}{N = 4\textasciicircum(2\textasciicircum k)} Bound}
 \label{sec:asymp}
-
-Our $16 \times 16$ Young merger $f(16, 16) \le 1{,}719$ drives two infinite families, both verified end-to-end in Lean~4: a dense power-of-$16$ family and a doubly-exponential square-grid family obtained by seeding Van Voorhis's 1974 recursion.
-
-\subsection{Dense Family on \texorpdfstring{$N = 16^k$}{N = 16\textasciicircum k}}
-\label{sec:asymp-16}
-
-Let $M_{16}(m)$ denote the minimum size of a comparator network that merges $16$ already-sorted columns of length $m$. Stages~2--4 of \Cref{thm:s256} take $16$ sorted columns of length $16$, sort the $16$ rows ($960$ gates), and apply our $1{,}719$-gate $16 \times 16$ Young merger, giving
-\[
-M_{16}(16) \le 960 + 1{,}719 = 2{,}679.
-\]
-For any $r \ge 1$, split $16$ sorted columns of length $4r$ into four residue classes modulo $4$ and merge each class independently with $M_{16}(r)$. The four resulting sorted sequences of length $16r$ form a monotone profile on $R = 16r$ rows with skew at most $16$ (each of the $16$ columns contributes at most $1$ to the zero-count difference between class $0$ and class $3$). Applying our Lean-verified promoted $F(4, 16)$ template ($C = 16$, $\sigma = 55$, \Cref{thm:inst-len}) completes the merge in $16(16r) - 55 = 256r - 55$ comparators:
-\begin{equation}
-\label{eq:m16-rec}
-M_{16}(4r) \le 4\, M_{16}(r) + 256r - 55.
-\end{equation}
-
-\begin{theorem}[Exact asymptotic bound on $N = 16^k$]
-\label{thm:asymp-16}
-For every integer $k \ge 2$ and $N = 16^k$, the recursive $16$-way merge sort built from $S(256) \le 3{,}639$, $M_{16}(16) \le 2{,}679$, and~\eqref{eq:m16-rec} satisfies
-\[
-S(N) \le \frac{1}{4} N (\log_2 N)^2 - \frac{617}{1536}\, N \log_2 N + \frac{1651}{1152}\, N - \frac{11}{9},
-\]
-where $-617/1536 \approx -0.401693$.
-\end{theorem}
-\begin{proof}
-Solving~\eqref{eq:m16-rec} at $m = 4^j$ ($j \ge 2$) with the ansatz $U(4^j) = A j \cdot 4^j + B \cdot 4^j + E$ in $U(4^j) = 4 U(4^{j-1}) + 64 \cdot 4^j - 55$ forces $A = 64$ and $3E = 55$, so $E = \frac{55}{3}$. Matching $U(16) = 2{,}679$ at $j = 2$ gives $2{,}048 + 16B + \frac{55}{3} = 2{,}679$, hence $B = \frac{919}{24}$ and
-\begin{equation}
-\label{eq:m16-exact}
-M_{16}(4^j) \le 64 j \cdot 4^j + \frac{919}{24} 4^j + \frac{55}{3}
-\qquad (j \ge 2).
-\end{equation}
-For $S(16^k) \le 16\, S(16^{k-1}) + M_{16}(16^{k-1})$ with $j = 2(k - 1)$, we check by induction on $k \ge 2$ that $S(16^k) \le V(k)$ where
-\[
-V(k) = 4 k^2 \cdot 16^k - \frac{617}{384}\, k \cdot 16^k + \frac{1651}{1152}\, 16^k - \frac{11}{9}.
-\]
-At $k = 2$, $V(2) = 16 \cdot 256 - \frac{617}{192} \cdot 256 + \frac{1651}{1152} \cdot 256 - \frac{11}{9} = 4{,}096 - \frac{2{,}468}{3} + \frac{3{,}302}{9} - \frac{11}{9} = 3{,}639$, matching \Cref{thm:s256}. For the inductive step $k \to k + 1$, substituting~\eqref{eq:m16-exact} at $j = 2k$ gives
-\begin{align*}
-16\, V(k) + U(16^k)
-&= \Bigl(4 k^2 - \frac{617}{384} k + \frac{1651}{1152}\Bigr) 16^{k+1} - \frac{176}{9}
-  + \Bigl(8 k + \frac{919}{384}\Bigr) 16^{k+1} + \frac{55}{3} \\
-&= \Bigl(4(k+1)^2 - \frac{617}{384}(k+1) + \frac{1651}{1152}\Bigr) 16^{k+1} - \frac{11}{9} = V(k+1),
-\end{align*}
-since $4(k+1)^2 - \frac{617}{384}(k+1) = 4k^2 + \bigl(8 - \frac{617}{384}\bigr)k + \frac{919}{384}$ and $-\frac{176}{9} + \frac{165}{9} = -\frac{11}{9}$. Substituting $k = \frac{1}{4}\log_2 N$ completes the proof.
-\end{proof}
-
-Replacing $M_{16}(16) = 2{,}679$ by the uncoupled periodic value $2{,}711$ raises $B$ by $2$ and shifts $c$ by $+1/32 = +0.03125$, from $-0.401693$ to $-0.370443$; thus the $32$-gate corner compression is directly responsible for crossing the $-0.400$ threshold.
-
-\subsection{Doubly-Exponential Family on \texorpdfstring{$N = 4^{2^k}$}{N = 4\textasciicircum(2\textasciicircum k)}}
-\label{sec:asymp-vv}
 
 Van Voorhis~\cite[Eqs.~(19)--(27)]{vanvoorhis1974} obtained $c_{\mathrm{VV}} \approx -0.395367$ on the doubly-exponential sequence $N = 4^{2^k} = 2^{2^{k+1}}$ ($k \ge 1$) by combining two recurrences:
 \begin{align}
@@ -837,7 +468,9 @@ where $S(M^2)$ sorts an $M \times M$ grid by sorting all $M$ columns ($M\,S(M)$ 
 \[
 g_{\mathrm{VV}}(2^r, 2^r) = \frac{1}{2}(4^r - 2^r) + \bigl((r - 1) 4^r - 5 \cdot 2^{r-1} - 2r + 7\bigr)
 \]
-is realized by Constructions~2--6 of~\cite{vanvoorhis1974}. To keep this section self-contained, we briefly recall their structure. Identifying Van Voorhis's parity quadrants $Q_0, Q_1, Q_2, Q_3$ with $M_{00}, M_{01}, M_{10}, M_{11}$ in row-major order on $4^r$ wires, Construction~2 writes a $[2^r, 2^r]$ Young merger as $\gamma_1 \gamma_2 \varepsilon_B$: here $\gamma_1$ applies four recursive $[2^{r-1}, 2^{r-1}]$ mergers to $Q_0, \dots, Q_3$, and $\gamma_2$ applies $\frac{1}{2}(4^r - 2^r)$ pairwise comparators $(2m+1 : 2m + 2^r)$ so that every adjacent column pair $\mathrm{COL2}(\cdot, 2^r, j)$ is sorted. Van Voorhis's Theorem~3 shows that the resulting $z \in \{0, 1\}^{4^r}$ satisfies six linear corner inequalities on the quadrant zero- and one-counts: the basic bounds (9)--(10) (our~\eqref{eq:linear-corner}), the low-corner refinements (11)--(12) when $|Q_3|_0 \in \{0, \ge 2\}$, and the dual high-corner refinements (13)--(14) when $|Q_0|_1 \in \{0, \ge 2\}$.
+is realized by Constructions~2--6 of~\cite{vanvoorhis1974}.
+
+To keep this section self-contained, we recall the structure of Constructions~2--6. Identifying Van Voorhis's parity quadrants $Q_0, Q_1, Q_2, Q_3$ with $M_{00}, M_{01}, M_{10}, M_{11}$ in row-major order on $4^r$ wires, Construction~2 writes a $[2^r, 2^r]$ Young merger as $\gamma_1 \gamma_2 \varepsilon_B$: here $\gamma_1$ applies four recursive $[2^{r-1}, 2^{r-1}]$ mergers to $Q_0, \dots, Q_3$, and $\gamma_2$ applies $\frac{1}{2}(4^r - 2^r)$ pairwise comparators $(2m+1 : 2m + 2^r)$ so that every adjacent column pair $\mathrm{COL2}(\cdot, 2^r, j)$ is sorted. Van Voorhis's Theorem~3 shows that the resulting $z \in \{0, 1\}^{4^r}$ satisfies six linear corner inequalities on the quadrant zero- and one-counts: the basic bounds (9)--(10) (our~\eqref{eq:linear-corner}), the low-corner refinements (11)--(12) when $|Q_3|_0 \in \{0, \ge 2\}$, and the dual high-corner refinements (13)--(14) when $|Q_0|_1 \in \{0, \ge 2\}$.
 
 A $[2^n, 2^r]$ network sorting all quadrant- and double-column-sorted inputs satisfying (9)--(10), (9)--(12), (9)--(10)$\cup$(13)--(14), or (9)--(14) is called an $\mathrm{F2N}$-, $\mathrm{F2L}$-, $\mathrm{F2H}$-, or $\mathrm{F2B}$-network, respectively. Construction~3 gives an explicit $[2^n, 4]$ $\mathrm{F2N}$-network $\delta$ of size $2^n - 5$ ($n \ge 3$). Constructions~5--6 recurse from width $2^{r-1}$ to $2^r$ ($r \ge 3$) by prepending a six-gate boundary prefix $\alpha$, invoking two half-size subnetworks on the interleaved wire-pair subsequences $i_0 = \langle k \mid \lfloor (k \bmod 4)/2 \rfloor = 0 \rangle$ and $i_1 = \langle k \mid \lfloor (k \bmod 4)/2 \rfloor = 1 \rangle$, and appending a boundary-deleted post-stage $\mathcal{D}(\delta, k, \ell)$ (omitting gates with $a < k$ or $b \ge 2^n - \ell$), saving $2(r - 1)$ gates on $\mathrm{F2B}$ relative to Construction~4's unpruned $\mathrm{F2N}$ recursion. Because the proofs of Theorem~3 and Constructions~2--6 were deferred to an unpublished IBM working paper~\cite[Ref.~13]{vanvoorhis1974}, we reconstructed and machine-checked the complete Constructions~1--6 tower in Lean~4, including Knuth's standard-form conversion of our $1{,}719$-gate $16 \times 16$ merger to row-major order.
 
@@ -862,7 +495,7 @@ where $q_\infty = \sum_{i=1}^\infty \frac{12 \cdot 2^i + 1}{18 \cdot 2^i \cdot 4
 \begin{theorem}[Unconditional improved bound on $N = 4^{2^k}$]
 \label{thm:asymp-vv}
 Seeding Van Voorhis's Constructions~1--6 with $S(16) \le 60$ and $f(16, 16) \le 1{,}719$ (\Cref{thm:s256}) yields:
-\begin{enumerate}[label=(\arabic*),leftmargin=2em]
+\begin{enumerate}[label=(\arabic*),leftmargin=2em,itemsep=1pt]
 \item For every $r \ge 4$, $f(2^r, 2^r) \le f_{\mathrm{VV}}(2^r, 2^r) - \frac{3}{64}\, 4^r$.
 \item For every $k \ge 2$ and $N = 4^{2^k}$,
 \[
@@ -878,7 +511,7 @@ c = c_{\mathrm{VV}} - \frac{3}{256} = -\frac{991}{2304} + \frac{q_\infty}{2} \ap
 \end{enumerate}
 \end{theorem}
 \begin{proof}
-Part~(1) follows immediately by induction on $r \ge 4$: at $r = 4$, $f(16, 16) \le 1{,}719 = f_{\mathrm{VV}}(16, 16) - 12 = f_{\mathrm{VV}}(16, 16) - \frac{3}{64} 4^4$, and for $r > 4$,~\eqref{eq:vv-f} multiplies the base savings by $4$ at each step, giving $4 \cdot \frac{3}{64} 4^{r-1} = \frac{3}{64} 4^r$.
+Part~(1) follows by induction on $r \ge 4$: at $r = 4$, $f(16, 16) \le 1{,}719 = f_{\mathrm{VV}}(16, 16) - 12 = f_{\mathrm{VV}}(16, 16) - \frac{3}{64} 4^4$, and for $r > 4$,~\eqref{eq:vv-f} multiplies the base savings by $4$ at each step, giving $4 \cdot \frac{3}{64} 4^{r-1} = \frac{3}{64} 4^r$.
 
 For part~(2), let $\Delta_k = S_{\mathrm{VV}}(N_k) - S(N_k)$ where $N_k = 4^{2^k} = 2^{2^{k+1}}$ (so $\log_2 N_k = 2^{k+1}$). At $k = 2$, $N_2 = 256$, $\log_2 N_2 = 8$, and $\Delta_2 = 3{,}651 - 3{,}639 = 12 = (\frac{3}{256} \cdot 8 - \frac{3}{64}) \cdot 256$. For $k \ge 2$, taking $M = N_k = 2^{2^{k+1}}$ (so $r = 2^{k+1} \ge 4$, $M^2 = N_{k+1}$, and $\log_2 N_{k+1} = 2 \log_2 N_k$) in~\eqref{eq:vv-s} and part~(1) gives
 \begin{align*}
@@ -888,10 +521,10 @@ For part~(2), let $\Delta_k = S_{\mathrm{VV}}(N_k) - S(N_k)$ where $N_k = 4^{2^k
 &= \left(\frac{3}{256}\cdot 2\log_2 N_k - \frac{3}{32} + \frac{3}{64}\right) N_{k+1}
  = \left(\frac{3}{256}\log_2 N_{k+1} - \frac{3}{64}\right) N_{k+1}.
 \end{align*}
-Dividing by $N \log_2 N$ shifts $c_{\mathrm{VV}}$ by $-\frac{3}{256} = -0.01171875$, giving $c \approx -0.40708579$.
+Dividing by $N \log_2 N$ shifts $c_{\mathrm{VV}}$ by $-\frac{3}{256} = -0.01171875$, giving $c \approx -0.40708579$. Part~(3) evaluates part~(2) at $k = 3$ ($N = 65{,}536$, $\log_2 N = 16$, saving $(\frac{3}{16} - \frac{3}{64}) \cdot 65{,}536 = 9{,}216$).
 \end{proof}
 
-At $N = 4{,}096$ and $N = 65{,}536$, \Cref{thm:asymp-16} gives $S(4{,}096) \le 133{,}581$ ($1{,}068$ below Van Voorhis~1971~\cite{vanvoorhis1971b}) and $S(65{,}536) \le 3{,}867{,}021$, while \Cref{thm:asymp-vv} gives $S(65{,}536) \le 3{,}864{,}267$ ($9{,}216$ below Van Voorhis~1974). \Cref{tab:history} summarizes the historical progression.
+\Cref{tab:history} places \Cref{thm:s256,thm:asymp-vv} in the historical progression of explicit divide-sort-merge families.
 
 \begin{table}[t]
 \centering
@@ -899,20 +532,18 @@ At $N = 4{,}096$ and $N = 65{,}536$, \Cref{thm:asymp-16} gives $S(4{,}096) \le 1
 \label{tab:history}
 \smallskip
 \footnotesize
-\setlength{\tabcolsep}{4.5pt}
+\setlength{\tabcolsep}{5pt}
 \begin{tabular}{@{}lrrrl@{}}
 \toprule
 Construction & $S(256)$ & $S(65{,}536)$ & Constant $c$ & Domain \\
 \midrule
-Batcher (1968)~\cite{batcher1968} & $3{,}839$ ($D{=}36$) & $3{,}997{,}695$ & $-0.250000$ & $N = 2^k$ \\
+Batcher (1968)~\cite{batcher1968} & $3{,}839$ & $3{,}997{,}695$ & $-0.250000$ & $N = 2^k$ \\
 Van Voorhis (1971)~\cite{vanvoorhis1971b} & $3{,}673$ & $3{,}891{,}113$ & $-0.370000$ & $N = g^k$ \\
 Green (1972)~\cite{green1972,knuth1998} & $3{,}725$ & -- & -- & $N = 256$ \\
 Drysdale--Young (1975)~\cite{drysdale1975} & $3{,}657$ & -- & $-0.386000$ & $N = 4^{2^k}$ \\
 Van Voorhis (1974)~\cite{vanvoorhis1974} & $3{,}651$ & $3{,}873{,}483$ & $-0.395367$ & $N = 4^{2^k}$ \\
 \midrule
-This work (depth-optimized) & $3{,}711$ ($D{=}34$) & -- & -- & $N = 256$ \\
-This work (\Cref{thm:asymp-16}) & $\mathbf{3{,}639}$ ($D{=}41$) & $3{,}867{,}021$ & $-0.401693$ ($-\frac{617}{1536}$) & $N = 16^k$ \\
-This work (\Cref{thm:asymp-vv}) & $\mathbf{3{,}639}$ ($D{=}41$) & $\mathbf{3{,}864{,}267}$ & $\mathbf{-0.407086}$ ($c_{\mathrm{VV}} - \frac{3}{256}$) & $N = 4^{2^k}$ \\
+\textbf{This work (\Cref{thm:s256,thm:asymp-vv})} & $\mathbf{3{,}639}$ & $\mathbf{3{,}864{,}267}$ & $\mathbf{-0.407086}$ ($c_{\mathrm{VV}} - \frac{3}{256}$) & $N = 4^{2^k}$ \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -920,9 +551,11 @@ This work (\Cref{thm:asymp-vv}) & $\mathbf{3{,}639}$ ($D{=}41$) & $\mathbf{3{,}8
 \section{Formal Verification and Trusted Computing Base}
 \label{sec:verify}
 
-All Lean~4 proofs, explicit network artifacts, and verification scripts are available at \url{https://github.com/totomanov/sortforge}. Rather than trusting an external SAT solver or computer-algebra script for any main theorem, the entire theorem chain is machine-checked inside the Lean~4.35.0 kernel~\cite{demoura2021} with zero external dependencies (not even Mathlib), zero \code{sorry}, zero \code{native\us decide}, and only Lean's standard foundational axioms. The specification required to trust our sorting-network theorems fits in twenty lines of self-contained Lean~4 (\Cref{lst:tcb}), including a constructive proof of Knuth's zero-one principle (\code{zero\us one\us principle}) lifting Boolean sortedness to arbitrary total preorders.
+All Lean~4 proofs, explicit network artifacts, and verification scripts are available at \url{https://github.com/totomanov/sortforge}. Rather than trusting an external SAT solver or computer-algebra script for any main theorem, the entire theorem chain of \Cref{sec:young,sec:s256,sec:asymp} is machine-checked inside the Lean~4.35.0 kernel~\cite{demoura2021} with zero external dependencies (not even Mathlib), zero \code{sorry}, zero \code{native\us decide}, and only Lean's standard foundational axioms (\code{propext} and \code{Quot.sound}).
 
-\begin{lstlisting}[float=t, language=Lean4, caption={Trusted computing base, zero-one principle, and headline theorem statements in Lean~4.35.0 (zero external imports).}, label={lst:tcb}]
+\Cref{lst:tcb} displays the complete Trusted Computing Base required to inspect our sorting-network claims: the Boolean and total-preorder semantics (\code{applyCE}, \code{applyCEs}, \code{applyCEGen}, \code{applyCEsGen}), Knuth's constructively proved zero-one principle (\code{zero\us one\us principle}), the exact Lean definitions of Van Voorhis's recurrences (\code{fVV}, \code{sVV}, matching~\eqref{eq:vv-f}--\eqref{eq:vv-s}), and the headline theorems for $N = 256$ and $N = 4^{2^k}$. Note that Lean certifies comparator counts (\code{net.length}) and sortedness over arbitrary total preorders; parallel layer depth ($D = 41$ in \Cref{fig:arch-256}) and the small-grid optimality observation of \Cref{rem:limits} are checked externally (and independently audited across all $2^{256}$ binary inputs with CaDiCaL~3.1.0~\cite{biere2024}).
+
+\begin{lstlisting}[float=htbp, language=Lean4, basicstyle=\scriptsize\ttfamily, caption={Complete trusted computing base, zero-one principle, Van Voorhis recurrence specification, and headline theorems in Lean~4.35.0 (zero external imports).}, label={lst:tcb}]
 def applyCE (a b : Nat) (v : Nat -> Bool) : Nat -> Bool :=
   fun w => if w = a then (v a && v b) else if w = b then (v a || v b) else v w
 def applyCEs : List (Nat $\times$ Nat) -> (Nat -> Bool) -> (Nat -> Bool)
@@ -933,28 +566,41 @@ def IsSorted (N : Nat) (v : Nat -> Bool) : Prop :=
 def IsSortingNet (N : Nat) (net : List (Nat $\times$ Nat)) : Prop :=
   ($\forall$ g $\in$ net, g.1 < g.2 /\ g.2 < N) /\ $\forall$ v : Nat -> Bool, IsSorted N (applyCEs net v)
 
+def applyCEGen {$\alpha$ : Type} (le : $\alpha$ -> $\alpha$ -> Bool) (a b : Nat) (v : Nat -> $\alpha$) : Nat -> $\alpha$ :=
+  fun w => if w = a then (if le (v a) (v b) then v a else v b)
+           else if w = b then (if le (v a) (v b) then v b else v a) else v w
+def applyCEsGen {$\alpha$ : Type} (le : $\alpha$ -> $\alpha$ -> Bool) :
+    List (Nat $\times$ Nat) -> (Nat -> $\alpha$) -> (Nat -> $\alpha$)
+  | [], v => v
+  | (a, b) :: rest, v => applyCEsGen le rest (applyCEGen le a b v)
+
 theorem zero_one_principle {$\alpha$ : Type} (le : $\alpha$ -> $\alpha$ -> Bool)
     (htotal : $\forall$ x y, le x y = true \/ le y x = true)
     (htrans : $\forall$ x y z, le x y = true -> le y z = true -> le x z = true)
     (N : Nat) (net : List (Nat $\times$ Nat)) (hnet : IsSortingNet N net) (v : Nat -> $\alpha$) :
     $\forall$ i j, i <= j -> j < N -> le (applyCEsGen le net v i) (applyCEsGen le net v j) = true
 
-theorem exists_sort_pow16_exact (k : Nat) (hk : 2 <= k) :
-  $\exists$ net, IsSortingNet (16 ^ k) net /\
-    2304 * net.length + 3702 * k * 16 ^ k + 2816 = 9216 * k ^ 2 * 16 ^ k + 3302 * 16 ^ k
+def fVV : Nat -> Nat
+  | 0 => 0 | 1 => 1 | 2 => 21
+  | r + 1 => 4 * fVV r + (4 ^ (r + 1) - 2 ^ (r + 1)) / 2 +
+             (r * 4 ^ (r + 1) - 5 * 2 ^ r - 2 * (r + 1) + 7)
+def sVV : Nat -> Nat
+  | 0 => 5 | 1 => 60
+  | k + 1 => 2 * 2 ^ (2 ^ (k + 1)) * sVV k + fVV (2 ^ (k + 1))
+
+theorem exists_sort256_3639 :
+  $\exists$ net, IsSortingNet 256 net /\ net.length = 3639
 theorem exists_sort_4pow2k_beats_vv (k : Nat) (hk : 2 <= k) :
   $\exists$ net, IsSortingNet (4 ^ (2 ^ k)) net /\
     256 * net.length + (3 * 2 ^ (k + 1) - 12) * 4 ^ (2 ^ k) = 256 * sVV k
 \end{lstlisting}
 
-Four standalone modules carry the proof (\Cref{app:formal}). The module \code{PeriodicMerge.lean} formalizes the periodic-template algebra, the promoted $F(4, 2)$ and $F(4, 4)$ templates, and \Cref{thm:parity-corner}. Next, \code{Young2Core.lean} proves the exact $\mathcal{R}(2r, 2c)$ characterization (\Cref{thm:exact-iff}) and analytic dead-gate pruning (\Cref{thm:diag-clamp}(2)).
-
-For the finite kernels, \code{YoungCornerSort.lean} proves \code{zero\us one\us principle} and certifies all three leaf networks inside the Lean kernel via bit-parallel SWAR evaluation proved sound against \code{applyCEs}: all $2^{16} = 65{,}536$ inputs for the $60$-gate $16$-sorter, all $\binom{16}{8} = 12{,}870$ binary $8 \times 8$ Young diagrams for the $221$-gate quadrant merger, and all $25{,}017$ parity-corner tuples for the $835$-gate Stage~4 merger. Composing these proves $S(256) \le 3{,}639$ and \Cref{thm:asymp-16}. Finally, \code{VanVoorhis1974.lean} formalizes Van Voorhis's Theorem~3 and Constructions~1--6 (including standard-form conversion to row-major order and the \Cref{rem:vv-c6} repair) to prove \Cref{thm:asymp-vv}. Outside Lean, CaDiCaL~\cite{biere2024} (version 3.1.0) independently checks all seven $N = 256$ Pareto-frontier networks across all $2^{256}$ binary inputs and certifies the small-base SAT refutations of \Cref{sec:periodic} and \Cref{rem:limits}.
+Three main modules carry the formalization (\Cref{app:formal}), resting on the basic Young-diagram definitions in \code{PeriodicMerge.lean}. First, \code{Young2Core.lean} formalizes the exact $\mathcal{R}(2r, 2c)$ characterization (\Cref{thm:exact-iff}), proving both the quadratic $2$-core bound and the constructive staircase-headroom sufficiency theorem. Second, \code{YoungCornerSort.lean} proves \code{zero\us one\us principle} and certifies all three finite kernels inside the Lean kernel via bit-parallel SWAR evaluation proved sound against \code{applyCEs}: all $2^{16} = 65{,}536$ inputs for the $60$-gate $16$-sorter, all $\binom{16}{8} = 12{,}870$ binary $8 \times 8$ Young diagrams for the $221$-gate quadrant merger, and all $25{,}017$ parity-corner tuples for the $835$-gate Stage~4 merger, composing them to prove $f(16, 16) \le 1{,}719$ and $S(256) \le 3{,}639$. Third, \code{VanVoorhis1974.lean} formalizes Van Voorhis's Theorem~3 and Constructions~1--6, converts our $1{,}719$-gate $16 \times 16$ merger to row-major standard form via Knuth's conversion theorem, and proves \Cref{thm:asymp-vv} for every $k \ge 2$.
 
 \section{Conclusion and Open Problems}
 \label{sec:conclusion}
 
-Maximizing boundary shift sums in periodic merge templates and characterizing the Littlewood $2$-core geometry of parity-split Young diagrams improve Van Voorhis's 1974 divide-sort-merge bounds at $N = 256$, on $N = 16^k$, and on $N = 4^{2^k}$, with the complete theory and Constructions~1--6 machine-checked in Lean~4. Three open problems stand out:
+Characterizing the Littlewood $2$-core geometry of parity-split Young diagrams resolves Van Voorhis's 1974 unproved remark, explains and unlocks a $12$-gate reduction in the $16 \times 16$ merger, improves the $N = 256$ and $N = 4^{2^k}$ sorting-network records, and comes with a complete zero-dependency Lean~4 formalization including Van Voorhis's previously unpublished Constructions~1--6. Three open problems stand out:
 
 \begin{enumerate}[leftmargin=2em,itemsep=3pt]
 \item \emph{Higher-order $p$-core and $3$D plane-partition obstructions.} Can $p$-core obstructions for $p$-way residue splits or $3$D octant inequalities on binary plane partitions (as suggested in Van Voorhis~\cite[p.~926, Conclusions~(2)]{vanvoorhis1974}) yield explicit $3$-way or cubic mergers pushing $c$ strictly below $-0.41$?
@@ -1106,6 +752,11 @@ L.~Th\'ery,
 \emph{A formalisation of algorithms for sorting network},
 arXiv:2203.01579, 2022.
 
+\bibitem{totomanov2026periodic}
+A.~Totomanov,
+\emph{Maximizing boundary shifts in periodic merging networks},
+companion note in \url{https://github.com/totomanov/sortforge}, 2026.
+
 \bibitem{vanvoorhis1971a}
 D.~C.~Van Voorhis,
 \emph{A generalization of the divide-sort-merge strategy for sorting networks},
@@ -1129,11 +780,12 @@ in Proceedings of the AFIPS National Computer Conference, vol.~43, 1974, pp.~921
 \end{thebibliography}
 }
 
+\clearpage
 \appendix
 \section{Formalization Map and Reproducibility}
 \label{app:formal}
 
-\Cref{tab:lean} maps each result in this paper to its corresponding declarations in our four standalone Lean~4.35.0 modules (zero external imports). All Lean proofs and Rust end-to-end verification tests reproduce from the repository root via:
+\Cref{tab:lean} maps each theorem in this paper to its corresponding Lean~4.35.0 declarations (zero external imports). All Lean proofs and Rust end-to-end verification tests reproduce from the repository root via:
 \begin{small}
 \begin{verbatim}
 lake build
@@ -1155,18 +807,10 @@ lake build
 Paper Result & Lean~4.35.0 Module and Declarations \\
 \midrule
 Zero-one principle (\Cref{lst:tcb}) & \texttt{YoungCornerSort.zero\_one\_principle} \\
-\Cref{thm:inst-len} (Exact count) & \texttt{PeriodicMerge.instantiate\_length} \\
-\Cref{thm:pad} (Constant padding) & \texttt{PeriodicMerge.doubleSidedPad\_comm}, \texttt{doubleSidedPad\_sorts} \\
-\Cref{thm:shift-inv} (Shift invariance) & \texttt{PeriodicMerge.validPeriodic\_of\_bounded} \\
-\Cref{thm:row-stride} (Row-stride lift) & \texttt{PeriodicMerge.rowStrideCompose\_valid} \\
-Promoted $F(4, d)$ (\Cref{tab:periodic}) & \texttt{PeriodicMerge.f4\_2\_valid}, \texttt{f4\_4\_valid}, \texttt{promotedF4Pow4\_valid} \\
 \Cref{thm:young-split} (Quarter-split) & \texttt{PeriodicMerge.youngQuarterSplit\_skew}, \texttt{youngDiagram\_dual} \\
 \Cref{thm:parity-corner} (Parity-corner) & \texttt{PeriodicMerge.youngQuarterSplit\_parityCorner} \\
 \Cref{thm:exact-iff} (Exact $\mathcal{R}$ IFF) & \texttt{Young2Core.youngQuarterSplit\_diagBound}, \texttt{youngQuarterSplit\_reachable\_iff} \\
-\Cref{thm:diag-clamp}(1) (Diag.\ clamp) & \texttt{PeriodicMerge.diagClampNet\_sorts\_young4}, \texttt{diagClampNet\_strictlyBeats\_even}, \texttt{diagClampNet\_strictlyBeats\_odd} \\
-\Cref{thm:diag-clamp}(2) (Dead pruning) & \texttt{Young2Core.diagClampNetPruned\_sorts\_young2d\_even}, \texttt{diagClampNetPruned\_sorts\_young2d\_odd}, \texttt{diagClampNetPruned\_savings\_even}, \texttt{diagClampNetPruned\_savings\_odd} \\
-\Cref{thm:s256} ($S(256) \le 3{,}639$) & \texttt{YoungCornerSort.exists\_sort16\_60}, \texttt{exists\_young16\_1719}, \texttt{exists\_m16\_16\_2679}, \texttt{exists\_sort256\_3639} \\
-\Cref{thm:asymp-16} ($N = 16^k$ family) & \texttt{YoungCornerSort.exists\_m16\_pow4\_exact}, \texttt{exists\_sort\_pow16\_exact}, \texttt{exists\_sort4096\_133581} \\
+\Cref{thm:s256} ($S(256) \le 3{,}639$) & \texttt{YoungCornerSort.exists\_sort16\_60}, \texttt{exists\_young16\_1719}, \texttt{exists\_sort256\_3639} \\
 \Cref{thm:asymp-vv} (VV~1974 \& $4^{2^k}$) & \texttt{VanVoorhis1974.vanVoorhis\_theorem3}, \texttt{vanVoorhis\_construction2}, \texttt{vanVoorhis\_construction3}, \texttt{vanVoorhis\_construction4}, \texttt{vanVoorhis\_construction5\_F2B}, \texttt{vanVoorhis\_construction6\_F2B}, \texttt{exists\_young16\_rowMajor\_1719}, \texttt{exists\_young\_pow2\_beats\_vv}, \texttt{exists\_sort\_4pow2k\_beats\_vv}, \texttt{exists\_sort\_65536\_3864267} \\
 \bottomrule
 \end{tabular}

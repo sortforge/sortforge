@@ -1,0 +1,478 @@
+\documentclass[11pt]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[sc]{mathpazo}
+\IfFileExists{inconsolata.sty}{%
+  \usepackage[scaled=0.88]{inconsolata}%
+}{%
+  \renewcommand{\ttdefault}{pxtt}%
+}
+\linespread{1.05}
+\usepackage{microtype}
+\usepackage[margin=1.08in]{geometry}
+\usepackage[dvipsnames]{xcolor}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{array}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{subcaption}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepackage{listings}
+
+\usepackage{hyperref}
+\hypersetup{
+  colorlinks=true,
+  linkcolor=NavyBlue,
+  citecolor=ForestGreen!75!black,
+  urlcolor=BrickRed!85!black
+}
+\usepackage[nameinlink,noabbrev]{cleveref}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\newcommand{\N}{\mathbb{N}}
+\newcommand{\Lift}{\mathrm{Lift}}
+\newcommand{\Inst}{\mathrm{Inst}}
+\newcommand{\Prune}{\mathrm{Prune}}
+\newcommand{\code}[1]{\ifmmode\text{\ttfamily\small #1}\else{\ttfamily\small #1}\fi}
+\newcommand{\us}{\textunderscore\allowbreak}
+
+\title{\textbf{Maximizing Boundary Shifts in Periodic Merging Networks}}
+
+\author{Anton Totomanov\\
+\small Independent Researcher \quad $\cdot$ \quad ORCID: \href{https://orcid.org/0009-0006-9055-602X}{0009-0006-9055-602X}\\
+\small \texttt{totomanov@protonmail.com}}
+
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+In Van Voorhis's $[g, d]$ periodic merging framework, a template of $C$ compare-exchange patterns repeated across $R$ rows uses $CR - \sigma$ comparators, where $\sigma$ counts boundary copies omitted past wire $gR - 1$. Classical Method~A templates minimize the slope $C$ without maximizing this boundary shift sum $\sigma$. We develop a self-contained Lean~4 algebra for periodic templates (exact comparator counting, constant-padding invariance, shift-invariance reduction, and row-stride lifting) and exhibit a promoted eight-gate $F(4, 4)$ base template raising $\sigma_4$ from $9$ to $11$. Row-stride lifting amplifies this gain geometrically to $\frac{2}{3}(4^m - 1)$ on $F(4, 4^m)$ and $\frac{4}{3}(4^m - 1)$ on $F(4, 2 \cdot 4^m)$. Combining promoted templates with the linear corner invariant of parity-split Young diagrams yields analytic dead-gate pruning saving $\frac{4}{3}d + O(1)$ comparators search-free on every $2d \times 2d$ power-of-two grid, and lifting our $16 \times 16$ merger produces a dense Lean-verified sorting-network family on $N = 16^k$ ($k \ge 2$) with $S(N) \le \frac{1}{4}N(\log_2 N)^2 - \frac{617}{1536}N\log_2 N + \frac{1651}{1152}N - \frac{11}{9}$ ($c \approx -0.401693$), crossing the $-0.400$ threshold and giving $S(4{,}096) \le 133{,}581$. We also record a seven-point SAT-verified size-depth Pareto frontier at $N = 256$ reaching $(3{,}711, 34)$, strictly dominating Batcher $(3{,}839, 36)$ in both size and depth.
+\end{abstract}
+
+\medskip
+\noindent\textbf{Keywords:} Periodic merging networks, boundary shift sums, sorting networks, dead-gate pruning, formal verification, Lean~4.
+
+\section{Introduction}
+\label{sec:intro}
+
+In the $[g, d]$ periodic merging framework of Van Voorhis~\cite{vanvoorhis1971a,vanvoorhis1971b}, $gR$ wires are arranged as an $R \times g$ grid of sorted columns whose zero-counts are non-increasing and differ by at most a skew bound $d$. A \emph{periodic cleanup template} $F(g, d)$ repeats a fixed list of $C$ comparator patterns across every row $k = 0, \dots, R - 1$, omitting boundary copies that reach past wire $gR - 1$. On $R$ rows it uses exactly $CR - \sigma$ comparators, where $\sigma$ is the total number of omitted boundary copies (the \emph{shift sum}).
+
+Van Voorhis's Method~A templates minimize the slope $C$ without maximizing $\sigma$. Yet when templates are composed by row-stride lifting, the shift sum multiplies by the stride factor at every level. Raising $\sigma_4$ by just $2$ on the eight-gate base template $F(4, 4)$ (from $9$ to $11$) therefore compounds into an infinite family of strictly smaller mergers.
+
+This companion note to~\cite{totomanov2026young} isolates three self-contained applications of boundary-shift optimization and periodic corner pruning:
+\begin{enumerate}[label=(\arabic*),leftmargin=2em,itemsep=2pt]
+\item \emph{Periodic-template algebra and promoted $F(4, d)$ families} (\Cref{sec:periodic}): exact comparator counting, constant-padding invariance, finite shift-invariance reduction, row-stride lifting, and promoted $F(4, 4^m)$ and $F(4, 2\cdot 4^m)$ templates strictly beating Method~A for every $d = 2^k \ge 4$.
+\item \emph{Diagonal-clamp merging and analytic dead-gate pruning} (\Cref{sec:diagclamp}): combining promoted $F(4, d)$ templates with the linear corner invariant of parity-split Young diagrams to eliminate $\frac{4}{3}d + O(1)$ comparators analytically (zero SAT search) on every power-of-two grid $2d \times 2d$.
+\item \emph{Dense $N = 16^k$ sorting-network family and $N = 256$ size-depth frontier} (\Cref{sec:pow16}): combining the promoted $F(4, 16)$ template ($\sigma_4 = 55$ vs.\ Method~A's $45$) with the $16 \times 16$ merger of~\cite{totomanov2026young} to obtain a Lean-verified dense family on $N = 16^k$ crossing $-0.400$ ($c = -617/1536 \approx -0.401693$, $S(4{,}096) \le 133{,}581$; without the $+10$ shift-sum gain, $c$ would stop at $-0.3984$), together with a seven-point SAT-verified $(L, D)$ Pareto frontier at $N = 256$ reaching $(3{,}711, 34)$.
+\end{enumerate}
+
+All periodic-template theorems, analytic dead-gate pruning, and the $N = 16^k$ infinite family are formally verified in Lean~4.35.0 with zero external dependencies (\Cref{sec:verify}).
+
+\section{Periodic Merge Algebra and Promoted \texorpdfstring{$F(4, d)$}{F(4, d)} Families}
+\label{sec:periodic}
+
+Fix a column count $g \ge 1$. A \emph{periodic gate} is a pair $\gamma = (u, s) \in \N^2$, called \emph{well-formed} if $u < g$ and $s > 0$. Its \emph{row shift} is
+\[
+\delta_g(u, s) = \left\lfloor \frac{u + s}{g} \right\rfloor,
+\]
+and the \emph{shift sum} of a template $\mathcal{N} = [\gamma_1, \dots, \gamma_C]$ is $\sigma_g(\mathcal{N}) = \sum_{i=1}^C \delta_g(\gamma_i)$. For a row count $R \in \N$, the finite instantiation $\Inst(g, R, \mathcal{N})$ replaces each $(u, s) \in \mathcal{N}$ by the list of comparators $(u + kg,\, u + kg + s)$ over $k = 0, \dots, R - 1$ satisfying $u + kg + s < gR$ (\Cref{fig:periodic}). For example, on $g = 4$ columns, the four-gate template $\mathcal{B}_2 = [(2, 2),\, (3, 2),\, (1, 1),\, (3, 1)]$ has row shifts $1, 1, 0, 1$ and shift sum $\sigma_4(\mathcal{B}_2) = 3$; instantiating it on $R = 2$ rows yields the five comparators $(2,4), (3,5), (1,2), (5,6), (3,4)$ ($4 \cdot 2 - 3 = 5$), and on $R = 4$ rows yields $13$ comparators.
+
+\begin{figure}[t]
+\centering
+\begin{subfigure}[t]{0.48\linewidth}
+\centering
+\begin{tikzpicture}[
+    scale=0.84,
+    >=Latex,
+    wire/.style={circle, draw=black!75, fill=white, inner sep=1.7pt},
+    ghost/.style={circle, draw=black!40, dashed, fill=black!5, inner sep=1.7pt},
+    lbl/.style={font=\scriptsize}
+]
+\foreach \c in {0,1,2,3} {
+  \node[lbl, text=black!65] at (\c*1.0, 2.25) {$c{=}\c$};
+}
+\foreach \r in {0,1,2,3} {
+  \node[lbl, anchor=east, text=black!65] at (-0.40, 1.75 - \r*0.72) {$k{=}\r$};
+  \foreach \c in {0,1,2,3} {
+    \node[wire] (n-\r-\c) at (\c*1.0, 1.75 - \r*0.72) {};
+  }
+}
+\draw[dashed, black!55] (-0.35, -0.78) -- (3.35, -0.78);
+\node[lbl, anchor=west, text=black!60] at (3.38, -0.78) {$gR{=}16$};
+\foreach \r in {4,5} {
+  \node[lbl, anchor=east, text=black!40] at (-0.40, 1.75 - \r*0.72) {$k{=}\r$};
+  \foreach \c in {0,1,2,3} {
+    \node[ghost] (n-\r-\c) at (\c*1.0, 1.75 - \r*0.72) {};
+  }
+}
+\draw[->, thick, NavyBlue, shorten >=2pt, shorten <=1.5pt] (n-0-2) to[out=-155, in=35] (n-2-0);
+\draw[->, thick, NavyBlue, shorten >=2pt, shorten <=1.5pt] (n-1-2) to[out=-155, in=35] (n-3-0);
+\draw[->, thick, BrickRed!85!black, dashed, shorten >=2pt, shorten <=1.5pt] (n-2-2) to[out=-155, in=35] (n-4-0);
+\draw[->, thick, BrickRed!85!black, dashed, shorten >=2pt, shorten <=1.5pt] (n-3-2) to[out=-155, in=35] (n-5-0);
+\end{tikzpicture}
+\subcaption{Gate $(2, 6)$ on $R{=}4$ rows ($\delta_4{=}2$): \textcolor{NavyBlue}{2 active}, \textcolor{BrickRed!85!black}{2 omitted}.}
+\label{fig:periodic-inst}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.48\linewidth}
+\centering
+\begin{tikzpicture}[
+    scale=0.84,
+    >=Latex,
+    wire/.style={circle, draw=black!75, fill=white, inner sep=1.7pt},
+    lbl/.style={font=\scriptsize}
+]
+\foreach \c in {0,1,2,3} {
+  \node[lbl, text=black!65] at (\c*1.0, 2.25) {$c{=}\c$};
+}
+\foreach \r in {0,1,2,3,4,5} {
+  \pgfmathtruncatemacro{\rpar}{mod(\r,2)}
+  \node[lbl, anchor=east, text=black!65] at (-0.40, 1.75 - \r*0.72) {$k{=}\r$};
+  \foreach \c in {0,1,2,3} {
+    \ifnum\rpar=0
+      \node[wire, fill=NavyBlue!12, draw=NavyBlue!85!black] (m-\r-\c) at (\c*1.0, 1.75 - \r*0.72) {};
+    \else
+      \node[wire, fill=BurntOrange!16, draw=BurntOrange!85!black] (m-\r-\c) at (\c*1.0, 1.75 - \r*0.72) {};
+    \fi
+  }
+}
+\draw[->, thick, NavyBlue, shorten >=2pt, shorten <=1.5pt] (m-0-2) to[out=-160, in=35] (m-4-0);
+\draw[->, thick, BurntOrange!90!black, shorten >=2pt, shorten <=1.5pt] (m-1-2) to[out=-160, in=35] (m-5-0);
+\end{tikzpicture}
+\subcaption{Lift $\Lift_{4,2}(2,6) = (2,14)$ ($\delta_4 = 4$): decouples into \textcolor{NavyBlue}{even} / \textcolor{BurntOrange!90!black}{odd} residue classes and doubles $\delta_g$.}
+\label{fig:periodic-lift}
+\end{subfigure}
+\caption{Periodic gate instantiation and row-stride lifting.}
+\label{fig:periodic}
+\end{figure}
+
+\begin{theorem}[Exact comparator count]
+\label{thm:inst-len}
+Let $g \ge 1$ and let $\mathcal{N}$ be a list of periodic gates. If $\delta_g(\gamma) \le R$ for every $\gamma \in \mathcal{N}$, then
+\[
+|\Inst(g, R, \mathcal{N})| = |\mathcal{N}| \cdot R - \sigma_g(\mathcal{N}).
+\]
+\end{theorem}
+\begin{proof}
+For $\gamma = (u, s)$ and $k \in \N$, Euclidean division of $u + kg + s < gR$ by $g$ gives $\delta_g(u, s) + k < R$. Thus the valid rows form the prefix $0 \le k < R - \delta_g(u, s)$ of length $R - \delta_g(u, s)$. Summing over $\gamma \in \mathcal{N}$ yields the formula.
+\end{proof}
+
+View $gR$ wires as an $R \times g$ grid in row-major order, so wire $kg + c$ sits in row $k$ and column $c$. Given column zero-counts $z(0), \dots, z(g - 1)$, define the binary profile $v_z(w) = \mathbf{1}[z(w \bmod g) \le \lfloor w / g \rfloor]$. We call $z$ a \emph{monotone profile} of skew at most $d$ on $R$ rows if $z(c_2) \le z(c_1)$ for $0 \le c_1 \le c_2 < g$, $z(0) \le R$, and $z(0) \le z(g - 1) + d$. A template $\mathcal{N}$ is a \emph{valid periodic $F(g, d)$ template} if for every $R \in \N$ and every monotone profile $z$ of skew at most $d$ on $R$ rows, applying $\Inst(g, R, \mathcal{N})$ to $v_z$ yields a sorted vector on $gR$ wires with $\sum_{c=0}^{g-1} z(c)$ zeros.
+
+For $v : \N \to \{0, 1\}$ and $N, k_0 \in \N$, define $\operatorname{pad}_{N, k_0}(v)(w)$ to be $0$ for $w < k_0$, $v(w - k_0)$ for $k_0 \le w < k_0 + N$, and $1$ for $w \ge k_0 + N$. For a standard-form network $\mathcal{M}$ (every $(a, b)$ has $a < b$), let $\Prune(k_0, k_0 + N, \mathcal{M})$ retain only comparators with $k_0 \le a < b < k_0 + N$, shifted down by $k_0$.
+
+\begin{theorem}[Constant-padding invariance]
+\label{thm:pad}
+Let $\mathcal{M}$ be a standard-form network, $v : \N \to \{0, 1\}$, and $N, k_0 \in \N$. Then
+\[
+\mathcal{M}\bigl(\operatorname{pad}_{N, k_0}(v)\bigr)
+= \operatorname{pad}_{N, k_0}\!\Bigl(\Prune(k_0, k_0 + N, \mathcal{M})(v)\Bigr).
+\]
+Consequently, $\Prune(k_0, k_0 + N, \mathcal{M})$ sorts $v$ on $N$ wires with $Z$ zeros if and only if $\mathcal{M}$ sorts $\operatorname{pad}_{N, k_0}(v)$ on $W$ wires with $k_0 + Z$ zeros (for any $W \ge k_0 + N$).
+\end{theorem}
+\begin{proof}
+By induction on the gates $(a, b) \in \mathcal{M}$: if $a < k_0$, wire $a$ holds $0$ so $(a, b)$ is a no-op; if $b \ge k_0 + N$, wire $b$ holds $1$ so $(a, b)$ is again a no-op; if $k_0 \le a < b < k_0 + N$, applying $(a, b)$ to $\operatorname{pad}_{N, k_0}(v)$ agrees with applying $(a - k_0, b - k_0)$ to $v$ and re-padding.
+\end{proof}
+
+\begin{theorem}[Shift-invariance reduction]
+\label{thm:shift-inv}
+Let $g \ge 1$, $d \in \N$, and let $\mathcal{N}$ be a well-formed periodic template. If $\Inst(g, d, \mathcal{N})$ sorts $v_z$ on $gd$ wires with $\sum_{c=0}^{g-1} z(c)$ zeros for every monotone profile $z$ on $d$ rows satisfying $z(g - 1) = 0$, then $\mathcal{N}$ is a valid periodic $F(g, d)$ template for all $R \in \N$.
+\end{theorem}
+\begin{proof}
+Given $R \in \N$ and a monotone profile $z$ of skew at most $d$ on $R$ rows, set $b = z(g - 1)$, $R' = \max(R, b + d)$, and $z_0(c) = z(c) - b$. Then $z_0$ is a monotone profile on $d$ rows with $z_0(g - 1) = 0$, and $v_z$ coincides on $[0, gR')$ with both $\operatorname{pad}_{gR, 0}(v_z)$ and $\operatorname{pad}_{gd, gb}(v_{z_0})$. Pruning $\Inst(g, R', \mathcal{N})$ to any contiguous $d$-row band $[gb, g(b + d))$ recovers $\Inst(g, d, \mathcal{N})$ identically. Applying \Cref{thm:pad} twice transfers sortedness from $v_{z_0}$ on $gd$ wires to $v_z$ on $gR$ wires.
+\end{proof}
+
+Define the \emph{row-stride-$d_2$ lift} of a gate $(u, s)$ by keeping its column endpoints fixed while multiplying its row shift by $d_2$:
+\[
+\Lift_{g, d_2}(u, s) = \bigl(u,\; d_2\, \delta_g(u, s)\, g + ((u + s) \bmod g) - u\bigr),
+\]
+extended gatewise to templates $\mathcal{N}$.
+
+\begin{theorem}[Row-stride composition]
+\label{thm:row-stride}
+Let $g, d_1, d_2 \ge 1$. If $\mathcal{N}_1$ is a well-formed valid $F(g, d_1)$ template and $\mathcal{N}_2$ is a valid $F(g, d_2)$ template, then $\mathcal{N} = \Lift_{g, d_2}(\mathcal{N}_1) \mathbin{\Vert} \mathcal{N}_2$ is a valid $F(g, d_1 d_2)$ template with
+\[
+|\mathcal{N}| = |\mathcal{N}_1| + |\mathcal{N}_2| \qquad \text{and} \qquad \sigma_g(\mathcal{N}) = d_2\, \sigma_g(\mathcal{N}_1) + \sigma_g(\mathcal{N}_2).
+\]
+\end{theorem}
+\begin{proof}
+By definition, $\delta_g(\Lift_{g, d_2}(\gamma)) = d_2\, \delta_g(\gamma)$, giving the shift-sum formula immediately. Fix $R \in \N$ and a monotone profile $z$ of skew at most $d_1 d_2$, and partition rows $\{0, \dots, R - 1\}$ into $d_2$ residue classes modulo $d_2$; class $t$ has $r_t(R) = \lfloor (R + d_2 - 1 - t) / d_2 \rfloor$ rows. Every comparator in $\Inst(g, R, \Lift_{g, d_2}(\mathcal{N}_1))$ connects wires whose row indices are congruent modulo $d_2$, so the first stage decomposes into $d_2$ independent copies of $\mathcal{N}_1$. On class $t$, column $c$ holds $z_t(c) = r_t(z(c))$ zeros, forming a monotone profile of skew at most $d_1$, so $\mathcal{N}_1$ sorts class $t$ with $Z_t = \sum_{c=0}^{g-1} z_t(c)$ zeros. Because $z_t(c)$ is non-increasing in $t$ and varies by at most $1$, the totals $Z_t$ are non-increasing in $t$ with $Z_{t_1} - Z_{t_2} \le g$ for $t_1 \le t_2$. Hence in any column $c$, the per-class column zero-counts $f_c(t) = \lfloor (Z_t + g - 1 - c) / g \rfloor$ are non-increasing in $t$ and vary by at most $1$. Interleaving back into the $R \times g$ grid therefore yields a clean monotone profile $v_{z'}$ with $z'(c) = \sum_{t=0}^{d_2-1} f_c(t)$ and skew $z'(0) - z'(g - 1) \le d_2$, which $\mathcal{N}_2$ sorts completely.
+\end{proof}
+
+Using exact SAT synthesis over normalized monotone profiles at $R = d$ (sufficient by \Cref{thm:shift-inv}), we obtain the promoted eight-gate $F(4, 4)$ base template
+\[
+\mathcal{B}_4 = [(2, 6),\; (3, 6),\; (1, 3),\; (3, 3),\; (3, 5),\; (2, 2),\; (3, 2),\; (3, 1)].
+\]
+Its row shifts are $2, 2, 1, 1, 2, 1, 1, 1$, giving $\sigma_4(\mathcal{B}_4) = 11$ versus $\sigma_4 = 9$ for Van Voorhis's Method~A because three gates span two rows instead of one; external SAT checks indicate that both $C = 7$ and $(C = 8, \sigma_4 = 12)$ are unsatisfiable. Iterating \Cref{thm:row-stride} lifts $\mathcal{B}_4$ to $F(4, 4^m)$ ($C = 8m$, $3\sigma_4 = 11(4^m - 1)$) and composing with $\mathcal{B}_2$ gives odd powers $F(4, 2 \cdot 4^m)$ ($C = 8m + 4$, $3\sigma_4 = 22 \cdot 4^m - 13$, \Cref{tab:periodic}).
+
+\begin{table}[t]
+\centering
+\caption{Lean-verified promoted $F(4, d)$ periodic cleanup families compared to Van Voorhis's Method~A.}
+\label{tab:periodic}
+\smallskip
+\begin{tabular}{@{}lcrrr@{}}
+\toprule
+Template $F(4, d)$ & Slope $C$ & Promoted $\sigma_4$ & Method~A $\sigma_4$ & Gain $\Delta\sigma_4$ \\
+\midrule
+$F(4, 2)$ & $4$ & $3$ & $3$ & $0$ \\
+$F(4, 4)$ & $8$ & $11$ & $9$ & $+2$ \\
+$F(4, 8)$ & $12$ & $25$ & $21$ & $+4$ \\
+$F(4, 16)$ & $16$ & $55$ & $45$ & $+10$ \\
+$F(4, 4^m)$ & $8m$ & $\frac{11}{3}(4^m - 1)$ & $3(4^m - 1)$ & $\frac{2}{3}(4^m - 1)$ \\
+$F(4, 2 \cdot 4^m)$ & $8m + 4$ & $\frac{22 \cdot 4^m - 13}{3}$ & $6 \cdot 4^m - 3$ & $\frac{4(4^m - 1)}{3}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Diagonal-Clamp Merging and Analytic Corner Dead-Gate Pruning}
+\label{sec:diagclamp}
+
+When a $2d \times 2d$ binary Young diagram is split into four parity quadrants $M_{00}, M_{01}, M_{10}, M_{11}$ of size $R = d^2$ and sorted recursively, interleaving them in column order $(z_0, z_1, z_2, z_3) = (z_{00}, z_{10}, z_{01}, z_{11})$ gives a four-column profile on $R$ rows with $z_0 \le R$ and $0 \le z_0 - z_1,\, z_0 - z_2,\, z_1 - z_3,\, z_2 - z_3 \le d$ (a \emph{$Q_2$ skew-$d$ profile}). By the linear corner corollary of the Quadratic Parity-Corner Theorem~\cite{totomanov2026young}, every Young quarter-split also satisfies
+\begin{equation}
+\label{eq:linear-corner}
+z_0 \le z_1 + z_2 + 1
+\qquad \text{and} \qquad
+z_1 + z_2 \le R + z_3 + 1.
+\end{equation}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[scale=0.58, >=Latex]
+\draw[fill=NavyBlue!16, draw=NavyBlue!85!black, thick] (0.0, 3.0) rectangle (1.15, 7.6);
+\draw[fill=BurntOrange!16, draw=BurntOrange!85!black, thick] (2.05, 3.9) rectangle (3.20, 7.6);
+\draw[fill=TealBlue!16, draw=TealBlue!85!black, thick] (4.85, 4.5) rectangle (6.00, 7.6);
+\draw[fill=BrickRed!18, draw=BrickRed!85!black, thick] (6.90, 5.6) rectangle (8.05, 7.6);
+
+\draw[fill=black!4, draw=black!45] (0.0, 1.4) rectangle (1.15, 3.0);
+\draw[fill=black!4, draw=black!45] (2.05, 1.4) rectangle (3.20, 3.9);
+\draw[fill=black!4, draw=black!45] (4.85, 1.4) rectangle (6.00, 4.5);
+\draw[fill=black!4, draw=black!45] (6.90, 1.4) rectangle (8.05, 5.6);
+
+\node[font=\scriptsize] at (0.575, 8.15) {$z_{00}$};
+\node[font=\scriptsize] at (2.625, 8.15) {$z_{10}$};
+\node[font=\scriptsize] at (5.425, 8.15) {$z_{01}$};
+\node[font=\scriptsize] at (7.475, 8.15) {$z_{11}$};
+\node[font=\scriptsize, text=black!65] at (0.575, 5.3) {$0$s};
+\node[font=\scriptsize, text=black!65] at (7.475, 6.6) {$0$s};
+\node[font=\scriptsize, text=black!45] at (7.475, 3.5) {$1$s};
+
+\draw[<->, very thick, black!78, shorten >=2pt, shorten <=2pt] (3.22, 5.75) --
+  node[midway, above=3pt, font=\scriptsize] {$(1,1)$} (4.83, 5.75);
+
+\draw[<->, very thick, Plum!85!black, rounded corners=7pt]
+  (8.05, 5.1) -- (8.75, 5.1) -- (8.75, 0.35) -- (-0.65, 0.35) -- (-0.65, 3.35) -- (0.0, 3.35);
+\node[font=\scriptsize, text=Plum!85!black, fill=white, inner sep=2pt] at (4.05, 0.35) {$(3,\, 4d{-}3)$};
+
+\draw[|<->|, thin, black!65] (9.45, 5.6) -- node[right=3pt, font=\scriptsize] {skew $\le 2d \to d$} (9.45, 3.0);
+\end{tikzpicture}
+\caption{Diagonal-clamp step on a $Q_2$ skew-$d$ quadrant profile: $(3, 4d-3)$ clamps $z'_0 - z'_3 \le d$ and $(1,1)$ orders $z_1, z_2$, feeding directly into a promoted $F(4, d)$ template.}
+\label{fig:young-clamp}
+\end{figure}
+
+\begin{theorem}[Diagonal-clamp periodic merger and analytic dead-gate pruning]
+\label{thm:diag-clamp}
+Let $d \ge 1$ and let $f_4$ be a valid periodic $F(4, d)$ template.
+\begin{enumerate}[label=(\arabic*),leftmargin=2em,itemsep=2pt]
+\item \emph{Unpruned periodic merger.} The template $\mathcal{D}_d(f_4) = [(3, 4d - 3),\, (1, 1)] \mathbin{\Vert} f_4$ sorts every four-column $Q_2$ skew-$d$ profile on any $R \in \N$ rows, with slope $2 + |f_4|$ and shift sum $\sigma_4(\mathcal{D}_d(f_4)) = d + \sigma_4(f_4)$. For every power of two $d = 2^k$ ($k \ge 2$), taking $f_4$ to be our promoted $F(4, d)$ template achieves the same slope $4k + 2$ as the classical two-step merge $2 F(2, d) + F(2, 2d)$ while strictly exceeding its shift sum $4d - 3$.
+\item \emph{Analytic corner dead-gate pruning.} Let $\Prune_{\mathrm{corner}}(R, f_4)$ delete from $\Inst(4, R, f_4)$ the first $\delta_4(\gamma)$ copies of every gate with $u = 1$ and $(u + s) \bmod 4 = 0$, the last $\delta_4(\gamma)$ copies of every gate with $u = 3$ and $(u + s) \bmod 4 = 2$, and the two endpoint copies $k \in \{0, R - 1\}$ of $(1, 1)$. For every power of two $d = 2^k$ ($k \ge 1$) and every $Q_2$ skew-$d$ profile satisfying~\eqref{eq:linear-corner}, the pruned network $[(3, 4d-3), (1,1)] \mathbin{\Vert} \Prune_{\mathrm{corner}}(R, f_4)$ remains globally valid and removes exactly
+\[
+\Delta_{\mathrm{dead}}(d) =
+\begin{cases}
+\frac{2}{3}(d - 1) & \text{if } k \text{ is even},\\[2pt]
+\frac{2d + 2}{3} & \text{if } k \text{ is odd}
+\end{cases}
+\]
+provably dead comparators (for $R \ge d$). Combined with~(1), total search-free savings over classical $2 F(2, d) + F(2, 2d)$ reach $\frac{4}{3}(d - 1)$ (even $k$) and $\frac{4d - 2}{3}$ (odd $k$).
+\end{enumerate}
+\end{theorem}
+\begin{proof}
+For~(1), gate $(3, 4d - 3)$ pairs wire $4k + 3$ with wire $4(k + d)$ for $0 \le k < R - d$ ($\delta_4 = d$, \Cref{fig:young-clamp}), mapping $(z_0, z_1, z_2, z_3)$ to $(z'_0, z_1, z_2, z'_3)$ with $z'_0 = \min(z_0, z_3 + d)$ and $z'_3 = \max(z_3, z_0 - d)$. Then $z'_0 - z'_3 \le d$ and $z'_3 \le z_1, z_2 \le z'_0$. Next, $(1, 1)$ orders columns $1$ and $2$ within each row, producing a monotone profile $z''$ of skew at most $d$, which $f_4$ sorts.
+
+For~(2), $z''$ satisfies $z''_0 \le 2z''_1 + 1$ and $2z''_2 \le R + z''_3 + 1$, because $z''_0 \le z_0 \le z_1 + z_2 + 1 \le 2\max(z_1, z_2) + 1$ and symmetrically at the bottom. Both inequalities are preserved by residue-class slicing and reassembly in \Cref{thm:row-stride}: for each residue class $t < d_2$, $\lceil (z''_0 - t)/d_2 \rceil \le 2\lceil (z''_1 - t)/d_2 \rceil + 1$, and after sorting each class the reassembled counts $z'''_c = \sum_t \lceil (Z_t - c)/4 \rceil$ again satisfy $z'''_0 \le 2z'''_1 + 1$ and $2z'''_2 \le R + z'''_3 + 1$.
+
+In the base template $\mathcal{B}_4$, the $k = 0$ copy of $(1, 3)$ is the comparator $(1, 4)$, which can swap only if wire $1$ holds $1$ ($z''_1 = 0$) while wire $4$ holds $0$ ($z''_0 \ge 2$), contradicting $z''_0 \le 2z''_1 + 1$. By $180^\circ$ duality, the last copy $(4R - 5, 4R - 2)$ of $(3, 3)$ is likewise a no-op; in $\mathcal{B}_2$, the identical invariant kills the two endpoint copies $(1, 2)$ and $(4R - 3, 4R - 2)$ of $(1, 1)$. Because lifting multiplies each gate's $\delta_4$ by $d_2$ and commutes with $\Prune_{\mathrm{corner}}$, induction on $m$ yields global validity and
+\[
+\Delta_{\mathrm{dead}}(4^m) = 2\sum_{j=0}^{m-1} 4^j = \frac{2}{3}(4^m - 1),
+\qquad
+\Delta_{\mathrm{dead}}(2 \cdot 4^m) = 2\Delta_{\mathrm{dead}}(4^m) + 2 = \frac{2(2 \cdot 4^m) + 2}{3}. \qedhere
+\]
+\end{proof}
+
+In particular, \Cref{thm:diag-clamp} lowers the search-free four-quadrant comparator count on $16 \times 16$ ($d = 8$) from $867$ to $863$ (unpruned) to $857$ (corner-pruned, $-10$ gates with zero SAT search), and on $32 \times 32$ ($d = 16$) from $1{,}779$ to $1{,}759$ ($-20$ gates).
+
+\section{Dense Family on \texorpdfstring{$N = 16^k$}{N = 16\textasciicircum k} and Size-Depth Frontier at \texorpdfstring{$N = 256$}{N = 256}}
+\label{sec:pow16}
+
+Let $M_{16}(m)$ denote the minimum size of a comparator network merging $16$ already-sorted columns of length $m$. Sorting the $16$ rows of a $16 \times 16$ column-sorted grid ($960$ gates) and applying the Lean-verified $1{,}719$-gate $16 \times 16$ Young merger of~\cite{totomanov2026young} gives $M_{16}(16) \le 960 + 1{,}719 = 2{,}679$ and $S(256) \le 3{,}639$.
+
+For any $r \ge 1$, splitting $16$ sorted columns of length $4r$ into four residue classes modulo $4$, merging each class with $M_{16}(r)$, and finishing with our promoted $F(4, 16)$ template ($C = 16$, $\sigma_4 = 55$, \Cref{tab:periodic}) yields
+\begin{equation}
+\label{eq:m16-rec}
+M_{16}(4r) \le 4\, M_{16}(r) + 256r - 55.
+\end{equation}
+
+\begin{theorem}[Exact asymptotic bound on $N = 16^k$]
+\label{thm:asymp-16}
+For every integer $k \ge 2$ and $N = 16^k$, the recursive $16$-way merge sort built from $S(256) \le 3{,}639$, $M_{16}(16) \le 2{,}679$, and~\eqref{eq:m16-rec} satisfies
+\[
+S(N) \le \frac{1}{4} N (\log_2 N)^2 - \frac{617}{1536}\, N \log_2 N + \frac{1651}{1152}\, N - \frac{11}{9},
+\]
+where $-617/1536 \approx -0.401693$. At $k = 3$ ($N = 4{,}096$), $S(4{,}096) \le 133{,}581$ ($1{,}068$ below Van Voorhis~1971~\cite{vanvoorhis1971b}), and at $k = 4$, $S(65{,}536) \le 3{,}867{,}021$.
+\end{theorem}
+\begin{proof}
+Solving~\eqref{eq:m16-rec} at $m = 4^j$ ($j \ge 2$) with $U(4^j) = A j \cdot 4^j + B \cdot 4^j + E$ in $U(4^j) = 4 U(4^{j-1}) + 64 \cdot 4^j - 55$ gives $A = 64$, $E = \frac{55}{3}$, and matching $U(16) = 2{,}679$ gives $B = \frac{919}{24}$, so
+\[
+M_{16}(4^j) \le 64 j \cdot 4^j + \frac{919}{24} 4^j + \frac{55}{3} \qquad (j \ge 2).
+\]
+By induction on $k \ge 2$, $S(16^k) \le 16\,S(16^{k-1}) + M_{16}(16^{k-1})$ satisfies $S(16^k) \le V(k)$ where
+\[
+V(k) = 4 k^2 \cdot 16^k - \frac{617}{384}\, k \cdot 16^k + \frac{1651}{1152}\, 16^k - \frac{11}{9}.
+\]
+At $k = 2$, $V(2) = 3{,}639$, and for $k \to k + 1$ using $j = 2k$,
+\begin{align*}
+16\, V(k) + U(16^k)
+&= \Bigl(4 k^2 - \frac{617}{384} k + \frac{1651}{1152}\Bigr) 16^{k+1} - \frac{176}{9}
+  + \Bigl(8 k + \frac{919}{384}\Bigr) 16^{k+1} + \frac{55}{3}
+ = V(k+1).
+\end{align*}
+Substituting $k = \frac{1}{4}\log_2 N$ completes the proof.
+\end{proof}
+
+Both ingredients are essential to cross $-0.400$ on $N = 16^k$: replacing our promoted $F(4, 16)$ ($\sigma_4 = 55$) by Method~A ($\sigma_4 = 45$) lowers $E$ by $\frac{10}{3}$, raising $B$ by $\frac{5}{24}$ and shifting $c$ from $-617/1536 \approx -0.401693$ to $-612/1536 = -0.398438$.
+
+Finally, for practical hardware latency at $N = 256$, pairing depth-reduced $8 \times 8$ mergers (size $221$ at depth $12$ and size $223$ at depth $9$) with depth-reduced $16 \times 16$ four-quadrant mergers (size $837$ at depth $9$, size $839$ at depth $8$, and the depth-$7$ $867$-gate periodic merge) and depth-$9$ $61$-gate $16$-sorters yields a seven-point $(L, D)$ Pareto frontier (\Cref{fig:pareto256}):
+\[
+(3{,}639, 41),\; (3{,}641, 40),\; (3{,}643, 39),\; (3{,}649, 38),\; (3{,}651, 37),\; (3{,}683, 35),\; (3{,}711, 34).
+\]
+All seven networks are independently verified across all $2^{256}$ binary inputs via CaDiCaL~3.1.0~\cite{biere2024}; the final two strictly dominate Batcher's $(3{,}839, 36)$~\cite{batcher1968} in both size and depth.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+    width=0.90\linewidth,
+    height=5.5cm,
+    xlabel={Comparator count $L$},
+    ylabel={Parallel depth $D$},
+    xmin=3625, xmax=3865,
+    ymin=33, ymax=42.8,
+    xtick={3640,3680,3720,3760,3800,3840},
+    ytick={34,36,38,40,42},
+    xticklabel style={/pgf/number format/fixed, /pgf/number format/1000 sep={,}},
+    grid=major,
+    grid style={black!8},
+    label style={font=\small},
+    tick label style={font=\footnotesize},
+    axis line style={black!65}
+]
+\fill[ForestGreen!10] (axis cs:3625,33) rectangle (axis cs:3839,36);
+\draw[ForestGreen!45!black, densely dotted] (axis cs:3625,36) -- (axis cs:3839,36) -- (axis cs:3839,33);
+\node[font=\scriptsize\itshape, text=ForestGreen!65!black] at (axis cs:3780,33.65) {Strictly dominates Batcher};
+
+\draw[BrickRed!75!black, dashed, semithick] (axis cs:3651,33) -- (axis cs:3651,42.8);
+\node[font=\scriptsize, text=BrickRed!80!black, fill=white, inner sep=1pt, anchor=west] at (axis cs:3653,42.1) {Van Voorhis (1974): $L{=}3{,}651$};
+
+\addplot[only marks, mark=diamond*, mark size=3.2pt, BurntOrange!90!black] coordinates {(3839,36)};
+\node[font=\scriptsize\bfseries, text=BurntOrange!90!black, anchor=south east] at (axis cs:3838,36.35) {Batcher (1968): $(3{,}839,\, 36)$};
+
+\addplot[NavyBlue, very thick, mark=*, mark size=2.1pt] coordinates {
+  (3639,41) (3641,40) (3643,39) (3649,38) (3651,37) (3683,35) (3711,34)
+};
+
+\draw[NavyBlue!65, thin] (axis cs:3640.8,41.0) -- (axis cs:3654.5,41.0);
+\node[font=\scriptsize\bfseries, text=NavyBlue, fill=white, inner sep=1.2pt, anchor=west] at (axis cs:3654.5,41.0) {$(3{,}639,\, 41)$\;\textnormal{\scriptsize (Lean~4 size)}};
+\node[font=\scriptsize, text=NavyBlue, anchor=west] at (axis cs:3655,37.25) {$(3{,}651,\, 37)$};
+\node[font=\scriptsize, text=NavyBlue, anchor=west] at (axis cs:3687,35.25) {$(3{,}683,\, 35)$};
+\node[font=\scriptsize\bfseries, text=NavyBlue, anchor=east] at (axis cs:3706,33.75) {$(3{,}711,\, 34)$};
+\end{axis}
+\end{tikzpicture}
+\caption{SAT-verified size-depth $(L, D)$ Pareto frontier at $N = 256$, compared against Van Voorhis~\cite{vanvoorhis1974} ($L = 3{,}651$) and Batcher~\cite{batcher1968} ($(3{,}839, 36)$). The final two points strictly dominate Batcher in both metrics.}
+\label{fig:pareto256}
+\end{figure}
+
+\section{Lean~4 Formalization Map}
+\label{sec:verify}
+
+All structural theorems and the $N = 16^k$ infinite family are machine-checked in Lean~4.35.0~\cite{demoura2021} with zero external imports at \url{https://github.com/totomanov/sortforge} (\Cref{tab:lean}).
+
+\begin{table}[ht]
+\centering
+\caption{Mapping of companion-note results to Lean~4.35.0 declarations.}
+\label{tab:lean}
+\smallskip
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.12}
+\begin{tabular}{@{}p{0.28\linewidth}>{\raggedright\arraybackslash}p{0.68\linewidth}@{}}
+\toprule
+Result & Lean~4.35.0 Module and Declarations \\
+\midrule
+\Cref{thm:inst-len} (Exact count) & \texttt{PeriodicMerge.instantiate\_length} \\
+\Cref{thm:pad} (Constant padding) & \texttt{PeriodicMerge.doubleSidedPad\_comm}, \texttt{doubleSidedPad\_sorts} \\
+\Cref{thm:shift-inv} (Shift invariance) & \texttt{PeriodicMerge.validPeriodic\_of\_bounded} \\
+\Cref{thm:row-stride} (Row-stride lift) & \texttt{PeriodicMerge.rowStrideCompose\_valid} \\
+Promoted $F(4, d)$ (\Cref{tab:periodic}) & \texttt{PeriodicMerge.f4\_2\_valid}, \texttt{f4\_4\_valid}, \texttt{promotedF4Pow4\_valid} \\
+\Cref{thm:diag-clamp}(1) (Diag.\ clamp) & \texttt{PeriodicMerge.diagClampNet\_sorts\_young4}, \texttt{diagClampNet\_strictlyBeats\_even}, \texttt{diagClampNet\_strictlyBeats\_odd} \\
+\Cref{thm:diag-clamp}(2) (Dead pruning) & \texttt{Young2Core.diagClampNetPruned\_sorts\_young2d\_even}, \texttt{diagClampNetPruned\_sorts\_young2d\_odd}, \texttt{diagClampNetPruned\_savings\_even}, \texttt{diagClampNetPruned\_savings\_odd} \\
+\Cref{thm:asymp-16} ($N = 16^k$ family) & \texttt{YoungCornerSort.exists\_m16\_16\_2679}, \texttt{exists\_m16\_pow4\_exact}, \texttt{exists\_sort\_pow16\_exact}, \texttt{exists\_sort4096\_133581} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+{\footnotesize
+\begin{thebibliography}{10}
+\setlength{\itemsep}{1.5pt}
+\setlength{\parskip}{0pt}
+
+\bibitem{batcher1968}
+K.~E.~Batcher,
+\emph{Sorting networks and their applications},
+in Proceedings of the AFIPS Spring Joint Computer Conference, vol.~32, 1968, pp.~307--314.
+
+\bibitem{biere2024}
+A.~Biere, T.~Faller, K.~Fazekas, M.~Fleury, N.~Froleyks, and F.~Pollitt,
+\emph{CaDiCaL 2.0},
+in Proceedings of the 36th International Conference on Computer Aided Verification (CAV), LNCS~14681, Springer, 2024, pp.~133--152.
+
+\bibitem{demoura2021}
+L.~de~Moura and S.~Ullrich,
+\emph{The Lean 4 theorem prover and programming language},
+in Proceedings of the 28th International Conference on Automated Deduction (CADE-28), LNCS~12699, Springer, 2021, pp.~625--635.
+
+\bibitem{totomanov2026young}
+A.~Totomanov,
+\emph{Littlewood $2$-cores of Young diagrams and a machine-checked improvement to Van Voorhis's sorting networks},
+manuscript in \url{https://github.com/totomanov/sortforge}, 2026.
+
+\bibitem{vanvoorhis1971a}
+D.~C.~Van Voorhis,
+\emph{A generalization of the divide-sort-merge strategy for sorting networks},
+Technical Report STAN-CS-71-237, Computer Science Department, Stanford University, August 1971.
+
+\bibitem{vanvoorhis1971b}
+D.~C.~Van Voorhis,
+\emph{Large $[g, d]$ sorting networks},
+Technical Report STAN-CS-71-239, Computer Science Department, Stanford University, August 1971.
+
+\bibitem{vanvoorhis1974}
+D.~C.~Van Voorhis,
+\emph{An economical construction for sorting networks},
+in Proceedings of the AFIPS National Computer Conference, vol.~43, 1974, pp.~921--927.
+
+\end{thebibliography}
+}
+
+\end{document}

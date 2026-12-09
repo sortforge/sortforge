@@ -42,7 +42,7 @@ The repository separates **verified classical core** work from **experimental ha
 
 ### Core (Production / Verified)
 
-- `paper/`: Flagship manuscript ([paper/main.tex](paper/main.tex), [paper/main.pdf](paper/main.pdf)) covering periodic merge templates, the Quadratic Parity-Corner Theorem, $S(256) \le 3{,}639$, and the asymptotic $N = 16^k$ and $N = 4^{2^k}$ bounds.
+- `paper/`: Flagship manuscript ([paper/main.tex](paper/main.tex), [paper/main.pdf](paper/main.pdf)) covering the Littlewood $2$-core Young characterization, $S(256) \le 3{,}639$, and Van Voorhis's Constructions 1–6 / $N = 4^{2^k}$ bound, plus companion note ([paper/periodic_merge.tex](paper/periodic_merge.tex), [paper/periodic_merge.pdf](paper/periodic_merge.pdf)) on boundary-shift optimization in periodic merging, analytic dead-gate pruning, and the dense $N = 16^k$ family.
 - `src/`: Core Rust network engine, SAT/DRAT lower-bound prover, constructive periodic-merge engine, evolutionary/CEGIS search, and codelet emitter (`sortforge emit`).
 - `records/`: New formally verified comparator network records discovered by `sortforge` (`sorting/`, `median/`; see [records/README.md](records/README.md)).
 - `data/`: Known classical reference networks and baselines (`optimal_sort/`, `baselines/`) used as building blocks and test fixtures.
