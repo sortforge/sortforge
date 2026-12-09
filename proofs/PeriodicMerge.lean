@@ -35,21 +35,21 @@ def instantiateOne (g R : Nat) (gt : PGate) : List (Nat × Nat) :=
     if b < g * R then some (a, b) else none
 def instantiate (g R : Nat) (net : List PGate) : List (Nat × Nat) := net.flatMap (instantiateOne g R)
 
-private theorem div_mod_mul_add {g q r : Nat} (hg : 0 < g) (hr : r < g) :
+theorem div_mod_mul_add {g q r : Nat} (hg : 0 < g) (hr : r < g) :
     (q * g + r) / g = q ∧ (q * g + r) % g = r := by
   rw [Nat.mul_comm q g]
   exact ⟨by rw [Nat.mul_add_div hg, Nat.div_eq_of_lt hr, Nat.add_zero],
          by rw [Nat.mul_add_mod, Nat.mod_eq_of_lt hr]⟩
-private theorem filterMap_congr {α β} (xs : List α) (f1 f2 : α → Option β)
+theorem filterMap_congr {α β} (xs : List α) (f1 f2 : α → Option β)
     (h : ∀ x ∈ xs, f1 x = f2 x) : xs.filterMap f1 = xs.filterMap f2 := by
   induction xs with
   | nil => rfl
   | cons x xs ih => simp only [List.filterMap_cons, h x (List.mem_cons_self ..), ih fun y hy => h y (List.mem_cons_of_mem _ hy)]
-private theorem filterMap_some {α β} (xs : List α) (f : α → β) : xs.filterMap (fun x => some (f x)) = xs.map f := by
+theorem filterMap_some {α β} (xs : List α) (f : α → β) : xs.filterMap (fun x => some (f x)) = xs.map f := by
   induction xs with | nil => rfl | cons x xs ih => simp [ih]
 
 /-- Filter-mapping `List.range N` by a band predicate `lo ≤ k < hi` yields `(List.range (hi - lo)).map (f (lo + ·))`. -/
-private theorem range_filterMap_band {α} (N lo hi : Nat) (P : Nat → Prop) [DecidablePred P]
+theorem range_filterMap_band {α} (N lo hi : Nat) (P : Nat → Prop) [DecidablePred P]
     (f : Nat → α) (hlo : lo ≤ hi) (hhi : hi ≤ N) (hP : ∀ k, k < N → (P k ↔ lo ≤ k ∧ k < hi)) :
     (List.range N).filterMap (fun k => if P k then some (f k) else none) =
       (List.range (hi - lo)).map fun j => f (lo + j) := by
@@ -69,12 +69,12 @@ private theorem range_filterMap_band {α} (N lo hi : Nat) (P : Nat → Prop) [De
       · simp [show m + 1 - lo = 0 by omega, show ¬ P m by rw [hP m (by omega)]; omega,
               ih m m (Nat.le_refl m) (Nat.le_refl m) fun k hk => by rw [hP k (by omega)]; omega]
 
-private theorem gate_lt_rows_iff (g R k : Nat) (hg : 0 < g) (gt : PGate) :
+theorem gate_lt_rows_iff (g R k : Nat) (hg : 0 < g) (gt : PGate) :
     gt.u + k * g + gt.s < g * R ↔ gt.delta g + k < R := by
   unfold PGate.delta
   rw [show gt.u + k * g + gt.s = gt.u + gt.s + k * g by omega,
       Nat.mul_comm g R, ← Nat.div_lt_iff_lt_mul hg, Nat.add_mul_div_right _ _ hg]
-private theorem instantiateOne_eq_map (g R : Nat) (hg : 0 < g) (gt : PGate) :
+theorem instantiateOne_eq_map (g R : Nat) (hg : 0 < g) (gt : PGate) :
     instantiateOne g R gt = (List.range (R - gt.delta g)).map fun k => (gt.u + k * g, gt.u + k * g + gt.s) := by
   unfold instantiateOne
   simpa using range_filterMap_band R 0 (R - gt.delta g)
@@ -111,7 +111,7 @@ theorem applyPNet_append (g R : Nat) (a b : List PGate) (v : Nat → Bool) :
 private theorem applyPNet_cons (g R : Nat) (gt : PGate) (rest : List PGate) (v : Nat → Bool) :
     applyPNet g R (gt :: rest) v = applyPNet g R rest (applyPGate g R gt v) := by
   unfold applyPNet applyPGate instantiate; rw [List.flatMap_cons, applyCEs_append]
-private theorem applyCEs_congr (W : Nat) (cs : List (Nat × Nat)) (u1 u2 : Nat → Bool)
+theorem applyCEs_congr (W : Nat) (cs : List (Nat × Nat)) (u1 u2 : Nat → Bool)
     (hb : ∀ p ∈ cs, p.1 < W ∧ p.2 < W) (heq : ∀ w, w < W → u1 w = u2 w) :
     ∀ w, w < W → applyCEs cs u1 w = applyCEs cs u2 w := by
   induction cs generalizing u1 u2 with
@@ -132,18 +132,18 @@ def sumRange (f : Nat → Nat) : Nat → Nat
 def ValidPeriodic (g d : Nat) (net : List PGate) : Prop :=
   ∀ R z, IsMonotoneProfile g d R z → IsSortedWithZeros (g * R) (sumRange z g) (applyPNet g R net (ProfileInit g z))
 
-private theorem sumRange_congr {f1 f2 : Nat → Nat} {n : Nat}
+theorem sumRange_congr {f1 f2 : Nat → Nat} {n : Nat}
     (h : ∀ i, i < n → f1 i = f2 i) : sumRange f1 n = sumRange f2 n := by
   induction n with | zero => rfl | succ m ih => simp only [sumRange, ih fun i hi => h i (by omega), h m (by omega)]
-private theorem sumRange_mono (f g : Nat → Nat) (n : Nat) (h : ∀ i, i < n → f i ≤ g i) : sumRange f n ≤ sumRange g n := by
+theorem sumRange_mono (f g : Nat → Nat) (n : Nat) (h : ∀ i, i < n → f i ≤ g i) : sumRange f n ≤ sumRange g n := by
   induction n with | zero => exact Nat.le_refl 0 | succ m ih =>
     have := ih fun i hi => h i (by omega); have := h m (by omega); simp only [sumRange]; omega
-private theorem sumRange_add (f1 f2 : Nat → Nat) (n : Nat) :
+theorem sumRange_add (f1 f2 : Nat → Nat) (n : Nat) :
     sumRange (fun i => f1 i + f2 i) n = sumRange f1 n + sumRange f2 n := by
   induction n with | zero => rfl | succ m ih => simp only [sumRange, ih]; omega
-private theorem sumRange_const (c n : Nat) : sumRange (fun _ => c) n = n * c := by
+theorem sumRange_const (c n : Nat) : sumRange (fun _ => c) n = n * c := by
   induction n with | zero => simp [sumRange] | succ m ih => simp [sumRange, ih, Nat.succ_mul]
-private theorem sumRange_swap (f : Nat → Nat → Nat) (a b : Nat) :
+theorem sumRange_swap (f : Nat → Nat → Nat) (a b : Nat) :
     sumRange (fun i => sumRange (fun j => f i j) b) a = sumRange (fun j => sumRange (fun i => f i j) a) b := by
   induction a with
   | zero => simp only [sumRange]; exact ((sumRange_const 0 b).trans (Nat.mul_zero b)).symm
@@ -151,7 +151,7 @@ private theorem sumRange_swap (f : Nat → Nat → Nat) (a b : Nat) :
 private theorem sumRange_le_add_const (f h : Nat → Nat) (n c : Nat)
     (hle : ∀ i, i < n → f i ≤ h i + c) : sumRange f n ≤ sumRange h n + n * c := by
   have h1 := sumRange_mono f (fun i => h i + c) n hle; rwa [sumRange_add, sumRange_const] at h1
-private theorem sumRange_lt (n k : Nat) (hk : k ≤ n) : sumRange (fun j => if j < k then 1 else 0) n = k := by
+theorem sumRange_lt (n k : Nat) (hk : k ≤ n) : sumRange (fun j => if j < k then 1 else 0) n = k := by
   induction n generalizing k with
   | zero => have h0 : k = 0 := by omega
             subst h0; rfl
@@ -163,7 +163,7 @@ private theorem sumRange_lt (n k : Nat) (hk : k ≤ n) : sumRange (fun j => if j
       subst hkeq
       rw [sumRange_congr (f2 := fun j => if j < m then 1 else 0) fun j hj => by simp [hj, Nat.lt_succ_of_lt hj],
           ih m (Nat.le_refl m)]; simp
-private theorem sumRange_indicator (n t : Nat) (ht : t < n) : sumRange (fun j => if t = j then 1 else 0) n = 1 := by
+theorem sumRange_indicator (n t : Nat) (ht : t < n) : sumRange (fun j => if t = j then 1 else 0) n = 1 := by
   have h1 := sumRange_lt n (t + 1) (by omega)
   have h2 : sumRange (fun j => if j < t + 1 then 1 else 0) n =
       sumRange (fun j => (if j < t then 1 else 0) + (if t = j then 1 else 0)) n := sumRange_congr fun _ _ => by grind
@@ -171,7 +171,7 @@ private theorem sumRange_indicator (n t : Nat) (ht : t < n) : sumRange (fun j =>
 
 /-- **Span-1 Staircase Equivalence:** for non-increasing `f` on `[0, n)` with span `≤ 1`,
     `q < f t ↔ q * n + t < sumRange f n`. Unifies `empty_valid_d1` and `rowStrideCompose_valid`. -/
-private theorem staircase_iff (n q t : Nat) (f : Nat → Nat) (ht : t < n)
+theorem staircase_iff (n q t : Nat) (f : Nat → Nat) (ht : t < n)
     (hmono : ∀ i j, i ≤ j → j < n → f j ≤ f i) (hspan : ∀ i j, i ≤ j → j < n → f i ≤ f j + 1) :
     q < f t ↔ q * n + t < sumRange f n := by
   constructor
@@ -385,13 +385,13 @@ theorem rowStrideCompose_sigma (g d2 : Nat) (hg : 0 < g) (hd2 : 1 ≤ d2) (n1 n2
 def embedClass (g d2 t w : Nat) : Nat := ((w / g) * d2 + t) * g + w % g
 def sliceClass (g d2 t : Nat) (v : Nat → Bool) : Nat → Bool := fun w => v (embedClass g d2 t w)
 def classRows (R d2 t : Nat) : Nat := (R + d2 - 1 - t) / d2
-private def projClass (g d2 w : Nat) : Nat := (w / g / d2) * g + w % g
-private def filterClass (g d2 t : Nat) (cs : List (Nat × Nat)) : List (Nat × Nat) :=
+def projClass (g d2 w : Nat) : Nat := (w / g / d2) * g + w % g
+def filterClass (g d2 t : Nat) (cs : List (Nat × Nat)) : List (Nat × Nat) :=
   cs.filterMap fun p => if (p.1 / g) % d2 = t then some (projClass g d2 p.1, projClass g d2 p.2) else none
-private theorem nat_eq_of_lt_iff {a b : Nat} (h : ∀ q, q < a ↔ q < b) : a = b := by have := h a; have := h b; omega
-private theorem embedClass_div_mod (g d2 t w : Nat) (hg : 0 < g) :
+theorem nat_eq_of_lt_iff {a b : Nat} (h : ∀ q, q < a ↔ q < b) : a = b := by have := h a; have := h b; omega
+theorem embedClass_div_mod (g d2 t w : Nat) (hg : 0 < g) :
     embedClass g d2 t w / g = (w / g) * d2 + t ∧ embedClass g d2 t w % g = w % g := div_mod_mul_add hg (Nat.mod_lt w hg)
-private theorem embedClass_eq_iff (g d2 t w1 w2 : Nat) (hg : 0 < g) (hd2 : 0 < d2) :
+theorem embedClass_eq_iff (g d2 t w1 w2 : Nat) (hg : 0 < g) (hd2 : 0 < d2) :
     embedClass g d2 t w1 = embedClass g d2 t w2 ↔ w1 = w2 := by
   refine ⟨fun heq => ?_, congrArg _⟩
   have h1 := embedClass_div_mod g d2 t w1 hg; have h2 := embedClass_div_mod g d2 t w2 hg
@@ -399,13 +399,13 @@ private theorem embedClass_eq_iff (g d2 t w1 w2 : Nat) (hg : 0 < g) (hd2 : 0 < d
   have hq : w1 / g = w2 / g := Nat.eq_of_mul_eq_mul_right hd2 (by omega)
   have hm : w1 % g = w2 % g := by rw [← h1.2, ← h2.2, heq]
   have := Nat.div_add_mod w1 g; have := Nat.div_add_mod w2 g; rw [hq, hm] at *; omega
-private theorem embedClass_projClass (g d2 t w : Nat) (hg : 0 < g) (hmod : (w / g) % d2 = t) :
+theorem embedClass_projClass (g d2 t w : Nat) (hg : 0 < g) (hmod : (w / g) % d2 = t) :
     embedClass g d2 t (projClass g d2 w) = w := by
   unfold embedClass projClass; have hdm := div_mod_mul_add (q := w / g / d2) hg (Nat.mod_lt w hg)
   rw [hdm.1, hdm.2, show (w / g / d2) * d2 + t = w / g by rw [← hmod, Nat.mul_comm]; exact Nat.div_add_mod (w / g) d2,
       Nat.mul_comm]; exact Nat.div_add_mod w g
 
-private theorem sliceClass_applyCEs (g d2 t : Nat) (hg : 0 < g) (hd2 : 0 < d2) (ht : t < d2)
+theorem sliceClass_applyCEs (g d2 t : Nat) (hg : 0 < g) (hd2 : 0 < d2) (ht : t < d2)
     (cs : List (Nat × Nat)) (hsame : ∀ p ∈ cs, (p.1 / g) % d2 = (p.2 / g) % d2) (v : Nat → Bool) :
     sliceClass g d2 t (applyCEs cs v) = applyCEs (filterClass g d2 t cs) (sliceClass g d2 t v) := by
   induction cs generalizing v with
@@ -426,7 +426,7 @@ private theorem sliceClass_applyCEs (g d2 t : Nat) (hg : 0 < g) (hd2 : 0 < d2) (
       simp [show embedClass g d2 t w ≠ p.1 from fun heq => h (heq ▸ hmod),
             show embedClass g d2 t w ≠ p.2 from fun heq => (hp ▸ h) (heq ▸ hmod)]
 
-private theorem classRows_iff (R d2 t q : Nat) (hd2 : 0 < d2) (ht : t < d2) :
+theorem classRows_iff (R d2 t q : Nat) (hd2 : 0 < d2) (ht : t < d2) :
     q * d2 + t < R ↔ q < classRows R d2 t := by
   unfold classRows
   rw [show q < (R + d2 - 1 - t) / d2 ↔ q + 1 ≤ (R + d2 - 1 - t) / d2 by omega, Nat.le_div_iff_mul_le hd2, Nat.add_mul, Nat.one_mul]; omega
@@ -435,16 +435,16 @@ private theorem classRows_sub_mul (R d2 t k : Nat) (hd2 : 0 < d2) (ht : t < d2) 
   nat_eq_of_lt_iff fun q => by
     rw [← classRows_iff (R - d2 * k) d2 t q hd2 ht, show q < classRows R d2 t - k ↔ q + k < classRows R d2 t by omega,
         ← classRows_iff R d2 t (q + k) hd2 ht, Nat.add_mul, Nat.mul_comm k d2]; omega
-private theorem classRows_le_add {x y k d t1 t2 : Nat} (hd : 0 < d) (ht2 : t2 < d)
+theorem classRows_le_add {x y k d t1 t2 : Nat} (hd : 0 < d) (ht2 : t2 < d)
     (h : x + t2 ≤ y + t1 + k * d) : classRows x d t1 ≤ classRows y d t2 + k := by
   unfold classRows
   have hle := Nat.div_le_div_right (c := d) (show x + d - 1 - t1 ≤ (y + d - 1 - t2) + k * d by omega)
   rwa [Nat.add_mul_div_right _ _ hd] at hle
-private theorem classRows_le_of_mul {x y d : Nat} (hd : 0 < d) (h : x ≤ d * y) : classRows x d 0 ≤ y := by
+theorem classRows_le_of_mul {x y d : Nat} (hd : 0 < d) (h : x ≤ d * y) : classRows x d 0 ≤ y := by
   unfold classRows
   have hle := Nat.div_le_div_right (c := d) (show x + d - 1 - 0 ≤ y * d + (d - 1) by rw [Nat.mul_comm]; omega)
   rwa [(div_mod_mul_add hd (by omega : d - 1 < d)).1] at hle
-private theorem classRows_succ (m d2 t : Nat) (hd2 : 0 < d2) (ht : t < d2) :
+theorem classRows_succ (m d2 t : Nat) (hd2 : 0 < d2) (ht : t < d2) :
     classRows (m + 1) d2 t = classRows m d2 t + (if m % d2 = t then 1 else 0) ∧
     (m % d2 = t → classRows m d2 t = m / d2) := by
   have hdiv := Nat.div_add_mod m d2; rw [Nat.mul_comm d2 (m / d2)] at hdiv
@@ -460,11 +460,11 @@ private theorem classRows_succ (m d2 t : Nat) (hd2 : 0 < d2) (ht : t < d2) :
       rw [← classRows_iff (m + 1) d2 t q hd2 ht, ← classRows_iff m d2 t q hd2 ht]
       have : q * d2 + t ≠ m := fun heq => h (by rw [← heq, (div_mod_mul_add hd2 ht).2]); omega
     exact ⟨by simp [h, hceq], fun hm => absurd hm h⟩
-private theorem sumRange_classRows (d2 : Nat) (hd2 : 0 < d2) (x : Nat) : sumRange (fun t => classRows x d2 t) d2 = x := by
+theorem sumRange_classRows (d2 : Nat) (hd2 : 0 < d2) (x : Nat) : sumRange (fun t => classRows x d2 t) d2 = x := by
   induction x with
   | zero => rw [sumRange_congr (f2 := fun _ => 0) fun t ht => by unfold classRows; exact Nat.div_eq_of_lt (by omega), sumRange_const]; simp
   | succ m ih => rw [sumRange_congr fun t ht => (classRows_succ m d2 t hd2 ht).1, sumRange_add, ih, sumRange_indicator d2 (m % d2) (Nat.mod_lt m hd2)]
-private theorem range_filterMap_mod (R d2 t : Nat) (hd2 : 0 < d2) (ht : t < d2) :
+theorem range_filterMap_mod (R d2 t : Nat) (hd2 : 0 < d2) (ht : t < d2) :
     (List.range R).filterMap (fun k => if k % d2 = t then some (k / d2) else none) = List.range (classRows R d2 t) := by
   induction R with
   | zero => have h0 : classRows 0 d2 t = 0 := Nat.div_eq_of_lt (by omega); simp [h0]
@@ -935,7 +935,7 @@ theorem youngDiagram_dual (R C : Nat) (M : Nat → Nat → Bool) (hY : IsYoungDi
   · have hm1 := hY (R - 1 - r2) (R - 1 - r1) (C - 1 - c2) (C - 1 - c1) (by omega) (by omega) (by omega) (by omega) hm2
     rw [hm1] at h1; cases h1
 
-private theorem sumRange_succ_zero (f : Nat → Nat) (n : Nat) :
+theorem sumRange_succ_zero (f : Nat → Nat) (n : Nat) :
     sumRange f (n + 1) = f 0 + sumRange (fun j => f (j + 1)) n := by
   induction n with
   | zero => simp [sumRange]
@@ -943,7 +943,7 @@ private theorem sumRange_succ_zero (f : Nat → Nat) (n : Nat) :
     change sumRange f (k + 1) + f (k + 1) = f 0 + (sumRange (fun j => f (j + 1)) k + f (k + 1))
     rw [ih]; omega
 
-private theorem sumRange_rev (f : Nat → Nat) (n : Nat) :
+theorem sumRange_rev (f : Nat → Nat) (n : Nat) :
     sumRange (fun i => f (n - 1 - i)) n = sumRange f n := by
   induction n generalizing f with
   | zero => rfl
@@ -954,7 +954,7 @@ private theorem sumRange_rev (f : Nat → Nat) (n : Nat) :
       sumRange_congr fun j _ => by congr 1; omega
     rw [h0, hrest, ih f]; simp only [sumRange]; omega
 
-private theorem countZeros1D_dual (n : Nat) (f : Nat → Bool) :
+theorem countZeros1D_dual (n : Nat) (f : Nat → Bool) :
     countZeros1D n (fun i => !(f (n - 1 - i))) + countZeros1D n f = n := by
   unfold countZeros1D
   rw [← sumRange_rev (fun i => if f i = false then 1 else 0) n, ← sumRange_add]
@@ -962,7 +962,7 @@ private theorem countZeros1D_dual (n : Nat) (f : Nat → Bool) :
       sumRange (fun _ => 1) n := sumRange_congr fun i _ => by cases f (n - 1 - i) <;> rfl
   simpa [sumRange_const] using h1
 
-private theorem countZeros2D_dual (R C : Nat) (M : Nat → Nat → Bool) :
+theorem countZeros2D_dual (R C : Nat) (M : Nat → Nat → Bool) :
     countZeros2D R C (fun r c => !(M (R - 1 - r) (C - 1 - c))) + countZeros2D R C M = R * C := by
   unfold countZeros2D
   rw [← sumRange_rev (fun r => countZeros1D C (M r)) R, ← sumRange_add]
@@ -1222,7 +1222,7 @@ private theorem applyCEs_disjoint_range (n : Nat) (a b : Nat → Nat)
         · simp only [hwa, hwb, or_self, decide_false, List.find?_nil, applyCE, ↓reduceIte]
           rw [hprev w, hf]
 
-private theorem applyPGate_diagClamp_profile (d R : Nat) (hd : 0 < d) (z : Nat → Nat)
+theorem applyPGate_diagClamp_profile (d R : Nat) (hd : 0 < d) (z : Nat → Nat)
     (hz : IsYoung4Profile d R z) :
     let z' : Nat → Nat := fun c =>
       if c = 0 then min (z 0) (z 3 + d)
@@ -1286,7 +1286,7 @@ private theorem applyPGate_diagClamp_profile (d R : Nat) (hd : 0 < d) (z : Nat �
         exact decide_eq_decide.mpr (by omega)
       · simp [hm0, hm3]
 
-private theorem applyPGate_swap12_profile (R : Nat) (z : Nat → Nat) :
+theorem applyPGate_swap12_profile (R : Nat) (z : Nat → Nat) :
     let z'' : Nat → Nat := fun c =>
       if c = 1 then max (z 1) (z 2)
       else if c = 2 then min (z 1) (z 2)

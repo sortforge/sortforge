@@ -246,7 +246,7 @@ fn e2e_construct_pqc_and_emit() {
     let s256 = tmp.p("s256.json");
     ok(&format!("construct 256 --out {s256}"), "L=3639 D=41");
     assert!(Path::new(&s256).exists());
-    ok("construct 256 --min-depth", "L=3743 D=34");
+    ok("construct 256 --min-depth", "L=3711 D=34");
     ok("construct 256 --pareto", "PARETO FRONTIER Sort_256");
     ok("construct 512", "L=9327 D=49");
     ok("construct 1024", "L=23093");

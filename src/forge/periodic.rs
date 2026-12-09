@@ -27,11 +27,11 @@
 
 use super::periodic_kernels::{
     build_sort_128_1411_32, build_sort_58_475_19, build_sort_59_484_19, F16_4_55, M4_Q2_8_79_7,
-    M8_C8_8_221_13, M8_Q3_4_97_9, SORT_10_29, SORT_10_31_7, SORT_11_35, SORT_12_40_8, SORT_13_46_9,
+    M8_C8_8_221_13, M8_C8_8_223_9, M8_Q3_4_97_9, SORT_10_29, SORT_10_31_7, SORT_11_35, SORT_12_40_8, SORT_13_46_9,
     SORT_14_52_9, SORT_15_57_9, SORT_16_61_9, SORT_24_120, SORT_32_185, SORT_3_3, SORT_40_265,
     SORT_48_346, SORT_56_445_20, SORT_5_9, SORT_60_491_19, SORT_61_496_23, SORT_64_521_20,
     SORT_6_12, SORT_7_16, SORT_9_25, Y5_8_111_13, Y6_8_145_13, Y7_8_183_13, Y8_16_625_18,
-    Y8_8_231_9, YOUNG4_16X16_OPT,
+    YOUNG4_16X16_OPT,
 };
 
 /// Periodic forward comparator template `(u, s)` on period `g`.
@@ -1559,17 +1559,17 @@ pub fn build_young_quarter_split_256() -> Vec<(usize, usize)> {
     gates
 }
 
-/// Depth-optimized 2D Young-Diagram Quarter-Split `Sort_256` (`L = 3,743, D = 34`):
-/// `16 × SORT_16_61_9 + 16 × SORT_16_61_9 + 4 × Y8_8_231_9 + 2 × F(2, 8; 64) + F(2, 16; 128)`
-/// (`-2` layers shallower than Batcher `D = 36` AND `-96` comparators smaller than Batcher `3,839`!).
+/// Depth-optimized 2D Young-Diagram Quarter-Split `Sort_256` (`L = 3,711, D = 34`):
+/// `16 × SORT_16_61_9 + 16 × SORT_16_61_9 + 4 × M8_C8_8_223_9 + 2 × F(2, 8; 64) + F(2, 16; 128)`
+/// (`-2` layers shallower than Batcher `D = 36` AND `-128` comparators smaller than Batcher `3,839`!).
 pub fn build_young_quarter_split_256_min_depth() -> Vec<(usize, usize)> {
     let wire = |r: usize, c: usize| {
         let (rp, pr) = (r / 2, r % 2);
         let (cp, pc) = (c / 2, c % 2);
-        let q = 16 * (rp / 2) + 4 * (cp / 2) + 2 * (cp % 2) + (rp % 2);
+        let q = 8 * rp + cp;
         4 * q + 2 * pc + pr
     };
-    let mut gates = Vec::with_capacity(3743);
+    let mut gates = Vec::with_capacity(3711);
     for c in 0..16 {
         let col: Vec<usize> = (0..16).map(|r| wire(r, c)).collect();
         apply_on_wires(SORT_16_61_9, &col, &mut gates);
@@ -1581,7 +1581,7 @@ pub fn build_young_quarter_split_256_min_depth() -> Vec<(usize, usize)> {
     for pr in 0..2 {
         for pc in 0..2 {
             let sub: Vec<usize> = (0..64).map(|q| 4 * q + 2 * pc + pr).collect();
-            apply_on_wires(Y8_8_231_9, &sub, &mut gates);
+            apply_on_wires(M8_C8_8_223_9, &sub, &mut gates);
         }
     }
     let f28 = instantiate_f(2, 64, &build_promoted_f(2, 8));

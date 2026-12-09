@@ -16,11 +16,11 @@ By viewing $N = 256$ as a $16 \times 16$ row-and-column-sorted matrix ($16\,S(16
    (**$-12$ comparators** below Van Voorhis 1974's `3,651`, **$-18$** below Drysdale–Young 1975's `3,657`, **$-86$** below Green's `3,725`, **$-200$** below Batcher's `3,839`; unconditionally proved in pure-core Lean 4 `YoungCornerSort.lean` and cross-checked across all $2^{256}$ inputs by CaDiCaL Tseitin UNSAT).
 4. **Asymptotic breakthroughs (`-0.401693` on $N = 16^k$ & `-0.407086` on $N = 4^{2^k}$):**
    - Lifting $M_{16}(16) \le 2{,}679$ via promoted $F(4, 16)$ ($C = 16, \sigma = 55$) yields the Lean-verified dense family $S(16^k) \le \frac{1}{4}N(\log_2 N)^2 - \frac{617}{1536}N\log_2 N + \frac{1651}{1152}N - \frac{11}{9}$ (`c ≈ -0.401693`).
-   - Seeding Van Voorhis's (1974) square-grid recursion on $N = 4^{2^k}$ ($k \ge 2$) with $f(16, 16) \le 1{,}719$ saves $(\frac{3}{256}\log_2 N - \frac{3}{64})N$ comparators over Van Voorhis's bound and lowers the asymptotic constant to **`c = c_VV - 3/256 ≈ -0.407086`**.
+   - Seeding Van Voorhis's (1974) square-grid recursion on $N = 4^{2^k}$ ($k \ge 2$) with $f(16, 16) \le 1{,}719$ saves $(\frac{3}{256}\log_2 N - \frac{3}{64})N$ comparators over Van Voorhis's bound, lowers the asymptotic constant to **`c = c_VV - 3/256 ≈ -0.407086`**, and yields `S(65,536) ≤ 3,864,267` (unconditionally Lean-verified in `proofs/VanVoorhis1974.lean`).
 5. **Infinite finite cascade & Dual-Objective $(L, D)$ Pareto frontier:**
    - `Sort_128_1409_34.json`: `16*Sort_8 + 8*Sort_16 + Y8_16_625_18` ($L = 1{,}409, D = 34$, $2^{128}$ CaDiCaL UNSAT).
    - `Sort_240_3405_40.json`: Row-pruned $M_{16}(15)$ from $M_{16}(16)$ ($L = 3{,}405, D = 40$, $-30$ vs prior `3,435`, $2^{240}$ CaDiCaL UNSAT).
-   - `Sort_256_3743_34.json`: Depth-optimized quarter-split via `SORT_16_61_9` + `Y8_8_231_9` ($L = 3{,}743, D = 34$, $-2$ layers below Batcher $D = 36$ and $-96$ CEs below Batcher $3{,}839$, $2^{256}$ CaDiCaL UNSAT).
+   - **`Sort_256` 7-point nondominated Pareto frontier** (all $2^{256}$ CaDiCaL UNSAT): `Sort_256_3639_41.json` (flagship), `Sort_256_3641_40.json`, `Sort_256_3643_39.json`, `Sort_256_3649_38.json`, `Sort_256_3651_37.json` (ties VV `3,651` at `D=37`), `Sort_256_3683_35.json` (`-156` CEs and `-1` layer vs Batcher), and **`Sort_256_3711_34.json`** (`-32` CEs vs prior `3,743 D=34`, `-128` CEs and `-2` layers below Batcher `3,839 D=36`).
    - `Sort_512_9327_49.json`: `16*Sort_32 + 2*M_16(16) + F(2, 16; 256)` ($L = 9{,}327, D = 49$, $-54$ CEs and $-1$ layer vs prior `9,381 D=50`, $-400$ vs Batcher).
    - `Sort_1024_23093_64.json`: `16*Sort_64 + 4*M_16(16) + F(4, 16; 256)` ($L = 23{,}093, D = 64$, $-128$ CEs vs prior `23,221`, $-970$ vs Batcher).
    - `Sort_2048 = 56,139` ($-2{,}228$ vs Batcher), `Sort_3072 = 95,341` ($-3{,}474$ vs Batcher, $-276$ vs prior `95,617`), and `Sort_4096 = 133,581` ($-5{,}682$ vs Batcher; Lean-verified), strictly beating balanced Batcher on every $9 \le N \le 4{,}096$ (`4,088` strict wins, `7` ties on `2..8`, zero losses).
@@ -48,7 +48,13 @@ By viewing $N = 256$ as a $16 \times 16$ row-and-column-sorted matrix ($16\,S(16
 | `Y6_8_145_13.json` | $6 \times 8$ Young-diagram merger | 48 | **145** | **13** | **-5 CEs, -2D** on $M_8(6)$ (`259 D=19` vs `264 D=21`) | `0 / 3,003` fails (exact $C_8$ Young poset) |
 | `Y7_8_183_13.json` | $7 \times 8$ Young-diagram merger | 56 | **183** | **13** | **-2D** on $M_8(7)$ (`316 D=19` vs `316 D=21`) | `0 / 6,435` fails (exact $C_8$ Young poset) |
 | `Y8_16_625_18.json` | $8 \times 16$ Young-diagram merger | 128 | **625** | **18** | **-2 CEs** vs `627` (gives `Sort_128 = 1,409`, $M_8(16) = 929$) | CaDiCaL UNSAT across all 735,471 $8 \times 16$ Young diagrams |
-| `Young4_16x16_835_10.json` | Coupled Young-Corner $16 \times 16$ 4-quadrant merger | 256 | **835** | **10** | **-32 CEs** vs standard `867` (shatters Van Voorhis 1974!) | `0 / 24,968` fails (exact reachable Young4 tuples) + $2^{256}$ UNSAT |
+| `M8_C8_8_221_12.json` | $M_8^{C_8}(8)$ (row-major $8\times 8$ Young diagrams) | 64 | **221** | **12** | **-1 layer** vs `M8_C8_8_221_13.json` (**-3D** vs prior `D=15`) | `0 / 12,870` fails + CaDiCaL UNSAT |
+| `M8_C8_8_223_9.json` | $M_8^{C_8}(8)$ (depth-9 $8\times 8$ Young diagrams) | 64 | **223** | **9** | **-8 CEs** vs prior `Y8_8_231_9` (`Sort_256`: `3,711 D=34`) | `0 / 12,870` fails + CaDiCaL UNSAT |
+| `Young4_8x8_137_8.json` | Coupled Young-Corner $8 \times 8$ 4-quadrant merger | 64 | **137** | **8** | Dual-sym, matches VV `137` (`-10` vs classical `147`) | `0 / 944` fails + CaDiCaL UNSAT |
+| `Young4_8x8_139_5.json` | Depth-5 Coupled Young-Corner $8 \times 8$ merger | 64 | **139** | **5** | **-8 CEs** vs classical `147` at `D = 5` | `0 / 944` fails + CaDiCaL UNSAT |
+| `Young4_16x16_835_10.json` | Coupled Young-Corner $16 \times 16$ 4-quadrant merger | 256 | **835** | **10** | **-32 CEs** vs standard `867` (shatters Van Voorhis 1974!) | `0 / 24,968` fails (exact $\mathcal{R}$) + Lean 4 + $2^{256}$ UNSAT |
+| `Young4_16x16_837_9.json` | Depth-9 Coupled Young-Corner $16 \times 16$ merger | 256 | **837** | **9** | **-10 CEs** vs VV `847` (`Sort_256`: `3,641 D=40`, `3,649 D=38`) | `0 / 24,968` fails + CaDiCaL UNSAT |
+| `Young4_16x16_839_8.json` | Depth-8 Coupled Young-Corner $16 \times 16$ merger | 256 | **839** | **8** | **-8 CEs** vs VV `847` (`Sort_256`: `3,643 D=39`, `3,651 D=37`, `3,683 D=35`) | `0 / 24,968` fails + CaDiCaL UNSAT |
 
 ## 3. New Verified Constructive Sorting Networks
 
@@ -65,9 +71,13 @@ By viewing $N = 256$ as a $16 \times 16$ row-and-column-sorted matrix ($16\,S(16
 | `Sort_224_3111_42.json` | 224 | **3,111** | **42** | `3,137, D=38` | **-26 CEs** (nondominated min-size) | -152 | CaDiCaL $2^{224}$ UNSAT (`7.89s`) |
 | `Sort_224_3137_38.json` | 224 | **3,137** | **38** | *(new milestone)* | *(nondominated `D=38`)* | -126 | CaDiCaL $2^{224}$ UNSAT (`19.83s`) |
 | `Sort_240_3405_40.json` | 240 | **3,405** | **40** | `3,435, D=40` | **-30 CEs** | -162 | CaDiCaL $2^{240}$ UNSAT |
-| `Sort_256_3639_41.json` | 256 | **3,639** | **41** | `3,671, D=40` (VV 1974: `3,651`) | **-32 CEs (-12 vs VV 1974!)** | -200 | CaDiCaL $2^{256}$ UNSAT |
-| `Sort_256_3671_40.json` | 256 | **3,671** | **40** | `3,693, D=40` | **-22 CEs** (nondominated `D=40`) | -168 | CaDiCaL $2^{256}$ UNSAT (`41.31s`) |
-| `Sort_256_3743_34.json` | 256 | **3,743** | **34** | Batcher `3,839, D=36` | **-2D vs Batcher** | -96 | CaDiCaL $2^{256}$ UNSAT |
+| `Sort_256_3639_41.json` | 256 | **3,639** | **41** | VV 1974: `3,651` | **-12 vs VV 1974** | -200 | Lean 4 + CaDiCaL $2^{256}$ UNSAT |
+| `Sort_256_3641_40.json` | 256 | **3,641** | **40** | `3,671, D=40` | **-30 CEs at D=40** | -198 | CaDiCaL $2^{256}$ UNSAT |
+| `Sort_256_3643_39.json` | 256 | **3,643** | **39** | VV 1974: `3,651` | **-8 vs VV 1974** | -196 | CaDiCaL $2^{256}$ UNSAT |
+| `Sort_256_3649_38.json` | 256 | **3,649** | **38** | VV 1974: `3,651` | **-2 vs VV 1974** | -190 | CaDiCaL $2^{256}$ UNSAT |
+| `Sort_256_3651_37.json` | 256 | **3,651** | **37** | VV 1974: `3,651` | **Ties VV at D=37** | -188 | CaDiCaL $2^{256}$ UNSAT |
+| `Sort_256_3683_35.json` | 256 | **3,683** | **35** | Batcher `3,839, D=36` | **-1D vs Batcher** | -156 | CaDiCaL $2^{256}$ UNSAT |
+| `Sort_256_3711_34.json` | 256 | **3,711** | **34** | `3,743, D=34` | **-32 CEs at D=34** (`-2D` vs Batcher) | -128 | CaDiCaL $2^{256}$ UNSAT |
 | `Sort_512_9327_49.json` | 512 | **9,327** | **49** | `9,381, D=50` | **-54 CEs, -1D** | -400 | Exact modular proof (`16*Sort_32 + 2*M_16(16) + F(2,16;256)` + Lean 4 `PeriodicMerge.lean`) |
 | `Sort_761_16104_60.json` | 761 | **16,104** | **60** | `16,151, D=63` | **-47 CEs, -3D** | -658 | NTRU Prime PQC prime size; greedy Knuth wire-fix from verified `Sort_768` (`4*Sort_192_2529_37 + M_4(192)`) |
 | `Sort_1024_23093_64.json` | 1024 | **23,093** | **64** | `23,221, D=63` | **-128 CEs** | -970 | Exact modular proof (`16*Sort_64 + 4*M_16(16) + F(4,16;256)` + Lean 4 `PeriodicMerge.lean`) |

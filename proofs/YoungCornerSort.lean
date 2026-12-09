@@ -1,6 +1,6 @@
 module
 
-import PeriodicMerge
+public import PeriodicMerge
 
 /-!
 # Machine-Checked Sorting Networks Beating Van Voorhis (1974)
@@ -71,7 +71,9 @@ namespace YoungCornerSort
 
 /-! ### Section 1: Basic Comparator Network Algebra, Relabeling, and Zero-Counting -/
 
-private theorem applyCEs_append (xs ys : List (Nat × Nat)) (v : Nat → Bool) :
+@[expose] public section
+
+theorem applyCEs_append (xs ys : List (Nat × Nat)) (v : Nat → Bool) :
     applyCEs (xs ++ ys) v = applyCEs ys (applyCEs xs v) := by
   induction xs generalizing v with
   | nil => rfl
@@ -86,19 +88,19 @@ private theorem applyCEs_eq_pm (net : List (Nat × Nat)) (v : Nat → Bool) :
   | nil => rfl
   | cons p rest ih => exact ih (applyCE p.1 p.2 v)
 
-private theorem applyCE_monotone (a b : Nat) {u v : Nat → Bool}
+theorem applyCE_monotone (a b : Nat) {u v : Nat → Bool}
     (h : ∀ w, u w = true → v w = true) :
     ∀ w, applyCE a b u w = true → applyCE a b v w = true := by
   intro w; unfold applyCE; grind
 
-private theorem applyCEs_monotone (net : List (Nat × Nat)) {u v : Nat → Bool}
+theorem applyCEs_monotone (net : List (Nat × Nat)) {u v : Nat → Bool}
     (h : ∀ w, u w = true → v w = true) :
     ∀ w, applyCEs net u w = true → applyCEs net v w = true := by
   induction net generalizing u v with
   | nil => exact h
   | cons p rest ih => exact ih (applyCE_monotone p.1 p.2 h)
 
-private theorem applyCEs_congr (W : Nat) (net : List (Nat × Nat)) (u v : Nat → Bool)
+theorem applyCEs_congr (W : Nat) (net : List (Nat × Nat)) (u v : Nat → Bool)
     (hb : ∀ g ∈ net, g.1 < W ∧ g.2 < W) (heq : ∀ w, w < W → u w = v w) :
     ∀ w, w < W → applyCEs net u w = applyCEs net v w := by
   induction net generalizing u v with
@@ -108,8 +110,8 @@ private theorem applyCEs_congr (W : Nat) (net : List (Nat × Nat)) (u v : Nat �
     refine ih _ _ (fun x hx => hb x (List.mem_cons_of_mem _ hx)) fun w hw => ?_
     unfold applyCE; rw [heq g.1 hg.1, heq g.2 hg.2, heq w hw]
 
-private def countZeros (N : Nat) (v : Nat → Bool) : Nat :=
-  PeriodicMerge.sumRange (fun i => if v i = false then 1 else 0) N
+abbrev countZeros (N : Nat) (v : Nat → Bool) : Nat :=
+  PeriodicMerge.countZeros1D N v
 
 private theorem sumRange_eq_add_split (f : Nat → Nat) (N a : Nat) (ha : a < N) :
     PeriodicMerge.sumRange f N =
@@ -120,53 +122,27 @@ private theorem sumRange_eq_add_split (f : Nat → Nat) (N a : Nat) (ha : a < N)
     simp only [PeriodicMerge.sumRange]
     by_cases h : a = m
     · subst h
-      have h0 : PeriodicMerge.sumRange (fun i => if i = a then 0 else f i) a = PeriodicMerge.sumRange f a := by
-        clear ih ha
-        induction a with
-        | zero => rfl
-        | succ k ihk =>
-          simp only [PeriodicMerge.sumRange]
-          have : PeriodicMerge.sumRange (fun i => if i = k + 1 then 0 else f i) k = PeriodicMerge.sumRange f k := by
-            clear ihk
-            have hgen : ∀ n, n ≤ k → PeriodicMerge.sumRange (fun i => if i = k + 1 then 0 else f i) n = PeriodicMerge.sumRange f n := by
-              intro n hn; induction n with
-              | zero => rfl
-              | succ j ihj =>
-                simp only [PeriodicMerge.sumRange, ihj (by omega)]
-                have : j ≠ k + 1 := by omega
-                simp [this]
-            exact hgen k (Nat.le_refl k)
-          simp [this]
-      simp [h0]
-    · have ha' : a < m := by omega
-      have hne : m ≠ a := fun heq => h heq.symm
-      rw [ih ha']; simp [hne]; omega
+      rw [PeriodicMerge.sumRange_congr (f1 := fun i => if i = a then 0 else f i) (f2 := f)
+        fun i hi => by simp [show i ≠ a by omega]]
+      simp
+    · rw [ih (by omega)]; simp [show m ≠ a by omega]; omega
 
-private theorem sumRange_congr_v {f g : Nat → Nat} {N : Nat}
-    (h : ∀ i, i < N → f i = g i) : PeriodicMerge.sumRange f N = PeriodicMerge.sumRange g N := by
-  induction N with
-  | zero => rfl
-  | succ m ih => simp only [PeriodicMerge.sumRange, ih fun i hi => h i (by omega), h m (by omega)]
-
-private theorem countZeros_applyCE (N a b : Nat) (ha : a < N) (hb : b < N) (v : Nat → Bool) :
+theorem countZeros_applyCE (N a b : Nat) (ha : a < N) (hb : b < N) (v : Nat → Bool) :
     countZeros N (applyCE a b v) = countZeros N v := by
   by_cases hab : a = b
   · subst hab
-    refine sumRange_congr_v fun i _ => ?_
-    unfold applyCE; grind
-  · unfold countZeros
+    exact PeriodicMerge.sumRange_congr fun i _ => by unfold applyCE; grind
+  · unfold countZeros PeriodicMerge.countZeros1D
     rw [sumRange_eq_add_split _ N a ha,
         sumRange_eq_add_split (fun i => if i = a then 0 else if applyCE a b v i = false then 1 else 0) N b hb,
         sumRange_eq_add_split (fun i => if v i = false then 1 else 0) N a ha,
         sumRange_eq_add_split (fun i => if i = a then 0 else if v i = false then 1 else 0) N b hb]
     have hrem : PeriodicMerge.sumRange (fun i => if i = b then 0 else if i = a then 0 else if applyCE a b v i = false then 1 else 0) N =
-        PeriodicMerge.sumRange (fun i => if i = b then 0 else if i = a then 0 else if v i = false then 1 else 0) N := by
-      refine sumRange_congr_v fun i _ => ?_
-      by_cases h1 : i = b
-      · simp [h1]
-      · by_cases h2 : i = a
-        · simp [h2]
-        · simp [h1, h2, applyCE]
+        PeriodicMerge.sumRange (fun i => if i = b then 0 else if i = a then 0 else if v i = false then 1 else 0) N :=
+      PeriodicMerge.sumRange_congr fun i _ => by
+        by_cases h1 : i = b
+        · simp [h1]
+        · by_cases h2 : i = a <;> simp [h1, h2, applyCE]
     rw [hrem]
     have hba : b ≠ a := fun h => hab h.symm
     have hv1 : applyCE a b v a = (v a && v b) := by simp [applyCE]
@@ -174,7 +150,7 @@ private theorem countZeros_applyCE (N a b : Nat) (ha : a < N) (hb : b < N) (v : 
     simp only [hba, ↓reduceIte, hv1, hv2]
     cases v a <;> cases v b <;> simp <;> omega
 
-private theorem countZeros_applyCEs (N : Nat) (net : List (Nat × Nat))
+theorem countZeros_applyCEs (N : Nat) (net : List (Nat × Nat))
     (hb : ∀ g ∈ net, g.1 < N ∧ g.2 < N) (v : Nat → Bool) :
     countZeros N (applyCEs net v) = countZeros N v := by
   induction net generalizing v with
@@ -183,21 +159,19 @@ private theorem countZeros_applyCEs (N : Nat) (net : List (Nat × Nat))
     have hg := hb g (List.mem_cons_self ..)
     rw [applyCEs, ih (fun x hx => hb x (List.mem_cons_of_mem _ hx)), countZeros_applyCE N g.1 g.2 hg.1 hg.2]
 
-private theorem countZeros_le (N : Nat) (v : Nat → Bool) : countZeros N v ≤ N := by
-  unfold countZeros
+theorem countZeros_le (N : Nat) (v : Nat → Bool) : countZeros N v ≤ N := by
+  unfold countZeros PeriodicMerge.countZeros1D
   induction N with
   | zero => exact Nat.le_refl 0
   | succ m ih => simp only [PeriodicMerge.sumRange]; cases v m <;> simp <;> omega
 
-private theorem isSorted_iff_decide_countZeros (N : Nat) (v : Nat → Bool) (hs : IsSorted N v) :
+theorem isSorted_iff_decide_countZeros (N : Nat) (v : Nat → Bool) (hs : IsSorted N v) :
     ∀ w, w < N → v w = decide (countZeros N v ≤ w) := by
-  -- Find first true index (or N if all false)
   have hex : ∃ z, z ≤ N ∧ ∀ w, w < N → v w = decide (z ≤ w) := by
     induction N with
     | zero => exact ⟨0, Nat.le_refl 0, fun _ hw => nomatch hw⟩
     | succ m ih =>
-      have hsm : IsSorted m v := fun i j hij hj hv => hs i j hij (by omega) hv
-      rcases ih hsm with ⟨z, hzm, hvz⟩
+      rcases ih (fun i j hij hj hv => hs i j hij (by omega) hv) with ⟨z, hzm, hvz⟩
       by_cases hvm : v m = true
       · refine ⟨z, by omega, fun w hw => ?_⟩
         by_cases hwm : w < m
@@ -205,55 +179,26 @@ private theorem isSorted_iff_decide_countZeros (N : Nat) (v : Nat → Bool) (hs 
         · have : w = m := by omega
           subst this; simp [hvm, hzm]
       · have hvmf : v m = false := by cases h : v m <;> simp_all
-        have hall : ∀ w, w < m → v w = false := by
-          intro w hwm
-          cases h : v w
+        refine ⟨m + 1, Nat.le_refl _, fun w hw => ?_⟩
+        simp only [show ¬ (m + 1 ≤ w) by omega, decide_false]
+        by_cases hwm : w < m
+        · cases h : v w
           · rfl
           · exact absurd (hs w m (by omega) (by omega) h) (by simp [hvmf])
-        refine ⟨m + 1, Nat.le_refl _, fun w hw => ?_⟩
-        have hlt : ¬ (m + 1 ≤ w) := by omega
-        simp only [hlt, decide_false]
-        by_cases hwm : w < m
-        · exact hall w hwm
         · have : w = m := by omega
           subst this; exact hvmf
   rcases hex with ⟨z, hzN, hvz⟩
   have hcz : countZeros N v = z := by
-    unfold countZeros
-    have h1 : PeriodicMerge.sumRange (fun i => if v i = false then 1 else 0) N =
-        PeriodicMerge.sumRange (fun i => if i < z then 1 else 0) N := by
-      refine sumRange_congr_v fun i hi => ?_
-      rw [hvz i hi]; by_cases h : i < z
-      · have : ¬ (z ≤ i) := by omega
-        simp [h, this]
-      · have : z ≤ i := by omega
-        simp [h, this]
-    rw [h1]
-    clear h1 hvz hs v
-    induction N generalizing z with
-    | zero =>
-      have : z = 0 := by omega
-      subst this; rfl
-    | succ m ih =>
-      simp only [PeriodicMerge.sumRange]
-      by_cases hzm : z ≤ m
-      · rw [ih z hzm]
-        have hnm : ¬ (m < z) := by omega
-        simp [hnm]
-      · have hzeq : z = m + 1 := by omega
-        subst hzeq
-        have h2 : PeriodicMerge.sumRange (fun i => if i < m + 1 then 1 else 0) m =
-            PeriodicMerge.sumRange (fun i => if i < m then 1 else 0) m :=
-          sumRange_congr_v fun i hi => by
-            have h1 : i < m + 1 := by omega
-            simp only [hi, h1, ↓reduceIte]
-        rw [h2, ih m (Nat.le_refl m)]; simp
+    unfold countZeros PeriodicMerge.countZeros1D
+    rw [PeriodicMerge.sumRange_congr (f2 := fun i => if i < z then 1 else 0) fun i hi => by
+      rw [hvz i hi]; by_cases h : i < z <;> simp [h, show (z ≤ i) ↔ ¬ (i < z) by omega]]
+    exact PeriodicMerge.sumRange_lt N z hzN
   rw [hcz]; exact hvz
 
-private def relabelNet (f : Nat → Nat) (net : List (Nat × Nat)) : List (Nat × Nat) :=
+def relabelNet (f : Nat → Nat) (net : List (Nat × Nat)) : List (Nat × Nat) :=
   net.map fun g => (f g.1, f g.2)
 
-private theorem relabelNet_length (f : Nat → Nat) (net : List (Nat × Nat)) :
+theorem relabelNet_length (f : Nat → Nat) (net : List (Nat × Nat)) :
     (relabelNet f net).length = net.length := List.length_map ..
 
 private theorem applyCE_relabel (n : Nat) (f : Nat → Nat)
@@ -275,7 +220,7 @@ private theorem applyCE_relabel (n : Nat) (f : Nat → Nat)
     have h2 : w ≠ f b := fun h => hw b hb h.symm
     simp [h1, h2]
 
-private theorem applyCEs_relabel (n : Nat) (f : Nat → Nat)
+theorem applyCEs_relabel (n : Nat) (f : Nat → Nat)
     (hinj : ∀ x y, x < n → y < n → f x = f y → x = y)
     (net : List (Nat × Nat)) (hb : ∀ g ∈ net, g.1 < n ∧ g.2 < n) (v : Nat → Bool) :
     (∀ i, i < n → applyCEs (relabelNet f net) v (f i) = applyCEs net (fun k => v (f k)) i) ∧
@@ -289,28 +234,23 @@ private theorem applyCEs_relabel (n : Nat) (f : Nat → Nat)
     have hih := ih hrest (applyCE (f g.1) (f g.2) v)
     change (∀ i, i < n → applyCEs (relabelNet f rest) (applyCE (f g.1) (f g.2) v) (f i) = applyCEs rest (applyCE g.1 g.2 (fun k => v (f k))) i) ∧
            (∀ w, (∀ i, i < n → f i ≠ w) → applyCEs (relabelNet f rest) (applyCE (f g.1) (f g.2) v) w = v w)
-    constructor
-    · intro i hi
+    exact ⟨fun i hi => by
       rw [hih.1 i hi]
-      exact applyCEs_congr n rest (fun k => applyCE (f g.1) (f g.2) v (f k))
-        (applyCE g.1 g.2 (fun k => v (f k))) hrest hstep.1 i hi
-    · intro w hw
-      rw [hih.2 w hw, hstep.2 w hw]
+      exact applyCEs_congr n rest _ _ hrest hstep.1 i hi,
+      fun w hw => by rw [hih.2 w hw, hstep.2 w hw]⟩
 
 /-- Apply `m` copies of `sub` on disjoint wire maps `f 0, ..., f (m - 1)`. -/
-private def mapCopies (m : Nat) (f : Nat → Nat → Nat) (sub : List (Nat × Nat)) : List (Nat × Nat) :=
+def mapCopies (m : Nat) (f : Nat → Nat → Nat) (sub : List (Nat × Nat)) : List (Nat × Nat) :=
   (List.range m).flatMap fun c => relabelNet (f c) sub
 
-private theorem mapCopies_length (m : Nat) (f : Nat → Nat → Nat) (sub : List (Nat × Nat)) :
+theorem mapCopies_length (m : Nat) (f : Nat → Nat → Nat) (sub : List (Nat × Nat)) :
     (mapCopies m f sub).length = m * sub.length := by
   unfold mapCopies
   induction m with
   | zero => simp
-  | succ k ih =>
-    rw [List.range_succ, List.flatMap_append, List.length_append, ih]
-    simp [relabelNet_length, Nat.succ_mul]
+  | succ k ih => rw [List.range_succ, List.flatMap_append, List.length_append, ih]; simp [relabelNet_length, Nat.succ_mul]
 
-private theorem mapCopies_mem (m : Nat) (f : Nat → Nat → Nat) (sub : List (Nat × Nat))
+theorem mapCopies_mem (m : Nat) (f : Nat → Nat → Nat) (sub : List (Nat × Nat))
     (g : Nat × Nat) (hg : g ∈ mapCopies m f sub) :
     ∃ c, c < m ∧ ∃ p ∈ sub, g = (f c p.1, f c p.2) := by
   unfold mapCopies at hg
@@ -318,40 +258,32 @@ private theorem mapCopies_mem (m : Nat) (f : Nat → Nat → Nat) (sub : List (N
   rcases List.mem_map.mp hrel with ⟨p, hp, rfl⟩
   exact ⟨c, List.mem_range.mp hc, p, hp, rfl⟩
 
-private theorem applyCEs_mapCopies (m n : Nat) (f : Nat → Nat → Nat)
+theorem applyCEs_mapCopies (m n : Nat) (f : Nat → Nat → Nat)
     (hinj : ∀ c1 i1 c2 i2, c1 < m → i1 < n → c2 < m → i2 < n → f c1 i1 = f c2 i2 → c1 = c2 ∧ i1 = i2)
     (sub : List (Nat × Nat)) (hb : ∀ g ∈ sub, g.1 < n ∧ g.2 < n) (v : Nat → Bool) :
     (∀ c i, c < m → i < n → applyCEs (mapCopies m f sub) v (f c i) = applyCEs sub (fun k => v (f c k)) i) ∧
     (∀ w, (∀ c i, c < m → i < n → f c i ≠ w) → applyCEs (mapCopies m f sub) v w = v w) := by
   unfold mapCopies
   induction m generalizing v with
-  | zero =>
-    constructor
-    · intro _ _ h _; nomatch h
-    · intro _ _; rfl
+  | zero => exact ⟨(fun _ _ h _ => nomatch h), fun _ _ => rfl⟩
   | succ k ih =>
-    have hinj_k : ∀ c1 i1 c2 i2, c1 < k → i1 < n → c2 < k → i2 < n → f c1 i1 = f c2 i2 → c1 = c2 ∧ i1 = i2 :=
-      fun c1 i1 c2 i2 h1 hi1 h2 hi2 heq => hinj c1 i1 c2 i2 (by omega) hi1 (by omega) hi2 heq
-    have hih := ih hinj_k v
-    have hinj_last : ∀ x y, x < n → y < n → f k x = f k y → x = y :=
-      fun x y hx hy heq => (hinj k x k y (by omega) hx (by omega) hy heq).2
-    have hlast := applyCEs_relabel n (f k) hinj_last sub hb (applyCEs ((List.range k).flatMap fun c => relabelNet (f c) sub) v)
+    have hih := ih (fun c1 i1 c2 i2 h1 hi1 h2 hi2 => hinj c1 i1 c2 i2 (by omega) hi1 (by omega) hi2) v
+    have hlast := applyCEs_relabel n (f k) (fun x y hx hy heq => (hinj k x k y (by omega) hx (by omega) hy heq).2) sub hb
+      (applyCEs ((List.range k).flatMap fun c => relabelNet (f c) sub) v)
     rw [List.range_succ, List.flatMap_append, List.flatMap_cons, List.flatMap_nil, List.append_nil, applyCEs_append]
     constructor
     · intro c i hc hi
       by_cases hck : c < k
-      · have hnot : ∀ j, j < n → f k j ≠ f c i := fun j hj heq => by
-          have := (hinj k j c i (by omega) hj (by omega) hi heq).1; omega
-        rw [hlast.2 (f c i) hnot, hih.1 c i hck hi]
+      · rw [hlast.2 (f c i) fun j hj heq => by have := (hinj k j c i (by omega) hj (by omega) hi heq).1; omega, hih.1 c i hck hi]
       · have hceq : c = k := by omega
         subst hceq
         rw [hlast.1 i hi]
-        refine applyCEs_congr n sub _ _ hb (fun j hj => ?_) i hi
-        exact hih.2 (f c j) fun c' i' hc' hi' heq => by
-          have := (hinj c' i' c j (by omega) hi' (by omega) hj heq).1; omega
+        exact applyCEs_congr n sub _ _ hb (fun j hj => hih.2 (f c j) fun c' i' hc' hi' heq => by
+          have := (hinj c' i' c j (by omega) hi' (by omega) hj heq).1; omega) i hi
     · intro w hw
-      rw [hlast.2 w (fun j hj => hw k j (by omega) hj),
-          hih.2 w (fun c i hc hi => hw c i (by omega) hi)]
+      rw [hlast.2 w (fun j hj => hw k j (by omega) hj), hih.2 w (fun c i hc hi => hw c i (by omega) hi)]
+
+end
 
 /-! ### Section 2: Universal Pure-Kernel Bit-Parallel SWAR `Tree Nat` Engine -/
 
@@ -1607,22 +1539,65 @@ private theorem countZeros_eq_countZeros2D (M : Nat → Nat → Bool) :
           PeriodicMerge.sumRange (fun col => if M r' col = false then 1 else 0) 8 := rfl
       rw [houter]
       congr 1
-      refine sumRange_congr_v fun col hcol => ?_
+      refine PeriodicMerge.sumRange_congr fun col hcol => ?_
       have hd : (8 * r' + col) / 8 = r' := by omega
       have hm : (8 * r' + col) % 8 = col := by omega
       simp [hd, hm]
   exact hgen 8 (Nat.le_refl 8)
 
+private theorem young16_sorts_aux (M : Nat → Nat → Bool) (hY : PeriodicMerge.IsYoungDiagram 16 16 M)
+    (v : Nat → Bool) (hv : ∀ r c, r < 16 → c < 16 → v (qsplit r c) = M r c) :
+    IsSorted 256 (applyCEs (mapCopies 4 quadWire m8YoungGates ++ young4Gates) v) := by
+  rw [applyCEs_append]
+  let v2 := applyCEs (mapCopies 4 quadWire m8YoungGates) v
+  have hquad_inj : ∀ q1 t1 q2 t2, q1 < 4 → t1 < 64 → q2 < 4 → t2 < 64 →
+      quadWire q1 t1 = quadWire q2 t2 → q1 = q2 ∧ t1 = t2 := by
+    intro q1 t1 q2 t2 _ _ _ _ h; unfold quadWire at h; omega
+  have hv2_quad : ∀ q t, q < 4 → t < 64 →
+      v2 (quadWire q t) = applyCEs m8YoungGates (fun u => v (quadWire q u)) t :=
+    (applyCEs_mapCopies 4 64 quadWire hquad_inj m8YoungGates
+      (fun g hg => ⟨Nat.lt_trans (m8YoungGates_valid_gates g hg).1 (m8YoungGates_valid_gates g hg).2,
+                    (m8YoungGates_valid_gates g hg).2⟩) v).1
+  have hsubY := PeriodicMerge.youngQuarterSplit_skew 8 8 M hY
+  have hquad_eq : ∀ q u, q < 4 → u < 64 →
+      v (quadWire q u) = M (2 * (u / 8) + q / 2) (2 * (u % 8) + q % 2) := by
+    intro q u hq hu
+    rw [← hv (2 * (u / 8) + q / 2) (2 * (u % 8) + q % 2) (by omega) (by omega)]
+    congr 1; unfold quadWire qsplit; omega
+  refine young4_sorts_young16 M hY v2 fun w hw => ?_
+  let q := w % 4; let t := w / 4
+  have hq : q < 4 := by omega
+  have ht : t < 64 := by omega
+  have hw_eq : quadWire q t = w := by unfold quadWire q t; omega
+  let Mq (i j : Nat) : Bool := M (2 * i + q / 2) (2 * j + q % 2)
+  have hMq_Y : PeriodicMerge.IsYoungDiagram 8 8 Mq := by
+    have : q = 0 ∨ q = 1 ∨ q = 2 ∨ q = 3 := by omega
+    rcases this with h0 | h1 | h2 | h3
+    · simpa [Mq, h0] using hsubY.1
+    · simpa [Mq, h1] using hsubY.2.1
+    · simpa [Mq, h2] using hsubY.2.2.1
+    · simpa [Mq, h3] using hsubY.2.2.2.1
+  have hcongr := applyCEs_congr 64 m8YoungGates (fun x => v (quadWire q x)) (fun x => Mq (x / 8) (x % 8))
+    (fun g hg => ⟨Nat.lt_trans (m8YoungGates_valid_gates g hg).1 (m8YoungGates_valid_gates g hg).2,
+                  (m8YoungGates_valid_gates g hg).2⟩) (fun x hx => hquad_eq q x hq hx) t ht
+  have hcz_q : countZeros 64 (applyCEs m8YoungGates (fun x => Mq (x / 8) (x % 8))) = PeriodicMerge.countZeros2D 8 8 Mq := by
+    rw [countZeros_applyCEs 64 m8YoungGates
+      (fun g hg => ⟨Nat.lt_trans (m8YoungGates_valid_gates g hg).1 (m8YoungGates_valid_gates g hg).2,
+                    (m8YoungGates_valid_gates g hg).2⟩), countZeros_eq_countZeros2D Mq]
+  have hval : v2 w = decide (PeriodicMerge.countZeros2D 8 8 Mq ≤ t) := by
+    rw [← hw_eq, hv2_quad q t hq ht, hcongr,
+        isSorted_iff_decide_countZeros 64 _ (m8Young_sorts_young8 Mq hMq_Y) t ht, hcz_q]
+  rw [hval]
+  have : q = 0 ∨ q = 1 ∨ q = 2 ∨ q = 3 := by omega
+  rcases this with h | h | h | h <;> simp [Mq, q, t, h]
+
 private theorem m16_16_isMerger16 : IsMerger16 16 colWire16 m16_16Gates := by
   refine ⟨colWire16_bij, m16_16Gates_valid_gates, fun v hcols => ?_⟩
   unfold m16_16Gates
-  rw [applyCEs_append, applyCEs_append]
+  rw [List.append_assoc, applyCEs_append]
   let v1 := applyCEs (mapCopies 16 (fun r c => qsplit r c) sort16Gates) v
-  let v2 := applyCEs (mapCopies 4 quadWire m8YoungGates) v1
-  have hrow_inj : ∀ r1 c1 r2 c2, r1 < 16 → c1 < 16 → r2 < 16 → c2 < 16 →
-      qsplit r1 c1 = qsplit r2 c2 → r1 = r2 ∧ c1 = c2 := qsplit_inj
   have hv1_row : ∀ r c, r < 16 → c < 16 → v1 (qsplit r c) = applyCEs sort16Gates (fun j => v (qsplit r j)) c :=
-    (applyCEs_mapCopies 16 16 qsplit hrow_inj sort16Gates
+    (applyCEs_mapCopies 16 16 qsplit qsplit_inj sort16Gates
       (fun g hg => ⟨Nat.lt_trans (sort16Gates_valid_gates g hg).1 (sort16Gates_valid_gates g hg).2,
                     (sort16Gates_valid_gates g hg).2⟩) v).1
   let M (r c : Nat) : Bool := v1 (qsplit r c)
@@ -1633,85 +1608,22 @@ private theorem m16_16_isMerger16 : IsMerger16 16 colWire16 m16_16Gates := by
       dsimp only [M] at h1 ⊢
       rw [hv1_row r1 c (Nat.lt_of_le_of_lt hr12 hr2) hc] at h1
       rw [hv1_row r2 c hr2 hc]
-      have hcongr1 := applyCEs_congr 16 sort16Gates (fun j => v (qsplit r1 j))
-        (fun j => if j < 16 then v (qsplit r1 j) else false)
-        (fun g hg => ⟨Nat.lt_trans (sort16Gates_valid_gates g hg).1 (sort16Gates_valid_gates g hg).2,
-                      (sort16Gates_valid_gates g hg).2⟩) (fun j hj => by simp [hj]) c hc
-      have hcongr2 := applyCEs_congr 16 sort16Gates (fun j => v (qsplit r2 j))
-        (fun j => if j < 16 then v (qsplit r2 j) else false)
-        (fun g hg => ⟨Nat.lt_trans (sort16Gates_valid_gates g hg).1 (sort16Gates_valid_gates g hg).2,
-                      (sort16Gates_valid_gates g hg).2⟩) (fun j hj => by simp [hj]) c hc
-      rw [hcongr1] at h1; rw [hcongr2]
+      have hb : ∀ g ∈ sort16Gates, g.1 < 16 ∧ g.2 < 16 :=
+        fun g hg => ⟨Nat.lt_trans (sort16Gates_valid_gates g hg).1 (sort16Gates_valid_gates g hg).2,
+                     (sort16Gates_valid_gates g hg).2⟩
+      rw [applyCEs_congr 16 sort16Gates _ (fun j => if j < 16 then v (qsplit r1 j) else false) hb (fun j hj => by simp [hj]) c hc] at h1
+      rw [applyCEs_congr 16 sort16Gates _ (fun j => if j < 16 then v (qsplit r2 j) else false) hb (fun j hj => by simp [hj]) c hc]
       exact applyCEs_monotone sort16Gates (fun j => by
         by_cases hj : j < 16
         · simp only [hj, ↓reduceIte]; exact hcols j r1 r2 hj hr12 hr2
         · simp [hj]) c h1
-    have hrow2_sorted : IsSorted 16 (M r2) := by
-      intro a b hab hb ha
+    have hrow2_sorted : IsSorted 16 (M r2) := fun a b hab hb ha => by
       dsimp only [M] at ha ⊢
       rw [hv1_row r2 a hr2 (Nat.lt_of_le_of_lt hab hb)] at ha
       rw [hv1_row r2 b hr2 hb]
       exact sort16_isSortingNet.2 (fun j => v (qsplit r2 j)) a b hab hb ha
     exact hrow2_sorted c1 c2 hc12 hc2 (hmono_row c1 (Nat.lt_of_le_of_lt hc12 hc2) hm1)
-  have hquad_inj : ∀ q1 t1 q2 t2, q1 < 4 → t1 < 64 → q2 < 4 → t2 < 64 →
-      quadWire q1 t1 = quadWire q2 t2 → q1 = q2 ∧ t1 = t2 := by
-    intro q1 t1 q2 t2 hq1 ht1 hq2 ht2 h; unfold quadWire at h; omega
-  have hv2_quad : ∀ q t, q < 4 → t < 64 → v2 (quadWire q t) = applyCEs m8YoungGates (fun u => v1 (quadWire q u)) t :=
-    (applyCEs_mapCopies 4 64 quadWire hquad_inj m8YoungGates
-      (fun g hg => ⟨Nat.lt_trans (m8YoungGates_valid_gates g hg).1 (m8YoungGates_valid_gates g hg).2,
-                    (m8YoungGates_valid_gates g hg).2⟩) v1).1
-  have hsubY := PeriodicMerge.youngQuarterSplit_skew 8 8 M hY
-  have hquad_eq : ∀ q u, q < 4 → u < 64 →
-      v1 (quadWire q u) = M (2 * (u / 8) + q / 2) (2 * (u % 8) + q % 2) := by
-    intro q u hq hu; dsimp only [M]; congr 1; unfold quadWire qsplit; omega
-  have hv2_spec : ∀ w, w < 256 →
-      let z00 := PeriodicMerge.countZeros2D 8 8 (fun i j => M (2 * i) (2 * j))
-      let z01 := PeriodicMerge.countZeros2D 8 8 (fun i j => M (2 * i) (2 * j + 1))
-      let z10 := PeriodicMerge.countZeros2D 8 8 (fun i j => M (2 * i + 1) (2 * j))
-      let z11 := PeriodicMerge.countZeros2D 8 8 (fun i j => M (2 * i + 1) (2 * j + 1))
-      v2 w = if w % 4 = 0 then decide (z00 ≤ w / 4)
-            else if w % 4 = 1 then decide (z01 ≤ w / 4)
-            else if w % 4 = 2 then decide (z10 ≤ w / 4)
-            else decide (z11 ≤ w / 4) := by
-    intro w hw
-    let q := w % 4
-    let t := w / 4
-    have hq : q < 4 := by omega
-    have ht : t < 64 := by omega
-    have hw_eq : quadWire q t = w := by unfold quadWire q t; omega
-    let Mq (i j : Nat) : Bool := M (2 * i + q / 2) (2 * j + q % 2)
-    have hMq_Y : PeriodicMerge.IsYoungDiagram 8 8 Mq := by
-      have : q = 0 ∨ q = 1 ∨ q = 2 ∨ q = 3 := by omega
-      rcases this with h0 | h1 | h2 | h3
-      · simpa [Mq, h0] using hsubY.1
-      · simpa [Mq, h1] using hsubY.2.1
-      · simpa [Mq, h2] using hsubY.2.2.1
-      · simpa [Mq, h3] using hsubY.2.2.2.1
-    have hcongr : ∀ u, u < 64 → applyCEs m8YoungGates (fun x => v1 (quadWire q x)) u =
-        applyCEs m8YoungGates (fun x => Mq (x / 8) (x % 8)) u :=
-      applyCEs_congr 64 m8YoungGates _ _
-        (fun g hg => ⟨Nat.lt_trans (m8YoungGates_valid_gates g hg).1 (m8YoungGates_valid_gates g hg).2,
-                      (m8YoungGates_valid_gates g hg).2⟩)
-        (fun x hx => hquad_eq q x hq hx)
-    have hsorted_q : IsSorted 64 (applyCEs m8YoungGates (fun x => Mq (x / 8) (x % 8))) :=
-      m8Young_sorts_young8 Mq hMq_Y
-    have hcz_q : countZeros 64 (applyCEs m8YoungGates (fun x => Mq (x / 8) (x % 8))) =
-        PeriodicMerge.countZeros2D 8 8 Mq := by
-      rw [countZeros_applyCEs 64 m8YoungGates
-        (fun g hg => ⟨Nat.lt_trans (m8YoungGates_valid_gates g hg).1 (m8YoungGates_valid_gates g hg).2,
-                      (m8YoungGates_valid_gates g hg).2⟩),
-        countZeros_eq_countZeros2D Mq]
-    have hval : v2 w = decide (PeriodicMerge.countZeros2D 8 8 Mq ≤ t) := by
-      rw [← hw_eq, hv2_quad q t hq ht, hcongr t ht,
-          isSorted_iff_decide_countZeros 64 _ hsorted_q t ht, hcz_q]
-    rw [hval]
-    have : q = 0 ∨ q = 1 ∨ q = 2 ∨ q = 3 := by omega
-    rcases this with h0 | h1 | h2 | h3
-    · simp [Mq, q, t, h0]
-    · simp [Mq, q, t, h1]
-    · simp [Mq, q, t, h2]
-    · simp [Mq, q, t, h3]
-  exact young4_sorts_young16 M hY v2 hv2_spec
+  exact young16_sorts_aux M hY v1 (fun _ _ _ _ => rfl)
 
 private def sort256Gates : List (Nat × Nat) :=
   mapCopies 16 colWire16 sort16Gates ++ m16_16Gates
@@ -1839,7 +1751,7 @@ private theorem countZeros_relabel_bij (m : Nat) (colWire : Nat → Nat → Nat)
           apply hzero; intro b hb
           have hne : phi a b ≠ w := fun heq => haeq ((hinj a b a0 b0 ha hb ha0 hb0 (heq.trans hphi0.symm)).1)
           simp [hne]
-      rw [sumRange_congr_v hinner, sumRange_eq_add_split _ A a0 ha0]
+      rw [PeriodicMerge.sumRange_congr hinner, sumRange_eq_add_split _ A a0 ha0]
       have hrest0 : PeriodicMerge.sumRange (fun a => if a = a0 then 0 else if a = a0 then g w else 0) A = 0 := by
         apply hzero; intro a _; by_cases h : a = a0 <;> simp [h]
       simp [hrest0]
@@ -1856,10 +1768,10 @@ private theorem countZeros_relabel_bij (m : Nat) (colWire : Nat → Nat → Nat)
           | zero => rfl
           | succ k ihk => simp only [PeriodicMerge.sumRange]; omega
         rw [hadd]
-    rw [sumRange_congr_v hpt, hswap]
-    refine sumRange_congr_v fun a ha => ?_
+    rw [PeriodicMerge.sumRange_congr hpt, hswap]
+    refine PeriodicMerge.sumRange_congr fun a ha => ?_
     rw [hswap]
-    refine sumRange_congr_v fun b hb => ?_
+    refine PeriodicMerge.sumRange_congr fun b hb => ?_
     rw [sumRange_eq_add_split _ W (phi a b) (hlt a b ha hb)]
     have hrest0 : PeriodicMerge.sumRange (fun w => if w = phi a b then 0 else if phi a b = w then g (phi a b) else 0) W = 0 := by
       apply hzero; intro w _; by_cases h : w = phi a b
@@ -1929,7 +1841,7 @@ private theorem m16_pow4_step_aux {r : Nat} (hr : 1 ≤ r) {colWire : Nat → Na
       intro t ht
       unfold Z
       rw [countZeros_relabel_bij r colWire hm.1 (fun u => v (4 * u + t))]
-      refine sumRange_congr_v fun c hc => ?_
+      refine PeriodicMerge.sumRange_congr fun c hc => ?_
       have hcs : IsSorted (4 * r) (fun row => v (liftColWire4 colWire c row)) :=
         fun r1 r2 h12 hr2 h1 => hcols c r1 r2 hc h12 hr2 h1
       have hceq := isSorted_iff_decide_countZeros (4 * r) (fun row => v (liftColWire4 colWire c row)) hcs
@@ -1951,7 +1863,8 @@ private theorem m16_pow4_step_aux {r : Nat} (hr : 1 ≤ r) {colWire : Nat → Na
           simp [h, h2]
         · have h2 : zc ≤ 4 * k + t := by omega
           simp [h, h2]
-      rw [sumRange_congr_v hpt]
+      change PeriodicMerge.sumRange (fun k => if v (4 * colWire c k + t) = false then 1 else 0) r = (zc + 3 - t) / 4
+      rw [PeriodicMerge.sumRange_congr hpt]
       have hgen : ∀ n, n ≤ r →
           PeriodicMerge.sumRange (fun k => if 4 * k + t < zc then 1 else 0) n = min n ((zc + 3 - t) / 4) := by
         intro n hn; induction n with
@@ -2158,6 +2071,34 @@ theorem exists_sort4096_133581 : ∃ net, IsSortingNet 4096 net ∧ net.length =
   rcases exists_sort_pow16_exact 3 (by omega) with ⟨net, hnet, hlen⟩
   exact ⟨net, hnet, by omega⟩
 
+/-- Explicit 1,719-comparator `16 × 16` Young-diagram merger (`4 * 221 + 835 = 1,719`)
+    on the `qsplit` wire layout, extracted directly from the stage 3+4 suffix of `m16_16Gates`. -/
+theorem exists_young16_1719 :
+    ∃ (layout : Nat → Nat → Nat) (net : List (Nat × Nat)),
+      (∀ r c, r < 16 → c < 16 → layout r c < 256) ∧
+      (∀ r1 c1 r2 c2, r1 < 16 → c1 < 16 → r2 < 16 → c2 < 16 →
+        layout r1 c1 = layout r2 c2 → r1 = r2 ∧ c1 = c2) ∧
+      (∀ w, w < 256 → ∃ r c, r < 16 ∧ c < 16 ∧ layout r c = w) ∧
+      (∀ g ∈ net, g.1 < g.2 ∧ g.2 < 256) ∧
+      net.length = 1719 ∧
+      (∀ (M : Nat → Nat → Bool),
+        (∀ r1 r2 c1 c2, r1 ≤ r2 → r2 < 16 → c1 ≤ c2 → c2 < 16 → M r1 c1 = true → M r2 c2 = true) →
+        ∀ v : Nat → Bool, (∀ r c, r < 16 → c < 16 → v (layout r c) = M r c) →
+          IsSorted 256 (applyCEs net v)) := by
+  let net := mapCopies 4 quadWire m8YoungGates ++ young4Gates
+  refine ⟨qsplit, net, qsplit_lt, qsplit_inj, ?_, ?_, ?_, fun M hY v hv => ?_⟩
+  · intro w hw
+    rcases colWire16_bij.2.2.2 w hw with ⟨c, r, hc, hr, hcw⟩
+    exact ⟨r, c, hr, hc, hcw⟩
+  · intro g hg
+    rcases List.mem_append.mp hg with h1 | h2
+    · rcases mapCopies_mem 4 quadWire m8YoungGates g h1 with ⟨q, hq, p, hp, rfl⟩
+      have hpv := m8YoungGates_valid_gates p hp
+      unfold quadWire; omega
+    · exact young4Gates_valid_gates g h2
+  · simp only [net, List.length_append, mapCopies_length, m8YoungGates_length, young4Gates_length]
+  · exact young16_sorts_aux M hY v hv
+
 end
 
 #print axioms exists_sort16_60
@@ -2167,5 +2108,6 @@ end
 #print axioms exists_m16_pow4_exact
 #print axioms exists_sort_pow16_exact
 #print axioms exists_sort4096_133581
+#print axioms exists_young16_1719
 
 end YoungCornerSort

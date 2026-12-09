@@ -4,16 +4,16 @@ Search, constructive synthesis, SAT/DRAT lower-bound proving, and machine-checke
 
 ## Highlights
 
-- **Beating Van Voorhis (1974) — finite & asymptotic sorting bounds (Lean 4 certified):** Proving Van Voorhis's (1974, p. 926) quadratic parity-corner inequality for $2r \times 2c$ binary Young diagrams yields a $180^\circ$-dual-symmetric $835$-comparator four-quadrant merger (`f(16, 16) ≤ 1,719` vs. `1,731`), lowering $S(256)$ to **3,639** (`D = 41`) and breaking the `-0.400 N log2 N` barrier on two infinite families (see [paper/main.pdf](paper/main.pdf) and [records/sorting/README.md](records/sorting/README.md)):
+- **Beating Van Voorhis (1974) — finite & asymptotic sorting bounds (100% Lean 4 certified):** Proving Van Voorhis's (1974, p. 926) quadratic parity-corner inequality (and its exact Littlewood $2$-core IFF characterization) for $2r \times 2c$ binary Young diagrams yields a $180^\circ$-dual-symmetric $835$-comparator four-quadrant merger (`f(16, 16) ≤ 1,719` vs. `1,731`), lowering $S(256)$ to **3,639** (`D = 41`) and breaking the `-0.400 N log2 N` barrier on two unconditionally Lean-certified infinite families — including the first complete machine-checked proof of Van Voorhis's (1974) Constructions 1–6 (see [paper/main.pdf](paper/main.pdf) and [records/sorting/README.md](records/sorting/README.md)):
 
 | Construction | $S(256)$ | Depth $D$ | Linear-log constant $c$ | Domain / Certification |
 | --- | ---: | ---: | ---: | --- |
 | Batcher (1968) | 3,839 | 36 | `-0.250000` | $N = 2^k$ |
 | Drysdale & Young (1975) | 3,657 | — | `-0.386000` | $N = 4^{2^k}$ |
 | Van Voorhis (1974) | 3,651 | — | `-0.395367` | $N = 4^{2^k}$ |
-| **SortForge (depth-opt)** | 3,743 | **34** | — | $N = 256$ ($2^{256}$ SAT) |
+| **SortForge (depth-opt)** | 3,711 | **34** | — | $N = 256$ ($2^{256}$ SAT; 7-pt Pareto to `3,639`) |
 | **SortForge (`YoungCornerSort.lean`)** | **3,639** | 41 | **`-0.401693`** ($-\frac{617}{1536}$) | $N = 16^k$ (**Lean 4**, zero SAT TCB) |
-| **SortForge (VV recursion)** | **3,639** | 41 | **`-0.407086`** ($c_{\mathrm{VV}} - \frac{3}{256}$) | $N = 4^{2^k}$ |
+| **SortForge (`VanVoorhis1974.lean`)** | **3,639** | 41 | **`-0.407086`** ($c_{\mathrm{VV}} - \frac{3}{256}$) | $N = 4^{2^k}$ (**Lean 4**, $S(65{,}536) \le 3{,}864{,}267$) |
 
 - **Median selection world records:** 33+ new median selection networks (`N = 29..61`) independently verified and included in [Bert Dobbelaere's sorting network archive](https://bertdobbelaere.github.io/sorting_networks.html) (see [records/median/](records/median/)).
 - **Zero-dependency Lean 4 proofs & SAT lower bounds:** Pure-core Lean 4.35.0 proof modules (zero external imports, zero `sorry`, zero `native_decide`, standard axioms only, published on the [Palomar Registry](proofs/palomar/)) paired with exact SAT/DRAT/LRAT lower-bound certificates ([proofs/certificates/](proofs/certificates/)).

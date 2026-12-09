@@ -14,7 +14,9 @@ roots = [
   "MedianOptimality",
   "PeriodicMerge",
   "TripleKraft",
+  "VanVoorhis1974",
   "WindowOptimality",
+  "Young2Core",
   "YoungCornerSort",
   "ZeroConflictPeriodic",
 ]
