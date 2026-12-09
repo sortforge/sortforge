@@ -15,6 +15,7 @@ roots = [
   "PeriodicMerge",
   "TripleKraft",
   "WindowOptimality",
+  "YoungCornerSort",
   "ZeroConflictPeriodic",
 ]
 
@@ -31,4 +32,5 @@ roots = [
   "PeriodicMerge.Challenge",
   "TripleKraft.Challenge",
   "WindowOptimality.Challenge",
+  "YoungCornerSort.Challenge",
 ]

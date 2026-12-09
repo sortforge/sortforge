@@ -2,7 +2,7 @@
 
 Every Lean 4 file in `proofs/` is **100% pure core Lean 4 (4.35.0)** with **zero external dependencies** (no Mathlib, no Lake project required), **zero `sorry`**, **zero custom axioms** (`#print axioms` shows only standard Lean axioms `[propext, Classical.choice, Quot.sound]` or a subset thereof), and **zero warnings**.
 
-Verify any file directly standalone or build all 10 modules via zero-dependency Lake:
+Verify any file directly standalone or build all 11 modules via zero-dependency Lake:
 ```bash
 lean proofs/<File>.lean
 lake build
@@ -22,6 +22,7 @@ lake build
 | [`MedianOptimality.lean`](MedianOptimality.lean) | **Median Selection Network Optimality (`DM(N)` & `M_D(N)`):** Monotonicity, 0-1 duality, sorted-vector fixed point, standard median wire pinning, even-$N$ final-layer dead-edge elimination, left-to-right tail standardization, double-deletion monotonicity, channel-permutation equivariance, and self-dual last-layer symmetry. | `net_monotone`, `net_comp_dual`, `odd_median_wire_pinned`, `even_median_wires_pinned`, `stdTail_isStandard`, `net_stdDual_commute` |
 | [`PeriodicMerge.lean`](PeriodicMerge.lean) | **Periodic Merge Cleanup & Infinite Promoted Super-Family $F(4, 4^m)$:** Exact finite comparator count $C \cdot R - \sigma$, shift-invariance reduction, Row-Stride Composition Theorem, Column-Doubling Lift Theorem, kernel-verified base kernels (`F(4,2)`, `F(4,4)` with $\sigma = 11$), and the infinite promoted family $F(4, 4^m)$ with $3\sigma = 11(4^m - 1)$. | `instantiate_length`, `validPeriodic_of_bounded`, `rowStrideCompose_valid`, `colDoubleLift_sigma`, `f4_4_valid`, `promotedF4Pow4_valid` |
 | [`TripleKraft.lean`](TripleKraft.lean) | **Universal $k=3$ Nested Triple-Kraft Potential (`P(3, N)` & `S(N)` Lower Bounds):** Potential monotonicity $\Phi_3(\text{fstep}_3) \ge \Phi_3$, exact simulation soundness, universal potential lower bound, closure soundness, 3-value pruning reduction $S(n) \ge S(n-3) + P(3, n)$, and direct root-potential bounds. | `phi3_fstep3_mono`, `runF3_sound`, `phi3_p3_bound`, `closure3_sound`, `prune3_size_bound` |
+| [`YoungCornerSort.lean`](YoungCornerSort.lean) | **Young-Diagram Coupled-Corner Radix-16 Sorting Networks ($S(256) \le 3{,}639$ and $N = 16^k$ Family with $c = -617/1536$):** Pure in-kernel bit-parallel SWAR verification of `Sort_16` (60 gates, all $2^{16}$ inputs), `M_8^{C_8}(8)` (221 gates, all $12{,}870$ binary $8\times 8$ Young diagrams), and `Young4_16x16` (835 gates, exact in-kernel bitset DP over all $24{,}968$ reachable $16\times 16$ zero-count 4-tuples) — zero external SAT solver in the TCB — yielding unconditional $M_{16}(16) \le 2{,}679$, $S(256) \le 3{,}639$ (beating Van Voorhis's 1974 bound of $3{,}651$ by $12$), recursive lifting $M_{16}(4r) \le 4 M_{16}(r) + 256r - 55$ via `PeriodicMerge.promotedF4Pow4_valid 2`, exact closed forms for $M_{16}(4^j)$ and $S(16^k)$ ($c = -617/1536 \approx -0.401693$), and $S(4096) \le 133{,}581$. | `exists_sort16_60`, `exists_m16_16_2679`, `exists_sort256_3639`, `exists_m16_pow4_step`, `exists_m16_pow4_exact`, `exists_sort_pow16_exact`, `exists_sort4096_133581` |
 
 ## Search & Closure Certificates (`proofs/certificates/`)
 

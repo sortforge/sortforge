@@ -1,0 +1,19 @@
+{
+  "challenge_module": "YoungCornerSort.Challenge",
+  "solution_module": "YoungCornerSort",
+  "theorem_names": [
+    "YoungCornerSort.exists_sort16_60",
+    "YoungCornerSort.exists_m16_16_2679",
+    "YoungCornerSort.exists_sort256_3639",
+    "YoungCornerSort.exists_m16_pow4_step",
+    "YoungCornerSort.exists_m16_pow4_exact",
+    "YoungCornerSort.exists_sort_pow16_exact",
+    "YoungCornerSort.exists_sort4096_133581"
+  ],
+  "definition_names": [],
+  "permitted_axioms": [
+    "propext",
+    "Quot.sound",
+    "Classical.choice"
+  ]
+}
