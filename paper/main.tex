@@ -57,6 +57,7 @@
     {->}{{$\to$}}2
     {<=}{{$\le$}}2
     {/\\}{{$\wedge$}}2
+    {\\/}{{$\vee$}}2
 }
 
 \newtheorem{theorem}{Theorem}[section]
@@ -88,7 +89,7 @@ and Young Quarter-Splits}}
 \maketitle
 
 \begin{abstract}
-Let $S(N)$ denote the minimum number of compare-exchange gates in an $N$-input sorting network. Within the divide-sort-merge family of size $\frac{1}{4}N(\log_2 N)^2 + c\,N\log_2 N + O(N)$, Van Voorhis's 1974 bounds $S(256) \le 3{,}651$ and $c_{\mathrm{VV}} \approx -0.395367$ on $N = 4^{2^k}$ have stood unimproved for over five decades. We improve both bounds via two complementary mechanisms: promoted periodic merge templates with maximized boundary shift sums, and a Littlewood $2$-core proof of Van Voorhis's 1974 parity-corner remark that yields an exact characterization of all reachable quadrant zero-counts $\mathcal{R}(2r,2c)$ together with analytic dead-gate pruning across all power-of-two grids. On $16 \times 16$, a dual-symmetric $835$-gate four-quadrant merger yields $f(16,16) \le 1{,}719$ and $S(256) \le 3{,}639$. Lifting gives an explicit dense family on $N = 16^k$ with $c = -617/1536 \approx -0.401693$, while seeding Van Voorhis's 1974 recursion lowers the constant on $N = 4^{2^k}$ to $c = c_{\mathrm{VV}} - \frac{3}{256} \approx -0.407086$ with $S(65{,}536) \le 3{,}864{,}267$. The entire theory, including Van Voorhis's 1974 Constructions~1--6, is machine-checked in zero-dependency Lean~4.
+Let $S(N)$ denote the minimum number of compare-exchange gates in an $N$-input sorting network. Within the divide-sort-merge family of size $\frac{1}{4}N(\log_2 N)^2 + c\,N\log_2 N + O(N)$, Van Voorhis's 1974 bounds $S(256) \le 3{,}651$ and $c_{\mathrm{VV}} \approx -0.395367$ on $N = 4^{2^k}$ have stood unimproved for over five decades. We improve both bounds via two complementary mechanisms: promoted periodic merge templates with maximized boundary shift sums, and a Littlewood $2$-core proof of Van Voorhis's 1974 parity-corner remark that yields an exact characterization of all reachable quadrant zero-counts $\mathcal{R}(2r,2c)$ together with analytic dead-gate pruning across all power-of-two grids. On $16 \times 16$, a dual-symmetric $835$-gate four-quadrant merger yields $f(16,16) \le 1{,}719$ and $S(256) \le 3{,}639$. Lifting gives an explicit dense family on $N = 16^k$ with $c = -617/1536 \approx -0.401693$, while seeding Van Voorhis's 1974 recursion lowers the constant on $N = 4^{2^k}$ to $c = c_{\mathrm{VV}} - \frac{3}{256} \approx -0.407086$ with $S(65{,}536) \le 3{,}864{,}267$. The complete theory, including Knuth's zero-one principle and Van Voorhis's 1974 Constructions~1--6, is machine-checked in Lean~4 with zero external dependencies.
 \end{abstract}
 
 \medskip
@@ -110,7 +111,7 @@ Two sources of structural slack remain in the classical constructions. First, Va
 
 \begin{theorem}[Main results]
 \label{thm:main}
-The following structural and constructive bounds hold and are unconditionally certified in pure-core Lean~4:
+The following structural and constructive bounds hold and are formally verified in Lean~4:
 \begin{enumerate}[label=(\arabic*),leftmargin=2em,itemsep=2pt]
 \item \textbf{Exact $2$-core reachability and analytic pruning (\Cref{thm:parity-corner,thm:exact-iff,thm:diag-clamp}).} For all $r, c \ge 1$, a $4$-tuple $(z_{00}, z_{01}, z_{10}, z_{11}) \in \N^4$ arises as the parity-quadrant zero-counts of a $2r \times 2c$ binary Young diagram if and only if it satisfies the linear skew bounds, the diagonal chain bound $z_{00} - z_{11} \le r + c - 1$, and the quadratic $2$-core bound $\frac{1}{2}|\Delta|(|\Delta| - 1) \le \min(z_{11},\, rc - z_{00})$, where $\Delta = (z_{00} + z_{11}) - (z_{01} + z_{10})$. Asymptotically this cuts $1/10$ of the linear skew polytope volume. Moreover, analytic dead-gate pruning on our diagonal-clamp merger saves $\frac{4}{3}d + O(1)$ comparators search-free over the classical two-step merge on every power-of-two grid $2d \times 2d$ ($d = 2^k$).
 \item \textbf{Finite $N = 256$ improvement (\Cref{thm:s256}).} There exist an explicit $16 \times 16$ Young merger of size $f(16, 16) \le 1{,}719$ and a $256$-input sorting network with $S(256) \le 3{,}639$ at depth $41$ ($12$ comparators below Van Voorhis's 1974 bound), together with a seven-point $(L, D)$ Pareto frontier reaching $S(256) \le 3{,}711$ at depth $34$.
@@ -127,14 +128,14 @@ lowering the secondary constant to $c = c_{\mathrm{VV}} - \frac{3}{256} \approx 
 \end{enumerate}
 \end{theorem}
 
-\paragraph{Organization.} \Cref{sec:periodic} develops the periodic-template algebra and promoted $F(4, d)$ families. \Cref{sec:young} establishes the Littlewood $2$-core characterization of $\mathcal{R}(2r, 2c)$, proves analytic dead-gate pruning across all power-of-two grids, and constructs the $S(256) \le 3{,}639$ merger and Pareto frontier. \Cref{sec:asymp} derives both infinite sorting-network families, \Cref{sec:verify} presents the pure-core Lean~4 trusted computing base, \Cref{sec:conclusion} concludes with open problems, and \Cref{app:formal} maps each theorem to its Lean~4 declaration.
+\paragraph{Organization.} \Cref{sec:periodic} develops the periodic-template algebra and promoted $F(4, d)$ families. \Cref{sec:young} establishes the Littlewood $2$-core characterization of $\mathcal{R}(2r, 2c)$, proves analytic dead-gate pruning across all power-of-two grids, and constructs the $S(256) \le 3{,}639$ merger and Pareto frontier. \Cref{sec:asymp} derives both infinite sorting-network families, \Cref{sec:verify} describes the Lean~4 formalization and trusted computing base, \Cref{sec:conclusion} concludes with open problems, and \Cref{app:formal} maps each theorem to its Lean~4 declaration.
 
 \subsection{Related Work}
 \label{sec:related}
 
 Batcher~\cite{batcher1968} introduced odd-even and bitonic merging networks, achieving $c = -0.250$ and $S(256) \le 3{,}839$ at depth $36$. Gale and Karp~\cite{galekarp1970} proved that sorting the columns of a row-sorted matrix preserves row order, providing the monotonicity foundation for multi-dimensional merge networks. Green~\cite{green1972} (recorded in Knuth~\cite[Section~5.3.4, p.~229]{knuth1998}) constructed a $16$-input sorter of size $60$ and depth $10$, yielding $S(256) \le 3{,}725$ via pairwise merging. Van Voorhis~\cite{vanvoorhis1971a,vanvoorhis1971b,vanvoorhis1972,vanvoorhis1974} developed general $[g, d]$ periodic merging (achieving $S(256) \le 3{,}673$ and $c \approx -0.37$ in~\cite[Table~3]{vanvoorhis1971b}) and introduced square-grid Young merging in~\cite{vanvoorhis1974}, obtaining $f(8, 8) \le 221$, $f(16, 16) \le 1{,}731$, $S(256) \le 3{,}651$, $S(65{,}536) \le 3{,}873{,}483$, and $c_{\mathrm{VV}} \approx -0.395367$ on $N = 4^{2^k}$, with full proofs of Theorem~3 and Constructions~2--6 deferred to an unpublished IBM working paper~\cite[Ref.~13]{vanvoorhis1974}. Independently, Drysdale and Young~\cite{drysdale1975} improved multi-way divide-sort-merge to $c \approx -0.386$ and $S(256) \le 3{,}657$. On the lower-bound side, Miltersen, Paterson, and Tarui~\cite{miltersen1996} showed $M(n, n) \ge n\log_2 n - O(n)$ for $(n, n)$-merging networks, confirming that $\frac{1}{4}N(\log_2 N)^2$ is tight for divide-sort-merge architectures.
 
-Exact size optimality is known only for small wire counts: Codish, Cruz-Filipe, Frank, and Schneider-Kamp~\cite{codish2016} proved $S(9) = 25$ and $S(10) = 29$ via SAT (certified in Coq in~\cite{cruzfilipe2017}), and Harder~\cite{harder2020} established $S(11) = 35$ and $S(12) = 39$ (certified in Coq by Th\'ery~\cite{thery2022}). Optimal depth is known through $N = 16$~\cite{bundala2014}, whereas $S(16) \le 60$ remains an upper bound, and search tables through $N = 64$~\cite{dobbelaere2024} do not improve $c$ or $S(256)$. Asymptotically, the Ajtai--Koml\'os--Szemer\'edi (AKS) network~\cite{aks1983} and refinements~\cite{paterson1990,chvatal1992,seiferas2009,goodrich2014} achieve $O(N\log N)$ size, and Irving~\cite{irving2026} formalized AKS in Lean~4 with Mathlib (alongside Isabelle/AFP formalizations of parallel shear sort~\cite{eberl2024}). However, even Chv\'atal's non-constructive AKS constant crosses below $\frac{1}{4}N(\log_2 N)^2$ only past $N > 2^{3{,}662}$, and the formalized AKS constant crosses only past $N \approx 2^{2.82 \times 10^{64}}$. By contrast, our zero-dependency Lean~4 families improve concrete networks at every $N \ge 256$ in their domains.
+Exact size optimality is known only for small wire counts: Codish, Cruz-Filipe, Frank, and Schneider-Kamp~\cite{codish2016} proved $S(9) = 25$ and $S(10) = 29$ via SAT (certified in Coq in~\cite{cruzfilipe2017}), and Harder~\cite{harder2020} established $S(11) = 35$ and $S(12) = 39$ (certified in Coq by Th\'ery~\cite{thery2022}). Optimal depth is known through $N = 16$~\cite{bundala2014}, whereas $S(16) \le 60$ remains an upper bound, and search tables through $N = 64$~\cite{dobbelaere2024} do not improve $c$ or $S(256)$. Asymptotically, the Ajtai--Koml\'os--Szemer\'edi (AKS) network~\cite{aks1983} and refinements~\cite{paterson1990,chvatal1992,seiferas2009,goodrich2014} achieve $O(N\log N)$ size, and Irving~\cite{irving2026} formalized AKS in Lean~4 with Mathlib (alongside Isabelle/AFP formalizations of parallel shear sort~\cite{eberl2024}). However, even Chv\'atal's non-constructive AKS constant crosses below $\frac{1}{4}N(\log_2 N)^2$ only past $N > 2^{3{,}662}$, and the formalized AKS constant crosses only past $N \approx 2^{2.82 \times 10^{64}}$. By contrast, our explicit families improve concrete sorting networks at every $N \ge 256$ in their domains.
 
 \section{Periodic Merge Templates and Promoted Families}
 \label{sec:periodic}
@@ -143,7 +144,9 @@ Fix a column count $g \ge 1$. A \emph{periodic gate} is a pair $\gamma = (u, s) 
 \[
 \delta_g(u, s) = \left\lfloor \frac{u + s}{g} \right\rfloor,
 \]
-and the \emph{shift sum} of a template $\mathcal{N} = [\gamma_1, \dots, \gamma_C]$ is $\sigma_g(\mathcal{N}) = \sum_{i=1}^C \delta_g(\gamma_i)$. For a row count $R \in \N$, the finite instantiation $\Inst(g, R, \mathcal{N})$ replaces each $(u, s) \in \mathcal{N}$ by the list of comparators $(u + kg,\, u + kg + s)$ over $k = 0, \dots, R - 1$ satisfying $u + kg + s < gR$ (\Cref{fig:periodic}).
+and the \emph{shift sum} of a template $\mathcal{N} = [\gamma_1, \dots, \gamma_C]$ is $\sigma_g(\mathcal{N}) = \sum_{i=1}^C \delta_g(\gamma_i)$. For a row count $R \in \N$, the finite instantiation $\Inst(g, R, \mathcal{N})$ replaces each $(u, s) \in \mathcal{N}$ by the list of comparators $(u + kg,\, u + kg + s)$ over $k = 0, \dots, R - 1$ satisfying $u + kg + s < gR$ (\Cref{fig:periodic}). For example, on $g = 4$ columns, the four-gate template $\mathcal{B}_2 = [(2, 2),\, (3, 2),\, (1, 1),\, (3, 1)]$ has row shifts $1, 1, 0, 1$ and shift sum $\sigma_4(\mathcal{B}_2) = 3$; instantiating it on $R = 2$ rows yields the five comparators $(2,4), (3,5), (1,2), (5,6), (3,4)$ ($4 \cdot 2 - 3 = 5$), and on $R = 4$ rows yields $13$ comparators.
+
+To certify a periodic template for all $R \in \N$ by a single finite check—and to compose small templates into arbitrarily large skews—we establish four elementary properties: exact comparator counting, constant-padding invariance, shift-invariance reduction, and row-stride lifting.
 
 \begin{figure}[t]
 \centering
@@ -303,7 +306,7 @@ $F(4, 2 \cdot 4^m)$ & $8m + 4$ & $\frac{22 \cdot 4^m - 13}{3}$ & $6 \cdot 4^m - 
 \section{Young Quarter-Splits, \texorpdfstring{$2$}{2}-Core Geometry, and \texorpdfstring{$S(256) \le 3{,}639$}{S(256) <= 3,639}}
 \label{sec:young}
 
-A binary matrix $M$ on $R \times C$ is a \emph{Young diagram} if whenever $0 \le r_1 \le r_2 < R$, $0 \le c_1 \le c_2 < C$, and $M(r_1, c_1) = 1$, we also have $M(r_2, c_2) = 1$. Given a $2r \times 2c$ Young diagram $M$, split it by row and column parity into four $r \times c$ submatrices
+A binary matrix $M$ on $R \times C$ is a \emph{Young diagram} if whenever $0 \le r_1 \le r_2 < R$, $0 \le c_1 \le c_2 < C$, and $M(r_1, c_1) = 1$, we also have $M(r_2, c_2) = 1$. Following Van Voorhis~\cite{vanvoorhis1974}, merging a $2r \times 2c$ Young diagram reduces to sorting its four $r \times c$ parity submatrices recursively and then merging the four resulting sorted sequences. The cost of that final four-quadrant merge depends only on the four quadrant zero-counts, so characterizing which $4$-tuples can actually occur is the key to improving both analytic and SAT-synthesized mergers. Specifically, split $M$ by row and column parity into four $r \times c$ submatrices
 \[
 M_{ab}(i, j) = M(2i + a, 2j + b), \qquad a, b \in \{0, 1\},
 \]
@@ -450,7 +453,7 @@ which does not by itself force strict decrease between $p_{j_u}$ and $p_{j_v}$; 
 \Cref{thm:parity-corner} has a three-sentence proof via the classical $2$-core decomposition of partitions~\cite{littlewood1951,jameskerber1981,garvan1990,macdonald1995,stanley1999,berkovich2006}. Interpret the $0$-entries of $M$ as the Ferrers diagram $\lambda$ of a partition, colored like a checkerboard by $(i + j) \bmod 2$; then $(z_{00} + z_{11}) - (z_{01} + z_{10}) = \Delta$ is the signed excess of even-colored over odd-colored cells (twice the \emph{BG-rank} of Berkovich and Garvan~\cite{berkovich2006}, up to sign). Removing any $2$-rim-hook (domino) removes one even cell and one odd cell, preserving $\Delta$ while strictly shrinking $\lambda$, so $\lambda$ must contain its unique $2$-core staircase $\delta_k = (k, k-1, \dots, 1)$ where $k = 2|\Delta| - 1$ (for $\Delta > 0$) or $k = 2|\Delta|$ (for $\Delta < 0$). Counting $(1,1)$-cells inside $\delta_k$ gives $z_{11} \ge \binom{|\Delta|}{2}$, and applying the same argument to the complementary $1$-diagram $M^*$ yields $rc - z_{00} \ge \binom{|\Delta|}{2}$.
 \end{remark}
 
-As \Cref{fig:young-staircase} illustrates, \Cref{thm:parity-corner} is tight for every $|\Delta| \le \min(r, c)$: the diagonal staircase with $\ell_t = 2d - 1 - t$ attains $|\Delta| = d$ and $z_{11} = rc - z_{00} = \binom{d}{2}$. On $16 \times 16$ ($r = c = 8$), the four linear skew inequalities of \Cref{thm:young-split}(2) admit $27{,}873$ integer $4$-tuples $(z_{00}, z_{01}, z_{10}, z_{11})$, while exact dynamic programming along the lattice boundary shows that among all $\binom{32}{16} = 601{,}080{,}390$ Young diagrams, $24{,}968$ distinct $4$-tuples are reachable. Adding \Cref{thm:parity-corner} alone cuts the polytope from $27{,}873$ down to $25{,}017$ tuples, eliminating $98.3\%$ of unreachable corner states. Remarkably, the remaining $49$-tuple gap is closed completely by a single additional linear constraint, yielding an \emph{exact necessary and sufficient} characterization for all grid dimensions $r, c \ge 1$.
+As \Cref{fig:young-staircase} illustrates, \Cref{thm:parity-corner} is tight for every $|\Delta| \le \min(r, c)$: the diagonal staircase with $\ell_t = 2d - 1 - t$ attains $|\Delta| = d$ and $z_{11} = rc - z_{00} = \binom{d}{2}$. On $16 \times 16$ ($r = c = 8$), the four linear skew inequalities of \Cref{thm:young-split}(2) admit $27{,}873$ integer $4$-tuples $(z_{00}, z_{01}, z_{10}, z_{11})$, while exact dynamic programming along the lattice boundary shows that among all $\binom{32}{16} = 601{,}080{,}390$ Young diagrams, $24{,}968$ distinct $4$-tuples are reachable. Adding \Cref{thm:parity-corner} alone cuts the polytope from $27{,}873$ down to $25{,}017$ tuples, eliminating $98.3\%$ of unreachable corner states. The remaining $49$-tuple gap is closed completely by a single additional linear constraint, yielding an \emph{exact necessary and sufficient} characterization for all grid dimensions $r, c \ge 1$.
 
 \begin{theorem}[Exact characterization of reachable quadrant tuples $\mathcal{R}(2r, 2c)$]
 \label{thm:exact-iff}
@@ -629,7 +632,37 @@ We now specialize to $N = 256$ ($2r = 2c = 16$, $R = 64$) to build our main sort
 \item Interleave the four sorted $64$-wire quadrants so wire $4t + q$ carries element $t$ of quadrant $q$, and merge them.
 \end{enumerate}
 
-The state entering Stage~4 is completely determined by $(z_{00}, z_{01}, z_{10}, z_{11}) \in \{0, \dots, 64\}^4$. The classical two-step periodic merge uses $2(3 \cdot 64 - 7) + (4 \cdot 128 - 15) = 867$ gates ($D = 7$), \Cref{thm:diag-clamp} lowers the search-free cleanup to $863$ (unpruned) and $857$ (corner-pruned), and Van Voorhis's~\cite{vanvoorhis1974} construction uses $120 + 727 = 847$ gates ($f(16, 16) = 4 \cdot 221 + 847 = 1{,}731$). Starting from the periodic cleanup, SAT-guided large neighborhood search enforcing the $180^\circ$ dual symmetry $(a, b) \leftrightarrow (255 - b, 255 - a)$ of \Cref{thm:young-split}(4) compressed Stage~4 to an $835$-comparator merger of depth $10$ ($14 \cdot 64 - 61 = 835$, saving $28 = 4 \times 7$ gates below $863$ via adaptive-skew corner compression).
+The state entering Stage~4 is completely determined by $(z_{00}, z_{01}, z_{10}, z_{11}) \in \{0, \dots, 64\}^4$. The classical two-step periodic merge uses $2(3 \cdot 64 - 7) + (4 \cdot 128 - 15) = 867$ gates ($D = 7$), \Cref{thm:diag-clamp} lowers the search-free cleanup to $863$ (unpruned) and $857$ (corner-pruned), and Van Voorhis's~\cite{vanvoorhis1974} construction uses $120 + 727 = 847$ gates ($f(16, 16) = 4 \cdot 221 + 847 = 1{,}731$).
+
+To synthesize a smaller Stage~4 merger, we initialize valid-manifold local search (combining gate deletion, $2 \to 1$ wire-coupled contractions, and SAT-guided large neighborhood search) from the $867$-gate periodic cleanup over the $25{,}017$ parity-corner tuples admitted by \Cref{thm:parity-corner}. Enforcing the $180^\circ$ dual symmetry $(a, b) \leftrightarrow (255 - b, 255 - a)$ of \Cref{thm:young-split}(4) pairs comparators across opposite corners, halving the search dimension. This yields an $835$-comparator merger of depth $10$, whose exact layer-by-layer structure (\Cref{tab:stage4}) reveals where the $32$-gate saving below $867$ originates: across the interior wires $[64, 192)$, Layers~1--7 preserve the classical periodic spans $14, 6, 2, 15, 7, 3, 1$ verbatim, while both $64$-wire boundary corners $[0, 64)$ and $[192, 256)$ are compressed by $82$ gates in Layers~1--7 and finished by $50$ strictly corner-local gates in Layers~8--10 (zero gates in $[64, 192)$, terminating in the single dual pair $(7, 8)$ and $(247, 248)$ in Layer~10).
+
+\begin{table}[t]
+\centering
+\caption{Layer-by-layer anatomy of our $180^\circ$ dual-symmetric $835$-gate Stage~4 merger on $256$ wires. Every layer is invariant under $(a, b) \leftrightarrow (255 - b, 255 - a)$; Layers~8--10 act exclusively within the top and bottom boundary pockets ($[5, 36]$ and $[219, 250]$).}
+\label{tab:stage4}
+\smallskip
+\footnotesize
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}rrrrrll@{}}
+\toprule
+Layer & Gates & Top ($<64$) & Mid ($[64,192)$) & Bot ($\ge 192$) & Cross & Dominant interior span \\
+\midrule
+1 & $118$ & $23$ & $56$ & $23$ & $16$ & $14$ ($56\times$) \\
+2 & $118$ & $25$ & $60$ & $25$ & $8$ & $6$ ($60\times$) \\
+3 & $106$ & $18$ & $58$ & $18$ & $12$ & $2$ ($54\times$) \\
+4 & $112$ & $22$ & $60$ & $22$ & $8$ & $15$ ($52\times$), $2$ ($8\times$) \\
+5 & $114$ & $23$ & $60$ & $23$ & $8$ & $7$ ($60\times$) \\
+6 & $110$ & $22$ & $62$ & $22$ & $4$ & $3$ ($62\times$) \\
+7 & $107$ & $21$ & $63$ & $21$ & $2$ & $1$ ($63\times$) \\
+\midrule
+8 & $24$ & $12$ & $0$ & $12$ & $0$ & corner-only (spans $2, 3, 1$) \\
+9 & $24$ & $12$ & $0$ & $12$ & $0$ & corner-only (spans $1, 2$) \\
+10 & $2$ & $1$ & $0$ & $1$ & $0$ & $(7, 8)$ and $(247, 248)$ \\
+\midrule
+\textbf{Total} & $\mathbf{835}$ & $179$ & $419$ & $179$ & $58$ & $-32$ vs.\ $867$ periodic ($-12$ vs.\ VV) \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 A forensic partition of all $27{,}873$ tuples in the linear skew polytope $\mathcal{L}(16, 16)$ reveals precisely why this $835$-gate merger beats Van Voorhis's $847$ (\Cref{fig:twocore-parabola}):
 \begin{itemize}[leftmargin=1.8em,itemsep=1pt]
@@ -650,7 +683,7 @@ Moreover, pairing depth-reduced $8 \times 8$ mergers (size $221$ at depth $12$ a
 \]
 \end{theorem}
 
-This improves Van Voorhis's 1974 bounds ($f(16, 16) \le 1{,}731$ and $S(256) \le 3{,}651$) by $12$ comparators, Drysdale and Young's ($3{,}657$) by $18$, Green's ($3{,}725$) by $86$, and Batcher's ($3{,}839$, $D = 36$) by $200$ comparators; moreover, $(3{,}683, 35)$ and $(3{,}711, 34)$ strictly dominate Batcher in both size and depth simultaneously (\Cref{fig:pareto256}). The flagship bound $S(256) \le 3{,}639$ is proved unconditionally in pure-core Lean~4 (\Cref{sec:verify}), and all seven frontier networks are independently cross-checked across all $2^{256}$ binary inputs via CaDiCaL SAT unsatisfiability.
+This improves Van Voorhis's 1974 bounds ($f(16, 16) \le 1{,}731$ and $S(256) \le 3{,}651$) by $12$ comparators, Drysdale and Young's ($3{,}657$) by $18$, Green's ($3{,}725$) by $86$, and Batcher's ($3{,}839$, $D = 36$) by $200$ comparators; moreover, $(3{,}683, 35)$ and $(3{,}711, 34)$ strictly dominate Batcher in both size and depth simultaneously (\Cref{fig:pareto256}). The $S(256) \le 3{,}639$ network is formally verified in Lean~4 (\Cref{sec:verify}), and all seven frontier networks are independently checked across all $2^{256}$ binary inputs via CaDiCaL SAT unsatisfiability.
 
 \begin{figure}[t]
 \centering
@@ -707,7 +740,7 @@ This improves Van Voorhis's 1974 bounds ($f(16, 16) \le 1{,}731$ and $S(256) \le
 \node[font=\scriptsize\bfseries, text=NavyBlue, anchor=east] at (axis cs:3706,33.75) {$(3{,}711,\, 34)$};
 \end{axis}
 \end{tikzpicture}
-\caption{Size-depth $(L, D)$ Pareto frontier at $N = 256$. Our seven SAT-verified networks sweep from $(3{,}639, 41)$ (also certified in pure-core Lean~4) down to $(3{,}711, 34)$, with the final two points strictly dominating Batcher $(3{,}839, 36)$ in both size and depth.}
+\caption{Size-depth $(L, D)$ Pareto frontier at $N = 256$. Our seven SAT-verified networks sweep from $(3{,}639, 41)$ (also verified in Lean~4) down to $(3{,}711, 34)$, with the final two points strictly dominating Batcher $(3{,}839, 36)$ in both size and depth.}
 \label{fig:pareto256}
 \end{figure}
 
@@ -719,7 +752,7 @@ Exact SAT encodings over all $\binom{8}{4} = 70$ binary $4 \times 4$ Young diagr
 \section{Asymptotic Upper Bounds}
 \label{sec:asymp}
 
-Our $16 \times 16$ Young merger $f(16, 16) \le 1{,}719$ drives two distinct infinite families, both proved end-to-end in pure-core Lean~4: a dense power-of-$16$ family and a doubly-exponential square-grid family obtained by seeding Van Voorhis's 1974 recursion.
+Our $16 \times 16$ Young merger $f(16, 16) \le 1{,}719$ drives two infinite families, both verified end-to-end in Lean~4: a dense power-of-$16$ family and a doubly-exponential square-grid family obtained by seeding Van Voorhis's 1974 recursion.
 
 \subsection{Dense Family on \texorpdfstring{$N = 16^k$}{N = 16\textasciicircum k}}
 \label{sec:asymp-16}
@@ -779,11 +812,11 @@ where $S(M^2)$ sorts an $M \times M$ grid by sorting all $M$ columns ($M\,S(M)$ 
 \[
 g_{\mathrm{VV}}(2^r, 2^r) = \frac{1}{2}(4^r - 2^r) + \bigl((r - 1) 4^r - 5 \cdot 2^{r-1} - 2r + 7\bigr)
 \]
-is realized by Constructions~2--6 of~\cite{vanvoorhis1974}. Because the proofs of Theorem~3 and Constructions~2--6 were deferred to an unpublished IBM working paper~\cite[Ref.~13]{vanvoorhis1974}, we reconstructed and machine-checked the entire Constructions~1--6 tower in pure-core Lean~4, including Knuth's standard-form conversion of our $1{,}719$-gate $16 \times 16$ merger to row-major order.
+is realized by Constructions~2--6 of~\cite{vanvoorhis1974}. To make this section self-contained, we recall the structure of Constructions~2--6. Given a $2^r \times 2^r$ Young diagram in row-major order on $4^r$ wires, Construction~2 writes its merger as $\gamma_1 \gamma_2 \varepsilon_B$: $\gamma_1$ applies four recursive $[2^{r-1}, 2^{r-1}]$ mergers to the four parity quadrants $Q_0, Q_1, Q_2, Q_3$, and $\gamma_2$ applies $\frac{1}{2}(4^r - 2^r)$ pairwise comparators $(2m+1 : 2m + 2^r)$ so that every double-column $\mathrm{COL2}(\cdot, 2^r, j)$ is sorted. Van Voorhis's Theorem~3 shows that the resulting $z \in \{0, 1\}^{4^r}$ satisfies six linear corner inequalities on the quadrant zero- and one-counts: the basic bounds (9)--(10) (our~\eqref{eq:linear-corner}), the low-corner refinements (11)--(12) when $|Q_3|_0 \in \{0, \ge 2\}$, and the dual high-corner refinements (13)--(14) when $|Q_0|_1 \in \{0, \ge 2\}$. A $[2^n, 2^r]$ network sorting all quadrant- and double-column-sorted inputs satisfying (9)--(10), (9)--(12), (9)--(10)$\cup$(13)--(14), or (9)--(14) is called an $\mathrm{F2N}$-, $\mathrm{F2L}$-, $\mathrm{F2H}$-, or $\mathrm{F2B}$-network, respectively. Construction~3 gives an explicit $[2^n, 4]$ $\mathrm{F2N}$-network $\delta$ of size $2^n - 5$ ($n \ge 3$); Constructions~5--6 recurse from width $2^{r-1}$ to $2^r$ ($r \ge 3$) by prepending a six-gate boundary prefix $\alpha$, invoking two half-size subnetworks on the interleaved wire-pair subsequences $i_0 = \langle k \mid \lfloor (k \bmod 4)/2 \rfloor = 0 \rangle$ and $i_1 = \langle k \mid \lfloor (k \bmod 4)/2 \rfloor = 1 \rangle$, and appending a boundary-deleted post-stage $\mathcal{D}(\delta, k, \ell)$ (omitting gates with $a < k$ or $b \ge 2^n - \ell$), saving $2(r - 1)$ gates on $\mathrm{F2B}$ relative to Construction~4's unpruned $\mathrm{F2N}$ recursion. Because the proofs of Theorem~3 and Constructions~2--6 were deferred to an unpublished IBM working paper~\cite[Ref.~13]{vanvoorhis1974}, we reconstructed and machine-checked the complete Constructions~1--6 tower in Lean~4, including Knuth's standard-form conversion of our $1{,}719$-gate $16 \times 16$ merger to row-major order.
 
-\begin{remark}[Rescuing Van Voorhis's Construction~6]
+\begin{remark}[Completing Van Voorhis's Construction~6]
 \label{rem:vv-c6}
-In the base case of Construction~6 ($r = 3$, $n \ge 5$), deleting comparator $(9 : 12)$ from the even $i_0$-subnetwork leaves a single unsorted exception on quadrant profile $(5, 2, 2, 1)$. Remarkably, comparators $(10 : 12)$ and $(9 : 10)$ in the final deleted $\delta$-stage absorb and repair this exception at zero extra gate cost, completing the first public proof of Van Voorhis's unpublished Ref.~[13].
+In the base case of Construction~6 ($r = 3$, $n \ge 5$), deleting comparator $(9 : 12)$ from the even $i_0$-subnetwork leaves a single unsorted exception on quadrant zero-count profile $(5, 2, 2, 1)$ (not eliminated by the $i_0$-subnetwork alone). However, comparators $(10 : 12)$ and $(9 : 10)$ in the trailing boundary-deleted stage $\mathcal{D}(\delta, 6, 6)$ absorb and repair this exception at zero extra gate cost, yielding a complete proof of Van Voorhis's unpublished Ref.~[13].
 \end{remark}
 
 Seeding~\eqref{eq:vv-f} with $f_{\mathrm{VV}}(16, 16) = 1{,}731$ yielded
@@ -831,7 +864,7 @@ For part~(2), let $\Delta_k = S_{\mathrm{VV}}(N_k) - S(N_k)$ where $N_k = 4^{2^k
 Dividing by $N \log_2 N$ shifts $c_{\mathrm{VV}}$ by $-\frac{3}{256} = -0.01171875$, giving $c \approx -0.40708579$.
 \end{proof}
 
-Notably, the $-\frac{3}{256} \approx -0.011719$ shift over Van Voorhis (1974) is larger than Van Voorhis's own $-0.0094$ improvement over Drysdale and Young~\cite{drysdale1975}. At $N = 4{,}096$ and $N = 65{,}536$, \Cref{thm:asymp-16} gives $S(4{,}096) \le 133{,}581$ ($1{,}068$ below Van Voorhis~1971~\cite{vanvoorhis1971b}) and $S(65{,}536) \le 3{,}867{,}021$, while \Cref{thm:asymp-vv} gives $S(65{,}536) \le 3{,}864{,}267$ ($9{,}216$ below Van Voorhis~1974). \Cref{tab:history} summarizes the historical progression.
+At $N = 4{,}096$ and $N = 65{,}536$, \Cref{thm:asymp-16} gives $S(4{,}096) \le 133{,}581$ ($1{,}068$ below Van Voorhis~1971~\cite{vanvoorhis1971b}) and $S(65{,}536) \le 3{,}867{,}021$, while \Cref{thm:asymp-vv} gives $S(65{,}536) \le 3{,}864{,}267$ ($9{,}216$ below Van Voorhis~1974). \Cref{tab:history} summarizes the historical progression.
 
 \begin{table}[t]
 \centering
@@ -860,9 +893,9 @@ This work (\Cref{thm:asymp-vv}) & $\mathbf{3{,}639}$ ($D{=}41$) & $\mathbf{3{,}8
 \section{Formal Verification and Trusted Computing Base}
 \label{sec:verify}
 
-All Lean~4 proofs, explicit network artifacts, and verification scripts are available at \url{https://github.com/totomanov/sortforge}. Rather than trusting an external SAT solver or computer-algebra script for any headline theorem, the entire theorem chain is machine-checked inside the pure-core Lean~4.35.0 kernel~\cite{demoura2021} with zero external dependencies (not even Mathlib), zero \code{sorry}, zero \code{native\us decide}, and only Lean's standard foundational axioms. The specification required to trust our main sorting-network theorems fits in twelve lines of self-contained Lean~4 (\Cref{lst:tcb}).
+All Lean~4 proofs, explicit network artifacts, and verification scripts are available at \url{https://github.com/totomanov/sortforge}. Rather than trusting an external SAT solver or computer-algebra script for any main theorem, the entire theorem chain is machine-checked inside the Lean~4.35.0 kernel~\cite{demoura2021} with zero external dependencies (not even Mathlib), zero \code{sorry}, zero \code{native\us decide}, and only Lean's standard foundational axioms. The specification required to trust our sorting-network theorems—including a machine-checked proof of Knuth's zero-one principle (\code{zero\us one\us principle}) lifting Boolean sortedness to arbitrary total preorders—fits in twenty lines of self-contained Lean~4 (\Cref{lst:tcb}).
 
-\begin{lstlisting}[float=t, language=Lean4, caption={Trusted computing base and headline theorem statements in pure-core Lean~4.35.0 (zero external imports).}, label={lst:tcb}]
+\begin{lstlisting}[float=t, language=Lean4, caption={Trusted computing base, zero-one principle, and headline theorem statements in Lean~4.35.0 (zero external imports).}, label={lst:tcb}]
 def applyCE (a b : Nat) (v : Nat -> Bool) : Nat -> Bool :=
   fun w => if w = a then (v a && v b) else if w = b then (v a || v b) else v w
 def applyCEs : List (Nat $\times$ Nat) -> (Nat -> Bool) -> (Nat -> Bool)
@@ -872,6 +905,12 @@ def IsSorted (N : Nat) (v : Nat -> Bool) : Prop :=
   $\forall$ i j, i <= j -> j < N -> v i = true -> v j = true
 def IsSortingNet (N : Nat) (net : List (Nat $\times$ Nat)) : Prop :=
   ($\forall$ g $\in$ net, g.1 < g.2 /\ g.2 < N) /\ $\forall$ v : Nat -> Bool, IsSorted N (applyCEs net v)
+
+theorem zero_one_principle {$\alpha$ : Type} (le : $\alpha$ -> $\alpha$ -> Bool)
+    (htotal : $\forall$ x y, le x y = true \/ le y x = true)
+    (htrans : $\forall$ x y z, le x y = true -> le y z = true -> le x z = true)
+    (N : Nat) (net : List (Nat $\times$ Nat)) (hnet : IsSortingNet N net) (v : Nat -> $\alpha$) :
+    $\forall$ i j, i <= j -> j < N -> le (applyCEsGen le net v i) (applyCEsGen le net v j) = true
 
 theorem exists_sort_pow16_exact (k : Nat) (hk : 2 <= k) :
   $\exists$ net, IsSortingNet (16 ^ k) net /\
@@ -886,7 +925,7 @@ Four standalone modules carry the proof (\Cref{app:formal}): \code{PeriodicMerge
 \section{Conclusion and Open Problems}
 \label{sec:conclusion}
 
-Maximizing boundary shift sums in periodic merge templates and characterizing the exact Littlewood $2$-core geometry of parity-split Young diagrams break Van Voorhis's five-decade divide-sort-merge bounds on both finite and asymptotic fronts, with the entire theory and Van Voorhis's previously unpublished 1974 Constructions~1--6 certified in zero-dependency Lean~4. Three natural open problems remain:
+Maximizing boundary shift sums in periodic merge templates and characterizing the exact Littlewood $2$-core geometry of parity-split Young diagrams improve Van Voorhis's 1974 divide-sort-merge bounds at $N = 256$, on $N = 16^k$, and on $N = 4^{2^k}$, with the complete theory and Constructions~1--6 machine-checked in Lean~4. Three natural open problems remain:
 
 \begin{enumerate}[leftmargin=2em,itemsep=3pt]
 \item \textbf{Higher-order $p$-core and $3$D plane-partition obstructions.} Can $p$-core obstructions for $p$-way residue splits or $3$D octant inequalities on binary plane partitions (as suggested in Van Voorhis~\cite[p.~926, Conclusions~(2)]{vanvoorhis1974}) be turned into explicit $3$-way or cubic mergers that push $c$ strictly below $-0.41$?
@@ -1065,7 +1104,7 @@ in Proceedings of the AFIPS National Computer Conference, vol.~43, 1974, pp.~921
 \section{Formalization Map and Reproducibility}
 \label{app:formal}
 
-\Cref{tab:lean} maps each result in this paper to its corresponding declarations in our four standalone pure-core Lean~4.35.0 modules (zero external imports). All Lean proofs and Rust end-to-end verification tests reproduce from the repository root via:
+\Cref{tab:lean} maps each result in this paper to its corresponding declarations in our four standalone Lean~4.35.0 modules (zero external imports). All Lean proofs and Rust end-to-end verification tests reproduce from the repository root via:
 \begin{small}
 \begin{verbatim}
 lake build
@@ -1076,7 +1115,7 @@ lake build
 
 \begin{table}[ht]
 \centering
-\caption{Mapping of paper results to pure-core Lean~4.35.0 declarations.}
+\caption{Mapping of paper results to Lean~4.35.0 declarations.}
 \label{tab:lean}
 \smallskip
 \scriptsize
@@ -1086,6 +1125,7 @@ lake build
 \toprule
 Paper Result & Lean~4.35.0 Module and Declarations \\
 \midrule
+Zero-one principle (\Cref{lst:tcb}) & \texttt{YoungCornerSort.zero\_one\_principle} \\
 \Cref{thm:inst-len} (Exact count) & \texttt{PeriodicMerge.instantiate\_length} \\
 \Cref{thm:pad} (Constant padding) & \texttt{PeriodicMerge.doubleSidedPad\_comm}, \texttt{doubleSidedPad\_sorts} \\
 \Cref{thm:shift-inv} (Shift invariance) & \texttt{PeriodicMerge.validPeriodic\_of\_bounded} \\

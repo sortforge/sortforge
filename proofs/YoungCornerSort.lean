@@ -2099,8 +2099,74 @@ theorem exists_young16_1719 :
   · simp only [net, List.length_append, mapCopies_length, m8YoungGates_length, young4Gates_length]
   · exact young16_sorts_aux M hY v hv
 
+/-- Compare-exchange gate `(a, b)` on an arbitrary type `α` with total preorder `le`. -/
+def applyCEGen {α : Type} (le : α → α → Bool) (a b : Nat) (v : Nat → α) : Nat → α :=
+  fun w =>
+    if w = a then (if le (v a) (v b) then v a else v b)
+    else if w = b then (if le (v a) (v b) then v b else v a)
+    else v w
+
+/-- Sequential evaluation of a comparator network on an arbitrary type `α`. -/
+def applyCEsGen {α : Type} (le : α → α → Bool) : List (Nat × Nat) → (Nat → α) → (Nat → α)
+  | [], v => v
+  | (a, b) :: rest, v => applyCEsGen le rest (applyCEGen le a b v)
+
+private theorem applyCEGen_threshold {α : Type} (le : α → α → Bool)
+    (htotal : ∀ x y, le x y = true ∨ le y x = true)
+    (htrans : ∀ x y z, le x y = true → le y z = true → le x z = true)
+    (t : α) (a b : Nat) (v : Nat → α) (w : Nat) :
+    (!le (applyCEGen le a b v w) t) = applyCE a b (fun k => !le (v k) t) w := by
+  unfold applyCEGen applyCE
+  split
+  · cases h : le (v a) (v b)
+    · have hba : le (v b) (v a) = true := (htotal (v a) (v b)).resolve_left (by simp [h])
+      cases hbt : le (v b) t <;> cases hat : le (v a) t <;> simp_all
+      exact absurd (htrans _ _ _ hba hat) (by simp [hbt])
+    · cases hat : le (v a) t <;> cases hbt : le (v b) t <;> simp_all
+      exact absurd (htrans _ _ _ h hbt) (by simp [hat])
+  · split
+    · cases h : le (v a) (v b)
+      · have hba : le (v b) (v a) = true := (htotal (v a) (v b)).resolve_left (by simp [h])
+        cases hat : le (v a) t <;> cases hbt : le (v b) t <;> simp_all
+        exact absurd (htrans _ _ _ hba hat) (by simp [hbt])
+      · cases hbt : le (v b) t <;> cases hat : le (v a) t <;> simp_all
+        exact absurd (htrans _ _ _ h hbt) (by simp [hat])
+    · rfl
+
+private theorem applyCEsGen_threshold {α : Type} (le : α → α → Bool)
+    (htotal : ∀ x y, le x y = true ∨ le y x = true)
+    (htrans : ∀ x y z, le x y = true → le y z = true → le x z = true)
+    (t : α) (net : List (Nat × Nat)) (v : Nat → α) (w : Nat) :
+    (!le (applyCEsGen le net v w) t) = applyCEs net (fun k => !le (v k) t) w := by
+  induction net generalizing v with
+  | nil => rfl
+  | cons g rest ih =>
+    rcases g with ⟨a, b⟩
+    simp only [applyCEsGen, applyCEs]
+    rw [ih (applyCEGen le a b v)]
+    exact congrArg (fun f => applyCEs rest f w) (funext fun k => applyCEGen_threshold le htotal htrans t a b v k)
+
+/-- Knuth's Zero-One Principle: every Boolean sorting network (`IsSortingNet N net`) sorts
+    arbitrary sequences `v : Nat → α` under any total preorder `le : α → α → Bool`. -/
+theorem zero_one_principle {α : Type} (le : α → α → Bool)
+    (htotal : ∀ x y, le x y = true ∨ le y x = true)
+    (htrans : ∀ x y z, le x y = true → le y z = true → le x z = true)
+    (N : Nat) (net : List (Nat × Nat)) (hnet : IsSortingNet N net) (v : Nat → α) :
+    ∀ i j, i ≤ j → j < N → le (applyCEsGen le net v i) (applyCEsGen le net v j) = true := by
+  intro i j hij hj
+  let t := applyCEsGen le net v j
+  cases h : le (applyCEsGen le net v i) t
+  · have hi : applyCEs net (fun k => !le (v k) t) i = true := by
+      rw [← applyCEsGen_threshold le htotal htrans t net v i, h]; rfl
+    have hj_t := hnet.2 (fun k => !le (v k) t) i j hij hj hi
+    rw [← applyCEsGen_threshold le htotal htrans t net v j] at hj_t
+    have hrefl : le t t = true := (htotal t t).elim id id
+    simp [t, hrefl] at hj_t
+  · rfl
+
 end
 
+#print axioms zero_one_principle
 #print axioms exists_sort16_60
 #print axioms exists_m16_16_2679
 #print axioms exists_sort256_3639
