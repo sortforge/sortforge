@@ -1,0 +1,240 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathlib-initiative/formalization.yaml/main/schema/formalization.schema.json
+version: "v0.4"
+
+project:
+  name: "QuantileAndRefVBarriers: Hot-Fringe Saturation, Oblivious K-Quantile Merge Replication, and Multi-Cycle Oracle REF-V Impossibility Theorems"
+  description: >-
+    Pure core Lean 4.35.0 formalization (zero external dependencies, zero sorry, zero
+    native_decide) proving 20 strategy-closing impossibility, replication-tax, soundness,
+    and sharpness theorems for comparator sorting networks across three families:
+    (1) Narrow-Pipe Hot-Fringe Saturation & Ergodic 1/3 Non-Alignment
+    (hotFringe_narrowPipe_saturation_barrier, hotFringe_rightFringe_saturation_barrier,
+    hotFringe_multiRound_saturation_barrier, dyadic_third_ergodic_nonalignment,
+    qpyramid_third_cut_fringe_overflow): any block-local + narrow-pipe network
+    pre ++ cross ++ post on 2*m wires whose cross-block phase touches at most f wires in
+    A = [0, m) (or B = [m, 2*m)) moves at most f ones out of A and at most f zeros out of B
+    regardless of degree or depth (and at most sum f_i across r iterated HotPer rounds);
+    moreover, the non-dyadic cut z = 2^r / 3 tracks an exact period-2 orbit
+    {m_j / 3, (2 * m_j) / 3} across all dyadic scales m_j = 2^(r - j) >= 4, forcing
+    >= m_j / 12 + 1 stray ones inside A whenever 4 * f <= m_j;
+    (2) Oblivious K-Quantile Block-Merge Omega(log2 K) Replication Tax
+    (quantile_lift_gate_count_lower_bound, quantile_lift_finalLayer_unattenuated_barrier,
+    quantile_lift_logK_replication_barrier, oddEven_quantile_lift_barrier,
+    bitonic_quantile_lift_barrier): lifting any generalized Merge(2^t, 2^t) bucket template
+    by sub-bucket bipartite halvers of size >= d * b incurs both Floyd and full MPT-rate
+    Omega(d * (2*K*b) * log2 K) comparator cost, while any matching-first prefix + disjoint
+    final-layer lift leaves >= b / (d + 1) unattenuated strays on a valid K-quantile-graded
+    input on both halves (explicitly instantiated for Batcher Odd-Even and Bitonic Merge for
+    all t >= 1), preventing d from shrinking with K and forcing Omega((b / s_target) * log2 K)
+    CEs/wire unconditionally; and
+    (3) Multi-Cycle r-Pass Oracle REF-V / Iterated V-Cycle Horizon Barriers & Forward QCONE-DP
+    (hasRightZeroLossLe_of_crossCutGateCount, hasRightZeroLossLe_of_touchesRightOnlyIn,
+    oracle_rCycle_vcycle_capacity_barrier, oracle_rCycle_list_capacity_barrier,
+    oracle_rCycle_vcycle_topGap_barrier, oracle_rCycle_vcycle_monotone_barrier,
+    twoCycle_mirrorFold_oracle_sorts, qcone_dp_sound, qcone_dp_dirty_span_barrier,
+    multiCycle_qcone_depth_horizon): generalizes the single-cycle oracle V-cycle barrier to r >= 1
+    iterated cycles with exact half-sorting oracles S_L + S_R at every cycle under either bounded
+    total inter-cycle right-zero loss C_seam or full-width anti-mirror-fold top-gap bridges
+    (including all forward-shifted cross-cut bridges), establishes strict necessity of those
+    hypotheses via the r = 2 MirrorFold exact oracle sorter, and proves exact soundness and
+    the 2^(r * D_cyc) multi-cycle depth horizon of forward QCONE-DP.
+  authors:
+    - name: "Anton Totomanov"
+      github: "totomanov"
+      orcid: "0009-0006-9055-602X"
+  license: "MIT"
+  responsible_maintainers:
+    - name: "Anton Totomanov"
+      github: "totomanov"
+      orcid: "0009-0006-9055-602X"
+
+classification:
+  arxiv:
+    - "cs.DS"
+    - "cs.CC"
+    - "math.CO"
+  msc2020:
+    - "68P10"
+    - "68Q17"
+    - "68R05"
+
+sources:
+  - title: "SortForge: Hot-Fringe Saturation, K-Quantile Merge Replication, and Multi-Cycle Oracle V-Cycle Impossibility Theorems"
+    authors:
+      - name: "Anton Totomanov"
+        github: "totomanov"
+        orcid: "0009-0006-9055-602X"
+    type: "original-proof"
+    location: "https://github.com/totomanov/sortforge"
+    relationship: "other"
+    license: "MIT"
+    note: >-
+      Original adversarial impossibility proofs and pure core Lean 4.35.0 formalization in the
+      SortForge repository (proofs/QuantileAndRefVBarriers.lean, privately importing sibling
+      modules HalverCore and MergeAndSeamBarriers).
+  - title: "The Optimal Size of a Merging Network"
+    authors:
+      - "Peter Bro Miltersen"
+      - "Mike Paterson"
+      - "Jun Tarui"
+    id: "https://doi.org/10.1145/235809.235813"
+    type: "paper"
+    relationship: "background"
+    note: "Journal of the ACM 43(4) (1996), pp. 585-608; asymptotic M * log2 M lower bound for comparator merging networks."
+  - title: "Sorting Networks and Their Applications"
+    authors:
+      - "Kenneth E. Batcher"
+    id: "https://doi.org/10.1145/1468075.1468121"
+    type: "paper"
+    relationship: "background"
+    note: "AFIPS Spring Joint Computer Conference (1968), pp. 307-314; odd-even and bitonic merging networks."
+  - title: "The Art of Computer Programming, Volume 3: Sorting and Searching"
+    authors:
+      - "Donald E. Knuth"
+    type: "book"
+    relationship: "background"
+    note: "2nd edition, Section 5.3.4 (Networks for Sorting); zero-one principle and Floyd's merging lower bound."
+
+related_formalizations: []
+
+status:
+  scope: >-
+    Complete zero-sorry, zero-external-dependency formalization of all 20 headline theorems
+    in proofs/QuantileAndRefVBarriers.lean (privately importing sibling modules HalverCore
+    and MergeAndSeamBarriers), matched against
+    proofs/palomar/QuantileAndRefVBarriers/Challenge.lean via
+    proofs/palomar/QuantileAndRefVBarriers/comparator.json under leanprover/lean4:v4.35.0
+    with standard axioms only.
+  sorry_count: 0
+  sorry_in_definitions: 0
+  axioms:
+    - "propext"
+    - "Quot.sound"
+    - "Classical.choice"
+
+automation:
+  methods:
+    - method: "agent"
+      framework: "Antigravity"
+      tool_setup: >-
+        Human-directed mathematical discovery and Lean 4 formalization using Antigravity
+        agents and Lean 4.35.0 compiler feedback (pure core Lean, zero external dependencies).
+      prompting_notes: >-
+        The human author directed the strategy-closing impossibility campaign covering narrow-pipe
+        hot-fringe architectures, oblivious K-quantile block-mergers, and multi-cycle oracle
+        V-cycles with forward QCONE-DP. AI agents assisted with proving and refactoring the
+        Lean 4 formalization, Challenge.lean, and formalization.yaml metadata.
+
+review:
+  status: "self-assessed"
+  reviewers:
+    - "Anton Totomanov"
+  notes: >-
+    Verified full lake build SortforgeProofs PalomarChallenges under Lean 4.35.0 with zero
+    warnings on proofs/QuantileAndRefVBarriers.lean, definitional signature equivalence against
+    proofs/palomar/QuantileAndRefVBarriers/Challenge.lean, and clean #print axioms output
+    (standard axioms only). No independent external human peer review has been conducted yet.
+
+alignment:
+  namespace: "QuantileAndRefVBarriers"
+  statements:
+    - source: "Narrow-Pipe Hot-Fringe Saturation Barrier (Left Fringe)"
+      lean: "QuantileAndRefVBarriers.hotFringe_narrowPipe_saturation_barrier"
+      module: "QuantileAndRefVBarriers"
+      status: "proved"
+      note: "Any block-local + narrow-pipe network pre ++ cross ++ post whose cross phase touches A = [0, m) only inside a fringe F_A of size <= f leaves >= k - f ones in A and >= z_B - f zeros in B, independent of d_hot and depth."
+    - source: "Narrow-Pipe Hot-Fringe Saturation Barrier (Right Fringe)"
+      lean: "QuantileAndRefVBarriers.hotFringe_rightFringe_saturation_barrier"
+      module: "QuantileAndRefVBarriers"
+      status: "proved"
+      note: "Dual narrow-pipe saturation theorem for a right hot fringe F_B of size <= f inside B = [m, 2*m)."
+    - source: "Iterated Multi-Round HotPer Capacity Barrier"
+      lean: "QuantileAndRefVBarriers.hotFringe_multiRound_saturation_barrier"
+      module: "QuantileAndRefVBarriers"
+      status: "proved"
+      note: "Composing r alternating rounds with fringe capacities f_1, ..., f_r moves at most sum f_i ones out of A and zeros out of B."
+    - source: "Ergodic 1/3 Non-Alignment Across All Dyadic Scales"
+      lean: "QuantileAndRefVBarriers.dyadic_third_ergodic_nonalignment"
+      module: "QuantileAndRefVBarriers"
+      status: "proved"
+      note: "Proves that z = 2^r / 3 satisfies the exact period-2 orbit {m/3, 2*m/3}, lies in [m/4, 3*m/4], forces m + 1 <= 3*(m - z % m), and strictly alternates across consecutive scales m_j = 2^(r - j) >= 4."
+    - source: "QPyramid Ergodic Third-Cut Fringe Overflow Corollary"
+      lean: "QuantileAndRefVBarriers.qpyramid_third_cut_fringe_overflow"
+      module: "QuantileAndRefVBarriers"
+      status: "proved"
+      note: "For every scale m = 2^(r - j) >= 4 and fringe width 4*f <= m, any narrow-pipe hot-fringe network leaves >= m / 12 + 1 stray ones in A on the canonical 1/3-cut input and fails to sort."
+    - source: "Oblivious K-Quantile Lift Gate-Count Lower Bound"
+      lean: "QuantileAndRefVBarriers.quantile_lift_gate_count_lower_bound"
+      module: "QuantileAndRefVBarriers"
+      status: "proved"
+      note: "Lifting any generalized Merge(2^t, 2^t) template by halvers of size >= d*b incurs both Floyd and full MPT-rate Omega(d * (2*K*b) * log2 K) comparator cost."
+    - source: "Unattenuated Final-Layer Strays on Oblivious K-Quantile Block-Mergers"
+      lean: "QuantileAndRefVBarriers.quantile_lift_finalLayer_unattenuated_barrier"
+      module: "QuantileAndRefVBarriers"
+      status: "proved"
+      note: "Any matching-first prefix + disjoint final-layer K-quantile lift with non-colliding transition buckets (zA, zB) leaves >= b / (d + 1) strays on both sides of cut (zA + zB + 1)*b on a valid K-quantile-graded input."
+    - source: "Unconditional Omega(log2 K) Replication Tax Barrier"
+      lean: "QuantileAndRefVBarriers.quantile_lift_logK_replication_barrier"
+      module: "QuantileAndRefVBarriers"
+      status: "proved"
+      note: "Keeping strays < s_target forces b / s_target <= d independent of K, locking total gate cost into Omega((b / s_target) * (2*K*b) * log2 K)."
+    - source: "Explicit Batcher Odd-Even K-Quantile Closure (FQ-OE)"
+      lean: "QuantileAndRefVBarriers.oddEven_quantile_lift_barrier"
+      module: "QuantileAndRefVBarriers"
+      status: "proved"
+      note: "Instantiates the gate-count lower bound d_min * b * (t * 2^t + 1) and unattenuated >= b / (d + 1) final-layer strays at cut z = 2*b for Batcher Odd-Even Merge for all t >= 1."
+    - source: "Explicit Batcher Bitonic K-Quantile Closure (FQ-Bit)"
+      lean: "QuantileAndRefVBarriers.bitonic_quantile_lift_barrier"
+      module: "QuantileAndRefVBarriers"
+      status: "proved"
+      note: "Instantiates the gate-count lower bound d_min * b * ((t + 1) * 2^t) and unattenuated >= b / (d + 1) final-layer strays at cut z = b for Batcher Bitonic Merge for all t >= 1."
+    - source: "Cross-Cut Gate Count Right-Zero Loss Bound"
+      lean: "QuantileAndRefVBarriers.hasRightZeroLossLe_of_crossCutGateCount"
+      module: "QuantileAndRefVBarriers"
+      status: "proved"
+      note: "Every standard network W on 2*M wires loses at most crossCutGateCount M W zeros from R = [M, 2*M)."
+    - source: "Right Hot-Fringe Right-Zero Loss Bound"
+      lean: "QuantileAndRefVBarriers.hasRightZeroLossLe_of_touchesRightOnlyIn"
+      module: "QuantileAndRefVBarriers"
+      status: "proved"
+      note: "Every narrow-pipe inter-cycle bridge touching R only inside a fringe F_B of size <= c loses at most c zeros from R."
+    - source: "Multi-Cycle r-Pass Oracle V-Cycle Capacity Barrier"
+      lean: "QuantileAndRefVBarriers.oracle_rCycle_vcycle_capacity_barrier"
+      module: "QuantileAndRefVBarriers"
+      status: "proved"
+      note: "Generalizes oracle_vcycle_barrier to r >= 1 iterated exact-oracle V-cycles with total inter-cycle right-zero loss C_seam and depth-D_U final up-sweep, leaving dirty span >= (M - (d + 1)*(C_seam + 1)) / 2^D_U - C_seam + 1."
+    - source: "Explicit List-of-Cycles r-Pass Oracle V-Cycle Barrier"
+      lean: "QuantileAndRefVBarriers.oracle_rCycle_list_capacity_barrier"
+      module: "QuantileAndRefVBarriers"
+      status: "proved"
+      note: "Direct wrapper of oracle_rCycle_vcycle_capacity_barrier for applyOracleVCycles M (c1 :: cs) using crossCutGateCount on each bridge."
+    - source: "Full-Width Top-Gap r-Cycle Oracle V-Cycle Barrier"
+      lean: "QuantileAndRefVBarriers.oracle_rCycle_vcycle_topGap_barrier"
+      module: "QuantileAndRefVBarriers"
+      status: "proved"
+      note: "Even with arbitrary-depth full-width inter-cycle bridges, avoiding direct anti-diagonal edges (a, M) with a >= B leaves dirty span >= (M - max d B) / 2^D_U + 1 for every r >= 1."
+    - source: "Monotone / Forward-Shift r-Cycle Oracle V-Cycle Corollary"
+      lean: "QuantileAndRefVBarriers.oracle_rCycle_vcycle_monotone_barrier"
+      module: "QuantileAndRefVBarriers"
+      status: "proved"
+      note: "Specializes the full-width top-gap barrier to forward-shifted cross-cut bridges (a + M <= b) with B = 1."
+    - source: "Sharpness Separation: 2-Cycle Mirror-Fold Oracle Sorter"
+      lean: "QuantileAndRefVBarriers.twoCycle_mirrorFold_oracle_sorts"
+      module: "QuantileAndRefVBarriers"
+      status: "proved"
+      note: "Proves that r = 2 exact oracle V-cycles with a single depth-1 foldedLayer M sort every Boolean input on 2*M wires, showing both capacity and top-gap hypotheses are necessary for r >= 2."
+    - source: "Exact Soundness of Forward QCONE-DP"
+      lean: "QuantileAndRefVBarriers.qcone_dp_sound"
+      module: "QuantileAndRefVBarriers"
+      status: "proved"
+      note: "For any standard network net on N wires, prefix q <= N, and wire w < N, constructs a Boolean input with [0, q) all false, <= qconeRun net (qconeInit q) w zeros in [q, N), and output false at w."
+    - source: "Forward QCONE-DP Dirty-Span Impossibility Theorem"
+      lean: "QuantileAndRefVBarriers.qcone_dp_dirty_span_barrier"
+      module: "QuantileAndRefVBarriers"
+      status: "proved"
+      note: "Turns any forward QCONE-DP gap q + qconeRun net (qconeInit q) w + S <= w + 1 into a certified dirty span >= S and non-sortedness."
+    - source: "Multi-Cycle r-Pass QCONE-DP Depth Horizon Barrier"
+      lean: "QuantileAndRefVBarriers.multiCycle_qcone_depth_horizon"
+      module: "QuantileAndRefVBarriers"
+      status: "proved"
+      note: "Proves any r-cycle layered disjoint-matching network of per-cycle depth <= D_cyc fails with dirty span >= S whenever 2^(r * D_cyc) + S <= N."

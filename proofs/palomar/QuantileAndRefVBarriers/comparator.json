@@ -1,0 +1,32 @@
+{
+  "challenge_module": "QuantileAndRefVBarriers.Challenge",
+  "solution_module": "QuantileAndRefVBarriers",
+  "theorem_names": [
+    "QuantileAndRefVBarriers.hotFringe_narrowPipe_saturation_barrier",
+    "QuantileAndRefVBarriers.hotFringe_rightFringe_saturation_barrier",
+    "QuantileAndRefVBarriers.hotFringe_multiRound_saturation_barrier",
+    "QuantileAndRefVBarriers.dyadic_third_ergodic_nonalignment",
+    "QuantileAndRefVBarriers.qpyramid_third_cut_fringe_overflow",
+    "QuantileAndRefVBarriers.quantile_lift_gate_count_lower_bound",
+    "QuantileAndRefVBarriers.quantile_lift_finalLayer_unattenuated_barrier",
+    "QuantileAndRefVBarriers.quantile_lift_logK_replication_barrier",
+    "QuantileAndRefVBarriers.oddEven_quantile_lift_barrier",
+    "QuantileAndRefVBarriers.bitonic_quantile_lift_barrier",
+    "QuantileAndRefVBarriers.hasRightZeroLossLe_of_crossCutGateCount",
+    "QuantileAndRefVBarriers.hasRightZeroLossLe_of_touchesRightOnlyIn",
+    "QuantileAndRefVBarriers.oracle_rCycle_vcycle_capacity_barrier",
+    "QuantileAndRefVBarriers.oracle_rCycle_list_capacity_barrier",
+    "QuantileAndRefVBarriers.oracle_rCycle_vcycle_topGap_barrier",
+    "QuantileAndRefVBarriers.oracle_rCycle_vcycle_monotone_barrier",
+    "QuantileAndRefVBarriers.twoCycle_mirrorFold_oracle_sorts",
+    "QuantileAndRefVBarriers.qcone_dp_sound",
+    "QuantileAndRefVBarriers.qcone_dp_dirty_span_barrier",
+    "QuantileAndRefVBarriers.multiCycle_qcone_depth_horizon"
+  ],
+  "definition_names": [],
+  "permitted_axioms": [
+    "propext",
+    "Quot.sound",
+    "Classical.choice"
+  ]
+}
