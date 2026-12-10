@@ -1,0 +1,15 @@
+{
+  "challenge_module": "SubQuadraticSort.Challenge",
+  "solution_module": "SubQuadraticSort",
+  "theorem_names": [
+    "SubQuadraticSort.exists_unconditional_nlogn_sort",
+    "SubQuadraticSort.exists_unconditional_beats_quarter_nlog2sq",
+    "SubQuadraticSort.exists_ramanujan_nlogn_sort"
+  ],
+  "definition_names": [],
+  "permitted_axioms": [
+    "propext",
+    "Quot.sound",
+    "Classical.choice"
+  ]
+}

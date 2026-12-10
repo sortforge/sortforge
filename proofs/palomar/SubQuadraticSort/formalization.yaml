@@ -1,0 +1,95 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathlib-initiative/formalization.yaml/main/schema/formalization.schema.json
+version: "v0.4"
+
+project:
+  name: "SubQuadraticSort: Positive All-N O(N log2 N) Sorting Network Records (64.65 Unconditional, 3499/21 Ramanujan)"
+  description: >-
+    Pure core Lean 4.35.0 formalization (zero external dependencies, zero sorry, zero
+    native_decide, standard axioms [propext, Classical.choice, Quot.sound] only) proving
+    concrete all-2^m O(N log2 N) comparator-count upper bounds for Boolean sorting networks
+    via Period-R Zig-Zag + Zoom recursion, asymmetric Chernoff-Pinsker AttRec_2 cores, and
+    exact division-free Tanner spectral certificates. Every sorting network is formalized as
+    a finite list of standard compare-exchange gates (a, b) with 0 <= a < b < N acting on
+    Boolean wire arrays (Nat -> Bool), guaranteeing sorted output on all 2^N Boolean inputs.
+    Establishes:
+    (1) Unconditional all-m sorting network on N = 2^m wires with <= 64.65 N log2 N
+    comparators (exists_unconditional_nlogn_sort: 2000 * |net| <= 129300 * m * 2^m, C0 = 0),
+    built from the CHmix5-R5-ZZ 5-stage asymmetric AttRec_2 wrap + Period-5 Zig-Zag-Zoom
+    schedule using pure-Nat probabilistic-method Chernoff-Pinsker halver existence (zero
+    unproven halver hypotheses);
+    (2) Unconditional strict < 0.25 N (log2 N)^2 crossover for all m >= 256
+    (exists_unconditional_beats_quarter_nlog2sq: 4 * |net| < m^2 * 2^m); and
+    (3) Balanced even-degree Ramanujan halver family bound <= 3499/21 ~= 166.62 N log2 N
+    (exists_ramanujan_nlogn_sort: 21 * |net| <= 3499 * m * 2^m) via the RamEvS-R3-4SW
+    Period-3 schedule and AttRec_2 spectral certificate.
+  authors:
+    - name: "Anton Totomanov"
+      github: "totomanov"
+      orcid: "0009-0006-9055-602X"
+  license: "MIT"
+  responsible_maintainers:
+    - name: "Anton Totomanov"
+      github: "totomanov"
+      orcid: "0009-0006-9055-602X"
+
+classification:
+  arxiv:
+    - "cs.DS"
+    - "math.CO"
+    - "cs.DM"
+  msc2020:
+    - "68P10"
+    - "68R05"
+    - "05C48"
+
+sources:
+  - title: "SortForge: Positive All-N O(N log2 N) Sorting Networks in Pure Core Lean 4"
+    authors:
+      - "Anton Totomanov"
+    type: "original-proof"
+    location: "https://github.com/totomanov/sortforge"
+    relationship: "other"
+    license: "MIT"
+    note: >-
+      Original Period-R Zig-Zag-Zoom + asymmetric AttRec_2 construction and machine-checked
+      proof in proofs/SubQuadraticSort*.lean in the SortForge repository.
+  - title: "An O(n log n) Sorting Network"
+    authors:
+      - "Miklos Ajtai"
+      - "Janos Komlos"
+      - "Endre Szemeredi"
+    type: "paper"
+    relationship: "background"
+    note: "STOC 1983, pp. 1-9; first O(N log N) sorting network."
+  - title: "Improved Sorting Networks with O(log N) Depth"
+    authors:
+      - "Michael S. Paterson"
+    type: "paper"
+    relationship: "background"
+    note: "Algorithmica 5 (1990), 75-92."
+  - title: "A Simpler Construction of Optimal-Depth Sorting Networks"
+    authors:
+      - "Joel Seiferas"
+    type: "paper"
+    relationship: "background"
+    note: "Algorithmica 53 (2009), 300-309."
+  - title: "Zig-Zag Sort: A Simple Deterministic Data-Oblivious Sorting Algorithm Running in O(n log n) Time"
+    authors:
+      - "Michael T. Goodrich"
+    type: "paper"
+    relationship: "background"
+    note: "STOC 2014, pp. 684-693."
+
+related_formalizations:
+  - id: "PALOMAR-2026-12-09-000024"
+    relationship: "builds-on"
+    note: >-
+      Reuses WindowFinisher.final_zigzag_finisher_sorts and HalverCore primitives inside the
+      internal proof modules SubQuadraticSortBase..SubQuadraticSortCore.
+
+status:
+  scope: >-
+    Complete zero-sorry, zero-external-dependency formalization of all 3 headline theorems in
+    proofs/SubQuadraticSort.lean (privately importing SubQuadraticSortCore), matched against
+    the zero-import trusted statement surface proofs/palomar/SubQuadraticSort/Challenge.lean
+    and verified by Lean 4.35.0 leanchecker.
