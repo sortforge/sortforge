@@ -53,9 +53,7 @@ classification:
 sources:
   - title: "SortForge: Unifying Structural Impossibility Capstone for Comparator Sorting Networks"
     authors:
-      - name: "Anton Totomanov"
-        github: "totomanov"
-        orcid: "0009-0006-9055-602X"
+      - "Anton Totomanov"
     type: "original-proof"
     location: "https://github.com/totomanov/sortforge"
     relationship: "other"
@@ -64,7 +62,11 @@ sources:
       Original unifying capstone formalization in proofs/ImpossibilityMeta.lean (privately
       importing sibling modules HalverCore, PassAndVCycleBarriers, MergeAndSeamBarriers, and
       QuantileAndRefVBarriers) paired with the standalone zero-import Palomar specification
-      proofs/palomar/ImpossibilityMeta/Challenge.lean.
+      proofs/palomar/ImpossibilityMeta/Challenge.lean. Establishes the cut-flux composition
+      framework, multi-round narrow-pipe hot-fringe and ergodic 1/3 QPyramid overflow bounds,
+      multi-cycle r-pass oracle V-cycle barriers, bipartite pre-halving quadratic walls,
+      horizon-3 unordered seam cliffs, oblivious K-quantile block-merge replication walls,
+      and exact escape-corridor sharpness separations.
   - title: "The Optimal Size of a Merging Network"
     authors:
       - "Peter Bro Miltersen"
@@ -123,11 +125,12 @@ review:
   reviewers:
     - "Anton Totomanov"
   notes: >-
-    Verified lake build ImpossibilityMeta ImpossibilityMeta.Challenge under Lean 4.35.0 with zero
-    warnings on proofs/ImpossibilityMeta.lean, byte-for-byte public signature and definition
-    correspondence against proofs/palomar/ImpossibilityMeta/Challenge.lean, and clean #print
-    axioms output (standard axioms only). No independent external human peer review has been
-    conducted yet.
+    The author reviewed all definitions and all 9 theorem statements in
+    proofs/palomar/ImpossibilityMeta/Challenge.lean, verified verbatim correspondence with
+    proofs/ImpossibilityMeta.lean, checked lake comparator --paranoid locally (Lean paranoid
+    kernel, lean4lean, nanoda, con-leche, con-ron, and Lean default kernel), and audited
+    #print axioms output under Lean 4.35.0 (standard axioms only). No independent external
+    human peer review has been conducted yet.
 
 alignment:
   namespace: "ImpossibilityMeta"
