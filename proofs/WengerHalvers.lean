@@ -57,7 +57,8 @@ def matchingLayer (m : Nat) (π : Nat → Nat) : List (Nat × Nat) :=
 def IsMatchingFirstBipartite (m : Nat) (net : List (Nat × Nat)) : Prop :=
   IsBipartiteNet m net ∧ ∃ π suff, IsPerm m π ∧ net = matchingLayer m π ++ suff
 
-/-- Certified two-sided matching-first bipartite halver on `2 * m` wires of degree at most `deg`. -/
+/-- Certified two-sided matching-first bipartite halver on `2 * m` wires with an initial perfect
+    matching and total comparator budget at most `deg * m`. -/
 def IsCertifiedHalver (m deg : Nat) (sBound : Nat → Nat → Nat) (net : List (Nat × Nat)) : Prop :=
   IsMatchingFirstBipartite m net ∧
   net.length ≤ deg * m ∧
@@ -115,7 +116,8 @@ def wengerPolyPack {r : Nat} (F : BinaryField r) (a u : Nat) : Nat → Nat
   | 0 => a
   | k + 1 => wengerPolyPack F a u k + F.mul a (F.fpow u (k + 1)) * 2 ^ (r * (k + 1))
 
-/-- `t`-bit `F₂`-linear projection of `x ∈ GF(2^r)`. -/
+/-- Bit-packed `t`-bit projection of `x ∈ GF(2^r)` (an `F₂`-linear projection for `t ≤ r`,
+    where each `2^j` lies in the field carrier `{0, …, 2^r - 1}`). -/
 def projBits {r : Nat} (F : BinaryField r) : Nat → Nat → Nat
   | 0, _ => 0
   | j + 1, x => projBits F j x + (if bit0 (F.mul (2 ^ j) x) then 1 else 0) * 2 ^ j
@@ -134,7 +136,8 @@ def wengerMu (m t : Nat) : Nat := if t = 0 then m else m + 1
 def wengerPerm {r : Nat} (F : BinaryField r) (m t c p : Nat) : Nat :=
   p ^^^ wengerOffset F m t c (coord r p 0)
 
-/-- Explicit `2^r`-regular matching-first Wenger halver `W'_{m,t}(2^r)` on `2 * 2^(r*(m+1)+t)` wires. -/
+/-- Explicit matching-first Wenger halver `W'_{m,t}(2^r)` on `2 * 2^(r*(m+1)+t)` wires formed by
+    concatenating `2^r` perfect matching layers (total size `2^r * wengerHalfSize r m t`). -/
 def wengerNet {r : Nat} (F : BinaryField r) (m t : Nat) : List (Nat × Nat) :=
   (List.range (2 ^ r)).flatMap fun c => matchingLayer (wengerHalfSize r m t) (wengerPerm F m t c)
 
@@ -181,18 +184,21 @@ def pinskerTerm (m d s t : Nat) : Nat :=
     choose m t * choose t s * (fallFact t s * fact (m - s)) ^ (d - 1)
   else 0
 
-/-- Exact finite-counting union-bound sufficient condition for a matching-first `d`-regular halver. -/
+/-- Exact finite-counting union-bound sufficient condition for a matching-first halver with
+    total comparator budget at most `d * m`. -/
 def PinskerExactCond (m d : Nat) (sBound : Nat → Nat → Nat) : Prop :=
   2 * sumFin m (fun i => pinskerTerm m d (i + 1) (maxBadT m (sBound m) (i + 1))) < (fact m) ^ (d - 1)
 
-/-- Binomial sufficient condition for a matching-first `d`-regular halver on `2 * m` wires. -/
+/-- Binomial sufficient condition for a matching-first halver on `2 * m` wires with total
+    comparator budget at most `d * m`. -/
 def PinskerBinomCond (m d : Nat) (sBound : Nat → Nat → Nat) : Prop :=
   ∀ s, 1 ≤ s → s ≤ m →
     let t := maxBadT m (sBound m) s
     s ≤ t → s + t ≤ m →
       m * choose m t * (choose t s) ^ d < (choose m s) ^ (d - 1)
 
-/-- Pure-`Nat` binary-entropy sufficient condition for a matching-first `d`-regular halver. -/
+/-- Pure-`Nat` binary-entropy sufficient condition (used with `d ≥ 2`) for a matching-first halver
+    with total comparator budget at most `d * m`. -/
 def PinskerEntropyCond (m d : Nat) (sBound : Nat → Nat → Nat) : Prop :=
   ∀ s, 1 ≤ s → s ≤ m →
     let t := maxBadT m (sBound m) s

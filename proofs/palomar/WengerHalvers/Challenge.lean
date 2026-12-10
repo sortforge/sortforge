@@ -53,7 +53,8 @@ def matchingLayer (m : Nat) (π : Nat → Nat) : List (Nat × Nat) :=
 def IsMatchingFirstBipartite (m : Nat) (net : List (Nat × Nat)) : Prop :=
   IsBipartiteNet m net ∧ ∃ π suff, IsPerm m π ∧ net = matchingLayer m π ++ suff
 
-/-- Certified two-sided matching-first bipartite halver on `2 * m` wires of degree at most `deg`. -/
+/-- Certified two-sided matching-first bipartite halver on `2 * m` wires with an initial perfect
+    matching and total comparator budget at most `deg * m`. -/
 def IsCertifiedHalver (m deg : Nat) (sBound : Nat → Nat → Nat) (net : List (Nat × Nat)) : Prop :=
   IsMatchingFirstBipartite m net ∧
   net.length ≤ deg * m ∧
@@ -111,7 +112,8 @@ def wengerPolyPack {r : Nat} (F : BinaryField r) (a u : Nat) : Nat → Nat
   | 0 => a
   | k + 1 => wengerPolyPack F a u k + F.mul a (F.fpow u (k + 1)) * 2 ^ (r * (k + 1))
 
-/-- `t`-bit `F₂`-linear projection of `x ∈ GF(2^r)`. -/
+/-- Bit-packed `t`-bit projection of `x ∈ GF(2^r)` (an `F₂`-linear projection for `t ≤ r`,
+    where each `2^j` lies in the field carrier `{0, …, 2^r - 1}`). -/
 def projBits {r : Nat} (F : BinaryField r) : Nat → Nat → Nat
   | 0, _ => 0
   | j + 1, x => projBits F j x + (if bit0 (F.mul (2 ^ j) x) then 1 else 0) * 2 ^ j
@@ -130,7 +132,8 @@ def wengerMu (m t : Nat) : Nat := if t = 0 then m else m + 1
 def wengerPerm {r : Nat} (F : BinaryField r) (m t c p : Nat) : Nat :=
   p ^^^ wengerOffset F m t c (coord r p 0)
 
-/-- Explicit `2^r`-regular matching-first Wenger halver `W'_{m,t}(2^r)` on `2 * 2^(r*(m+1)+t)` wires. -/
+/-- Explicit matching-first Wenger halver `W'_{m,t}(2^r)` on `2 * 2^(r*(m+1)+t)` wires formed by
+    concatenating `2^r` perfect matching layers (total size `2^r * wengerHalfSize r m t`). -/
 def wengerNet {r : Nat} (F : BinaryField r) (m t : Nat) : List (Nat × Nat) :=
   (List.range (2 ^ r)).flatMap fun c => matchingLayer (wengerHalfSize r m t) (wengerPerm F m t c)
 
@@ -177,18 +180,21 @@ def pinskerTerm (m d s t : Nat) : Nat :=
     choose m t * choose t s * (fallFact t s * fact (m - s)) ^ (d - 1)
   else 0
 
-/-- Exact finite-counting union-bound sufficient condition for a matching-first `d`-regular halver. -/
+/-- Exact finite-counting union-bound sufficient condition for a matching-first halver with
+    total comparator budget at most `d * m`. -/
 def PinskerExactCond (m d : Nat) (sBound : Nat → Nat → Nat) : Prop :=
   2 * sumFin m (fun i => pinskerTerm m d (i + 1) (maxBadT m (sBound m) (i + 1))) < (fact m) ^ (d - 1)
 
-/-- Binomial sufficient condition for a matching-first `d`-regular halver on `2 * m` wires. -/
+/-- Binomial sufficient condition for a matching-first halver on `2 * m` wires with total
+    comparator budget at most `d * m`. -/
 def PinskerBinomCond (m d : Nat) (sBound : Nat → Nat → Nat) : Prop :=
   ∀ s, 1 ≤ s → s ≤ m →
     let t := maxBadT m (sBound m) s
     s ≤ t → s + t ≤ m →
       m * choose m t * (choose t s) ^ d < (choose m s) ^ (d - 1)
 
-/-- Pure-`Nat` binary-entropy sufficient condition for a matching-first `d`-regular halver. -/
+/-- Pure-`Nat` binary-entropy sufficient condition (used with `d ≥ 2`) for a matching-first halver
+    with total comparator budget at most `d * m`. -/
 def PinskerEntropyCond (m d : Nat) (sBound : Nat → Nat → Nat) : Prop :=
   ∀ s, 1 ≤ s → s ≤ m →
     let t := maxBadT m (sBound m) s
@@ -248,14 +254,17 @@ theorem wengerNet_certified {r : Nat} (F : BinaryField r) {m t : Nat}
     (wengerNet F m t).length = 2 ^ r * wengerHalfSize r m t := by
   sorry
 
-/-- `C₄`-freeness of all projected `m = 1` Wenger halvers `W'_{1,t}(2^r)` (including affine planes `AG(2, 2^r)`). -/
+/-- `C₄`-freeness of all `m = 1` Wenger halvers `W'_{1,t}(2^r)` (for `t = 0`, the incidence graph
+    of affine points and nonvertical affine lines over `GF(2^r)`; for `0 < t ≤ r`, its `F₂`-linear
+    projection; and also covering the unrestricted bit-packed extension `t > r`). -/
 theorem wenger1_c4free {r : Nat} (F : BinaryField r) {t : Nat} :
     IsC4Free (wengerHalfSize r 1 t) (hasEdge (wengerHalfSize r 1 t) (wengerNet F 1 t)) := by
   sorry
 
-/-- Concrete certified power-of-2 Wenger and affine-plane halver instances across 32, 128, 512,
-    1024, 2048, and 8192 wires (`AG(2,4)`, `AG(2,8)`, `AG(2,16)` with `C₄`-freeness, plus
-    `W'_2(4)`, `W'_2(8)`, `W'_{2,1}(8)`, and `W'_2(16)`). -/
+/-- Concrete certified power-of-2 Wenger halver instances across 32, 128, 512, 1024, 2048, and
+    8192 wires (`C₄`-free unprojected `m = 1` incidence graphs of affine points and nonvertical
+    affine lines over `GF(4)`, `GF(8)`, `GF(16)`, plus `W'_2(4)`, `W'_2(8)`, `W'_{2,1}(8)`,
+    and `W'_2(16)`). -/
 theorem exists_concrete_wenger_halvers :
     (∃ net, IsCertifiedHalver 16 4 (wengerStrayBound 4 1) net ∧ net.length = 64 ∧ IsC4Free 16 (hasEdge 16 net)) ∧
     (∃ net, IsCertifiedHalver 64 8 (wengerStrayBound 8 1) net ∧ net.length = 512 ∧ IsC4Free 64 (hasEdge 64 net)) ∧
@@ -266,26 +275,31 @@ theorem exists_concrete_wenger_halvers :
     (∃ net, IsCertifiedHalver 4096 16 (wengerStrayBound 16 2) net ∧ net.length = 65536) := by
   sorry
 
-/-- Unconditional all-`m` matching-first Pinsker halver existence via exact finite counting over
-    `(d - 1)`-tuples of bijections in pure `Nat`. -/
+/-- Unconditional all-`m` (`m ≥ 1`, `d ≥ 1`) existence of a matching-first halver with total
+    comparator budget `≤ d * m` under `PinskerExactCond` (witnessed in the proof by a union of `d`
+    perfect matchings, counting repeated edges toward comparator budget). -/
 theorem exists_pinsker_halver_exact_nat (m d : Nat) (hm : 0 < m) (hd : 1 ≤ d)
     (sBound : Nat → Nat → Nat) (hcond : PinskerExactCond m d sBound) :
     ∃ net : List (Nat × Nat), IsCertifiedHalver m d sBound net := by
   sorry
 
-/-- Unconditional all-`m` matching-first Pinsker halver existence under the binomial criterion. -/
+/-- Unconditional all-`m` (`m ≥ 1`, `d ≥ 1`) existence of a matching-first halver with total
+    comparator budget `≤ d * m` under the binomial criterion `PinskerBinomCond`. -/
 theorem exists_pinsker_halver_nat (m d : Nat) (hm : 0 < m) (hd : 1 ≤ d)
     (sBound : Nat → Nat → Nat) (hcond : PinskerBinomCond m d sBound) :
     ∃ net : List (Nat × Nat), IsCertifiedHalver m d sBound net := by
   sorry
 
-/-- Unconditional all-`m` matching-first Pinsker halver existence under the pure-`Nat` entropy criterion. -/
+/-- Unconditional all-`m` (`m ≥ 1`, `d ≥ 2`) existence of a matching-first halver with total
+    comparator budget `≤ d * m` under the pure-`Nat` entropy criterion `PinskerEntropyCond`. -/
 theorem exists_pinsker_halver_entropy_nat (m d : Nat) (hm : 0 < m) (hd : 2 ≤ d)
     (sBound : Nat → Nat → Nat) (hcond : PinskerEntropyCond m d sBound) :
     ∃ net : List (Nat × Nat), IsCertifiedHalver m d sBound net := by
   sorry
 
-/-- Unconditional all-`m` matching-first linear `ε`-halver (`k / (r + 1)`) existence in pure `Nat`. -/
+/-- Unconditional all-`m` (`m ≥ 1`) existence of a matching-first linear `ε`-halver with stray
+    bound `k / (r + 1)` and total comparator budget `≤ d * m`, under `r ≥ 1`, `d ≥ r + 1`, and
+    the numerical inequality `hconst : 4 * 3^(r + 1) * r * r^(d - 1 - r) ≤ (r + 1)^(d - 1 - r)`. -/
 theorem exists_linear_eps_halver_nat (m r d : Nat) (hm : 0 < m) (hr : 1 ≤ r) (hd : r + 1 ≤ d)
     (hconst : 4 * 3 ^ (r + 1) * r * r ^ (d - 1 - r) ≤ (r + 1) ^ (d - 1 - r)) :
     ∃ net : List (Nat × Nat), IsCertifiedHalver m d (fun _ k => k / (r + 1)) net := by

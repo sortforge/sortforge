@@ -13,24 +13,31 @@ project:
     admits a Boolean input with at most 2^t zeros whose output is unsorted with dirty span
     at least N - S - 2^t + 1, together with window-escape and two-stage brick-finisher
     corollaries (exists_inversion_escaping_window, twoStageWindowFinisher_unsorted) and
-    applications to fixed-degree 1-pass dyadic cascades (dyadic_cascade_fixed_degree_barrier)
-    and geometric-stride Comb schedules (comb_geometric_schedule_barrier);
+    applications to fixed-degree 1-pass dyadic cascades (dyadic_cascade_fixed_degree_barrier,
+    for k <= m and 2^(d * k) + d * (2^(m - k) - 1) < 2^m) and geometric-stride Comb schedules
+    (comb_geometric_schedule_barrier, for ratio p / q < 1 and
+    2^prefixLayers.length + (q * s_0) / (q - p) + unitTail.length * c < N);
     (2) the 1-Pass Skip-Fringe Escape Barrier (skipFringe_onePass_escape_barrier and
-    skipFringe_onePass_escape_barrier_general): any top-down 1-pass network on N = 2^m wires
-    (m >= 3) executing Even stages of left-degree at most dE (or at most dE arbitrary
-    intra-block disjoint matching layers) followed by arbitrary shifted odd-block and coarse
-    seam stages leaves a dirty span of at least 3*(N/4) + 3 - (dE + 1)^3 (respectively
-    3*(N/4) + 3 - 2^(3*dE)) on a Boolean input of Hamming weight at most (dE + 1)^3
-    (respectively 2^(3*dE)), independent of the odd-block and coarse-seam networks; and
+    skipFringe_onePass_escape_barrier_general): for any top-down 1-pass network on N = 2^m
+    wires (m >= 3) executing Even stages followed by arbitrary shifted odd-block and coarse
+    seam stages, whenever the input-weight bound C satisfies C <= 3 * (N / 4) + 1, the
+    network fails to sort some Boolean input of Hamming weight at most C and leaves a dirty
+    span of at least 3 * (N / 4) + 3 - C, independent of the odd-block and coarse-seam
+    networks: here C = (dE + 1)^3 when each Even gate crosses from the left half to the right
+    half of a single aligned 2M-block with left-degree at most dE
+    (skipFringe_onePass_escape_barrier), and C = 2^(3 * dE) when each Even stage consists of
+    at most dE disjoint intra-block matching layers, possibly non-bipartite
+    (skipFringe_onePass_escape_barrier_general); and
     (3) the Oracle-Recursive V-Cycle Impossibility Theorem (oracle_vcycle_barrier_bipartite,
     oracle_vcycle_barrier, oracle_vcycle_barrier_avg_degree, oracle_vcycle_barrier_general):
-    for any 1-V-cycle network U o (S_L + S_R) o H on 2*M wires whose parallel half-sorters
+    for any 1-V-cycle network U o (S_L + S_R) o H on 2 * M wires whose parallel half-sorters
     S_L, S_R are replaced by exact sorting oracles (oracleHalfSort M), a bipartite down-pass
     H with right-degree <= d at some right wire (or average degree < d + 1, or H.length
     bipartite matching layers) and an arbitrary up-pass U of U.length disjoint matching layers
     with d + 2^U.length <= M always fails to sort some Boolean input, leaving a dirty span of
-    at least (M - d) / 2^U.length + 1 (and similarly (M - (2^H.length - 1)) / 2^U.length + 1
-    for arbitrary non-bipartite layered H).
+    at least (M - d) / 2^U.length + 1; for an arbitrary (possibly non-bipartite) layered
+    down-pass H satisfying (2^H.length - 1) + 2^U.length <= M, it leaves a dirty span of at
+    least (M - (2^H.length - 1)) / 2^U.length + 1 and fails to sort.
   authors:
     - name: "Anton Totomanov"
       github: "totomanov"
@@ -54,9 +61,7 @@ classification:
 sources:
   - title: "SortForge: Multi-Pass Stride, Skip-Fringe, and Oracle-V-Cycle Impossibility Theorems"
     authors:
-      - name: "Anton Totomanov"
-        github: "totomanov"
-        orcid: "0009-0006-9055-602X"
+      - "Anton Totomanov"
     type: "original-proof"
     location: "https://github.com/totomanov/sortforge"
     relationship: "other"
@@ -142,12 +147,12 @@ alignment:
       lean: "PassAndVCycleBarriers.dyadic_cascade_fixed_degree_barrier"
       module: "PassAndVCycleBarriers"
       status: "proved"
-      note: "Applies the monotone turtle barrier to any top-down dyadic cascade on 2^m wires with at most d layers per octave."
+      note: "For any top-down dyadic cascade on 2^m wires with at most d layers per octave, whenever k <= m and 2^(d * k) + d * (2^(m - k) - 1) < 2^m, guarantees an unsorted output with dirty span >= 2^m - d * (2^(m - k) - 1) - 2^(d * k) + 1 on an input with <= 2^(d * k) zeros."
     - source: "Geometric-Stride Comb Schedule Barrier"
       lean: "PassAndVCycleBarriers.comb_geometric_schedule_barrier"
       module: "PassAndVCycleBarriers"
       status: "proved"
-      note: "Applies the monotone turtle barrier to geometric-ratio stride tails plus bounded-stride unit tails."
+      note: "For p < q (ratio p / q < 1) and a schedule with prefix layers, a geometric-ratio stride tail from s_0, and a bounded-stride tail of cap c satisfying 2^prefixLayers.length + (q * s_0) / (q - p) + unitTail.length * c < N, guarantees sorting failure with dirty span >= N - ((q * s_0) / (q - p) + unitTail.length * c) - 2^prefixLayers.length + 1."
     - source: "Disjoint Matching Layers Left-Degree Bound"
       lean: "PassAndVCycleBarriers.leftDegreeLe_of_disjointLayers"
       module: "PassAndVCycleBarriers"
@@ -157,29 +162,29 @@ alignment:
       lean: "PassAndVCycleBarriers.skipFringe_onePass_escape_barrier"
       module: "PassAndVCycleBarriers"
       status: "proved"
-      note: "Every 1-pass bipartite Even(dE) -> Odd -> CoarseSeam network on N = 2^m (m >= 3) leaves dirty span >= 3*(N/4) + 3 - (dE + 1)^3 on a weight <= (dE + 1)^3 input."
+      note: "For N = 2^m (m >= 3) and C = (dE + 1)^3 <= 3 * (N / 4) + 1, every 1-pass skip-fringe network whose Even gates each cross from the left half to the right half of a single aligned 2M-block with left-degree <= dE fails to sort some weight <= C input and leaves dirty span >= 3 * (N / 4) + 3 - C."
     - source: "1-Pass General Layered Skip-Fringe Escape Barrier"
       lean: "PassAndVCycleBarriers.skipFringe_onePass_escape_barrier_general"
       module: "PassAndVCycleBarriers"
       status: "proved"
-      note: "Extends the 1-pass skip-fringe escape barrier to arbitrary (possibly non-bipartite) dE-layer Even blocks with threshold 2^(3*dE)."
+      note: "For N = 2^m (m >= 3) and C = 2^(3 * dE) <= 3 * (N / 4) + 1, every 1-pass skip-fringe network whose Even stages consist of at most dE disjoint intra-block matching layers (possibly non-bipartite) fails to sort some weight <= C input and leaves dirty span >= 3 * (N / 4) + 3 - C."
     - source: "Oracle-Recursive V-Cycle Barrier (Bipartite Right-Degree)"
       lean: "PassAndVCycleBarriers.oracle_vcycle_barrier_bipartite"
       module: "PassAndVCycleBarriers"
       status: "proved"
-      note: "Even with exact oracle half-sorters, a bipartite down-pass with right-degree <= d at some right wire and up-pass U with d + 2^U.length <= M leaves dirty span >= (M - d) / 2^U.length + 1."
+      note: "Even with exact oracle half-sorters, a bipartite down-pass with right-degree <= d at some right wire and up-pass U with d + 2^U.length <= M fails to sort and leaves dirty span >= (M - d) / 2^U.length + 1."
     - source: "Oracle-Recursive V-Cycle Barrier (Layered Bipartite)"
       lean: "PassAndVCycleBarriers.oracle_vcycle_barrier"
       module: "PassAndVCycleBarriers"
       status: "proved"
-      note: "Layered bipartite specialization with H.length layers in the down-pass."
+      note: "Layered bipartite specialization with H.length layers in the down-pass and H.length + 2^U.length <= M."
     - source: "Oracle-Recursive V-Cycle Barrier (Average Degree)"
       lean: "PassAndVCycleBarriers.oracle_vcycle_barrier_avg_degree"
       module: "PassAndVCycleBarriers"
       status: "proved"
-      note: "Average-degree bipartite corollary for any bipartite H with H.length < (d + 1) * M."
+      note: "Average-degree bipartite corollary for any bipartite H with H.length < (d + 1) * M and d + 2^U.length <= M."
     - source: "Oracle-Recursive V-Cycle Barrier (Arbitrary Layered Down-Pass)"
       lean: "PassAndVCycleBarriers.oracle_vcycle_barrier_general"
       module: "PassAndVCycleBarriers"
       status: "proved"
-      note: "Arbitrary (possibly non-bipartite) layered down-pass H with c_0 = 2^H.length - 1."
+      note: "For an arbitrary (possibly non-bipartite) layered down-pass H and up-pass U satisfying (2^H.length - 1) + 2^U.length <= M, fails to sort and leaves dirty span >= (M - (2^H.length - 1)) / 2^U.length + 1."

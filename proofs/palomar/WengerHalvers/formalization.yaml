@@ -19,22 +19,32 @@ project:
     comparator network achieving zero strays on both halves for all weights k <= 8, strictly
     outperforming every 96-comparator pure bipartite halver on 32 wires (which must leak a
     stray by weight 7);
-    (3) Explicit power-of-2 F_2-projected Wenger tower W'_{m,t}(2^r) (wengerNet_certified,
+    (3) Explicit power-of-2 projected Wenger tower W'_{m,t}(2^r) (wengerNet_certified,
     wenger1_c4free, exists_concrete_wenger_halvers): for every binary finite field
-    BinaryField r and parameters t <= r with mu <= 2^r, proves that the explicit 2^r-regular
-    matching-first comparator network wengerNet F m t on 2 * 2^(r*(m+1)+t) wires obeys the
-    division-free Tanner stray bound wengerStrayBound (2^r) (wengerMu m t) via a pure-Int
-    Walsh-Hadamard spectral proof (sigma_2^2 <= mu * 2^r), proves C_4-freeness for all m = 1
-    instances (including affine planes AG(2, 2^r)), and establishes existence of concrete
-    certified matching-first halvers across 32, 128, 512, 1024, 2048, and 8192 wires
-    (witnessed in the proof by explicit wengerNet constructions over kernel-verified GF(4),
-    GF(8), and GF(16) fields); and
+    BinaryField r and parameters t <= r with mu <= 2^r, proves that the explicit matching-first
+    comparator network wengerNet F m t on 2 * 2^(r*(m+1)+t) wires (formed by concatenating 2^r
+    perfect matchings, total comparator budget 2^r * M, where projBits is an F_2-linear
+    projection for t <= r) obeys the division-free Tanner stray bound
+    wengerStrayBound (2^r) (wengerMu m t) via a pure-Int Walsh-Hadamard spectral proof
+    (sigma_2^2 <= mu * 2^r); proves C_4-freeness for all m = 1 networks wengerNet F 1 t
+    (at t = 0, the incidence graph of affine points and nonvertical affine lines over GF(2^r),
+    equivalently the affine-plane incidence graph with one parallel class of lines removed;
+    for 0 < t <= r, its F_2-linear projection; and also covering the unrestricted bit-packed
+    extension for t > r); and establishes existence of concrete certified matching-first
+    halvers across 32, 128, 512, 1024, 2048, and 8192 wires (witnessed in the proof by
+    explicit wengerNet constructions over kernel-verified GF(4), GF(8), and GF(16) fields,
+    including the C_4-free incidence graphs of affine points and nonvertical affine lines); and
     (4) Unconditional all-m matching-first Pinsker halver existence in pure Nat
     (exists_pinsker_halver_exact_nat, exists_pinsker_halver_nat,
     exists_pinsker_halver_entropy_nat, exists_linear_eps_halver_nat): via exact finite
     counting over (d - 1)-tuples of bijections with the first matching fixed to the identity,
-    proves existence of matching-first certified halvers for every m >= 1 under exact-counting,
-    binomial, pure-Nat binary-entropy, and linear k / (r + 1) criteria.
+    proves existence of matching-first halvers certified with an initial perfect matching and
+    total comparator budget at most d * m (in the proof, each witness is a superposition of d
+    perfect matchings where repeated edges count toward the comparator budget and multigraph
+    degree): for every m >= 1 and d >= 1 under PinskerExactCond or PinskerBinomCond; for
+    every m >= 1 and d >= 2 under PinskerEntropyCond; and for every m >= 1 with linear stray
+    bound k / (r + 1) whenever r >= 1, d >= r + 1, and
+    hconst : 4 * 3^(r + 1) * r * r^(d - 1 - r) <= (r + 1)^(d - 1 - r).
   authors:
     - name: "Anton Totomanov"
       github: "totomanov"
@@ -58,15 +68,13 @@ classification:
 sources:
   - title: "SortForge: Bipartite Halver Characterization, Hourglass Separation, Projected Wenger Towers, and Pure-Nat Pinsker Halvers"
     authors:
-      - name: "Anton Totomanov"
-        github: "totomanov"
-        orcid: "0009-0006-9055-602X"
+      - "Anton Totomanov"
     type: "original-proof"
     location: "https://github.com/totomanov/sortforge"
     relationship: "other"
     license: "MIT"
     note: >-
-      Original F_2-projected power-of-2 Wenger halver formalization, 32-wire Hourglass vs
+      Original power-of-2 projected Wenger halver formalization, 32-wire Hourglass vs
       bipartite separation, and pure core Lean 4.35.0 formalization in the SortForge
       repository (proofs/WengerHalvers.lean, proofs/HalverCore.lean,
       proofs/AlgebraicHalvers.lean).
@@ -128,10 +136,10 @@ automation:
         agents, Lean 4.35.0 compiler feedback (pure core Lean, zero external dependencies),
         and multi-kernel checking via lake comparator --paranoid.
       prompting_notes: >-
-        The human author conceived the power-of-2 F_2-projected Wenger halver tower, the
-        32-wire Hourglass vs pure-bipartite separation, and the pure-Nat matching-first
-        Pinsker counting framework. AI agents assisted with proving and refactoring the Lean 4
-        modules, Challenge.lean, and formalization.yaml metadata.
+        The human author conceived the power-of-2 projected Wenger halver tower, the 32-wire
+        Hourglass vs pure-bipartite separation, and the pure-Nat matching-first Pinsker
+        counting framework. AI agents assisted with proving and refactoring the Lean 4 modules,
+        Challenge.lean, and formalization.yaml metadata.
 
 review:
   status: "self-assessed"
@@ -168,38 +176,38 @@ alignment:
       module: "WengerHalvers"
       status: "proved"
       note: "Existence of a standard 32-wire, 96-comparator network achieving 0 strays on both sides for all k <= 8, strictly beating every 96-comparator pure bipartite halver."
-    - source: "Explicit Power-of-2 F_2-Projected Wenger Tower Certified Halver"
+    - source: "Explicit Power-of-2 Projected Wenger Tower Certified Halver"
       lean: "WengerHalvers.wengerNet_certified"
       module: "WengerHalvers"
       status: "proved"
-      note: "Certifies the explicit 2^r-regular matching-first Wenger halver wengerNet F m t on 2 * 2^(r*(m+1)+t) wires against the division-free Tanner stray bound (sigma_2^2 <= mu * 2^r)."
-    - source: "C_4-Freeness of Projected m = 1 Wenger Halvers"
+      note: "For t <= r (where projBits is F_2-linear) and mu <= 2^r, certifies the explicit matching-first Wenger halver wengerNet F m t on 2 * 2^(r*(m+1)+t) wires (concatenation of 2^r perfect matchings, total budget 2^r * M) against the division-free Tanner stray bound (sigma_2^2 <= mu * 2^r)."
+    - source: "C_4-Freeness of m = 1 Wenger Halvers"
       lean: "WengerHalvers.wenger1_c4free"
       module: "WengerHalvers"
       status: "proved"
-      note: "Proves C_4-freeness of W'_{1,t}(2^r) (including all affine planes AG(2, 2^r))."
-    - source: "Concrete Certified Power-of-2 Wenger and Affine-Plane Halver Instances"
+      note: "Proves C_4-freeness of wengerNet F 1 t for all t: at t = 0, the incidence graph of affine points and nonvertical affine lines over GF(2^r); for 0 < t <= r, its F_2-linear projection; and also covering the unrestricted bit-packed extension for t > r."
+    - source: "Concrete Certified Power-of-2 Wenger Halver Instances"
       lean: "WengerHalvers.exists_concrete_wenger_halvers"
       module: "WengerHalvers"
       status: "proved"
-      note: "Existence of certified matching-first halvers with exact sizes on 32, 128, 512, 1024, 2048, and 8192 wires (witnessed in the proof by explicit wengerNet constructions over GF(4), GF(8), and GF(16))."
+      note: "Existence of certified matching-first halvers with exact comparator counts on 32, 128, 512, 1024, 2048, and 8192 wires (witnessed in the proof by explicit wengerNet constructions over GF(4), GF(8), and GF(16), including the C_4-free incidence graphs of affine points and nonvertical affine lines)."
     - source: "Exact Finite-Counting All-m Pinsker Halver Existence"
       lean: "WengerHalvers.exists_pinsker_halver_exact_nat"
       module: "WengerHalvers"
       status: "proved"
-      note: "Existence of a matching-first certified halver for every m >= 1 under the exact bijection-counting condition PinskerExactCond."
+      note: "For all m >= 1 and d >= 1 satisfying PinskerExactCond, proves existence of a matching-first halver certified with an initial perfect matching and total comparator budget <= d * m (proof witness is a union of d perfect matchings, counting repeated edges toward comparator budget)."
     - source: "Binomial All-m Pinsker Halver Existence"
       lean: "WengerHalvers.exists_pinsker_halver_nat"
       module: "WengerHalvers"
       status: "proved"
-      note: "Existence of a matching-first certified halver for every m >= 1 under the binomial condition PinskerBinomCond."
+      note: "For all m >= 1 and d >= 1 satisfying PinskerBinomCond, proves existence of a matching-first halver certified with an initial perfect matching and total comparator budget <= d * m (proof witness is a union of d perfect matchings, counting repeated edges toward comparator budget)."
     - source: "Pure-Nat Binary-Entropy All-m Pinsker Halver Existence"
       lean: "WengerHalvers.exists_pinsker_halver_entropy_nat"
       module: "WengerHalvers"
       status: "proved"
-      note: "Existence of a matching-first certified halver for every m >= 1 under the pure-Nat entropy condition PinskerEntropyCond."
+      note: "For all m >= 1 and d >= 2 satisfying PinskerEntropyCond, proves existence of a matching-first halver certified with an initial perfect matching and total comparator budget <= d * m (proof witness is a union of d perfect matchings, counting repeated edges toward comparator budget)."
     - source: "Unconditional All-m Linear Epsilon-Halver Existence"
       lean: "WengerHalvers.exists_linear_eps_halver_nat"
       module: "WengerHalvers"
       status: "proved"
-      note: "Existence of a matching-first certified halver achieving stray bound k / (r + 1) for every m >= 1 in pure Nat."
+      note: "For all m >= 1, r >= 1, d >= r + 1 satisfying hconst : 4 * 3^(r + 1) * r * r^(d - 1 - r) <= (r + 1)^(d - 1 - r), proves existence of a matching-first halver certified with an initial perfect matching, total comparator budget <= d * m, and stray bound k / (r + 1) (proof witness is a union of d perfect matchings, counting repeated edges toward comparator budget)."
