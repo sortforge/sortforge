@@ -1,0 +1,34 @@
+{
+  "challenge_module": "MergeAndSeamBarriers.Challenge",
+  "solution_module": "MergeAndSeamBarriers",
+  "theorem_names": [
+    "MergeAndSeamBarriers.merge_mask_split",
+    "MergeAndSeamBarriers.merge_floyd_dyadic_lower_bound",
+    "MergeAndSeamBarriers.boundedStrayMerge_reduces_to_merge_perm",
+    "MergeAndSeamBarriers.boundedStrayMerge_reduces_to_merge",
+    "MergeAndSeamBarriers.asymmetric_merge_kraft_lower_bound",
+    "MergeAndSeamBarriers.merge_floyd_mpt_lower_bound",
+    "MergeAndSeamBarriers.merge_pow2_full_constant",
+    "MergeAndSeamBarriers.bipartiteHalver_forces_mid_merge",
+    "MergeAndSeamBarriers.bipartiteHalver_plus_prunedMerge_barrier",
+    "MergeAndSeamBarriers.divide_sort_merge_quadratic_barrier",
+    "MergeAndSeamBarriers.halver_plus_merge_quadratic_barrier",
+    "MergeAndSeamBarriers.singleLevel_prehalve_net_loss",
+    "MergeAndSeamBarriers.bipartite_universal_lower_bound_full",
+    "MergeAndSeamBarriers.unordered_zoom_degree_lower_bound",
+    "MergeAndSeamBarriers.unordered_chain_concrete_bound",
+    "MergeAndSeamBarriers.unordered_blind_cut_2sweep_thm2_ge_8",
+    "MergeAndSeamBarriers.pinsker_midpoint_entropy_fails_le_13",
+    "MergeAndSeamBarriers.pinsker_midpoint_table_verified",
+    "MergeAndSeamBarriers.unordered_blind_cut_2sweep_bp_ge_28",
+    "MergeAndSeamBarriers.unordered_seam_thm2_hetero_ge_7",
+    "MergeAndSeamBarriers.unordered_seam_bp_uniform_ge_24",
+    "MergeAndSeamBarriers.ordered_fold_beats_all_unordered_bipartite"
+  ],
+  "definition_names": [],
+  "permitted_axioms": [
+    "propext",
+    "Quot.sound",
+    "Classical.choice"
+  ]
+}

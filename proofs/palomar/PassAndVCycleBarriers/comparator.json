@@ -1,0 +1,24 @@
+{
+  "challenge_module": "PassAndVCycleBarriers.Challenge",
+  "solution_module": "PassAndVCycleBarriers",
+  "theorem_names": [
+    "PassAndVCycleBarriers.maxStride_monotone_turtle_barrier",
+    "PassAndVCycleBarriers.exists_inversion_escaping_window",
+    "PassAndVCycleBarriers.twoStageWindowFinisher_unsorted",
+    "PassAndVCycleBarriers.dyadic_cascade_fixed_degree_barrier",
+    "PassAndVCycleBarriers.comb_geometric_schedule_barrier",
+    "PassAndVCycleBarriers.leftDegreeLe_of_disjointLayers",
+    "PassAndVCycleBarriers.skipFringe_onePass_escape_barrier",
+    "PassAndVCycleBarriers.skipFringe_onePass_escape_barrier_general",
+    "PassAndVCycleBarriers.oracle_vcycle_barrier_bipartite",
+    "PassAndVCycleBarriers.oracle_vcycle_barrier",
+    "PassAndVCycleBarriers.oracle_vcycle_barrier_avg_degree",
+    "PassAndVCycleBarriers.oracle_vcycle_barrier_general"
+  ],
+  "definition_names": [],
+  "permitted_axioms": [
+    "propext",
+    "Quot.sound",
+    "Classical.choice"
+  ]
+}

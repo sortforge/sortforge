@@ -1,0 +1,242 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathlib-initiative/formalization.yaml/main/schema/formalization.schema.json
+version: "v0.4"
+
+project:
+  name: "MergeAndSeamBarriers: Full-Constant Merge and Pre-Halving Quadratic Barriers and 1D Unordered Seam Impossibility Theorems"
+  description: >-
+    Pure core Lean 4.35.0 formalization (zero external dependencies, zero sorry, zero
+    native_decide) proving 22 lower-bound and strategy-closing impossibility theorems for
+    comparator merging, pre-halving divide-sort-merge recursions, and 1D unordered
+    block-reset seam architectures:
+    (1) Exact and asymmetric {0,1} merging lower bounds (merge_mask_split,
+    merge_floyd_dyadic_lower_bound, asymmetric_merge_kraft_lower_bound,
+    merge_floyd_mpt_lower_bound, merge_pow2_full_constant) and sentinel-pinning reductions
+    from bounded-stray merging to Merge(s, s) (boundedStrayMerge_reduces_to_merge,
+    boundedStrayMerge_reduces_to_merge_perm), recovering the full 1.0 * M * log2 M asymptotic
+    merging rate in pure Nat;
+    (2) Direct pre-halving + pruned-merge quadratic barriers (bipartiteHalver_forces_mid_merge,
+    bipartiteHalver_plus_prunedMerge_barrier, divide_sort_merge_quadratic_barrier,
+    halver_plus_merge_quadratic_barrier, singleLevel_prehalve_net_loss): proving that any
+    fixed-degree pure bipartite pre-halver H followed by parallel half-sorts S_L, S_R and an
+    arbitrary cleanup merger U still forces an asymptotic 0.25 * (1 - 2^(1 - r)) * N * (log2 N)^2
+    quadratic barrier (for every r >= 2), while single-level pre-halving breaks even at D = 1
+    and incurs a net comparator loss for all D >= 2; and
+    (3) 1D unordered block-reset seam barriers and ordered-fold separation
+    (bipartite_universal_lower_bound_full, unordered_zoom_degree_lower_bound,
+    unordered_chain_concrete_bound, unordered_blind_cut_2sweep_thm2_ge_8,
+    pinsker_midpoint_entropy_fails_le_13, pinsker_midpoint_table_verified,
+    unordered_blind_cut_2sweep_bp_ge_28, unordered_seam_thm2_hetero_ge_7,
+    unordered_seam_bp_uniform_ge_24, ordered_fold_beats_all_unordered_bipartite): proving
+    full-range 0 <= k <= 2*m universal bipartite stray lower bounds, ruling out horizon-3
+    (G = 60, ternary cut z = 1/3, threshold 3) phase-oblivious seam post-fixed-points below
+    sumDegs <= 13 (6.5 CEs/wire under the universal 1/(d+1) floor) and uniform h * d <= 53
+    for 1 <= d <= 16 (26.5 CEs/wire under the verified Bassalygo-Pinsker floor), and contrasting
+    this with the single d = 1 folded bitonic layer (foldedLayer m, m gates) which achieves
+    zero strays across all k <= m whenever both blocks are internally sorted.
+  authors:
+    - name: "Anton Totomanov"
+      github: "totomanov"
+      orcid: "0009-0006-9055-602X"
+  license: "MIT"
+  responsible_maintainers:
+    - name: "Anton Totomanov"
+      github: "totomanov"
+      orcid: "0009-0006-9055-602X"
+
+classification:
+  arxiv:
+    - "cs.DS"
+    - "cs.CC"
+    - "math.CO"
+  msc2020:
+    - "68P10"
+    - "68Q17"
+    - "68R05"
+
+sources:
+  - title: "SortForge: Merge, Pre-Halving, and 1D Unordered Seam Impossibility Theorems"
+    authors:
+      - name: "Anton Totomanov"
+        github: "totomanov"
+        orcid: "0009-0006-9055-602X"
+    type: "original-proof"
+    location: "https://github.com/totomanov/sortforge"
+    relationship: "other"
+    license: "MIT"
+    note: >-
+      Original formalization of pre-halving quadratic barriers, horizon-3 unordered block-reset
+      seam cliffs, ordered-fold separation, and pure-Nat proofs of full-constant merging lower
+      bounds in the SortForge repository (proofs/MergeAndSeamBarriers.lean,
+      proofs/MergeAndSeamBarriersCore.lean, proofs/HalverCore.lean).
+  - title: "The Optimal Size of a Merging Network"
+    authors:
+      - "Peter Bro Miltersen"
+      - "Mike Paterson"
+      - "Jun Tarui"
+    id: "https://doi.org/10.1145/235809.235813"
+    type: "paper"
+    relationship: "background"
+    note: "Journal of the ACM 43(4) (1996), pp. 585-608; asymptotic M * log2 M lower bound for comparator merging networks."
+  - title: "The Art of Computer Programming, Volume 3: Sorting and Searching"
+    authors:
+      - "Donald E. Knuth"
+    type: "book"
+    relationship: "background"
+    note: "2nd edition, Section 5.3.4 (Networks for Sorting); Floyd's merging lower bound and zero-one principle."
+
+related_formalizations: []
+
+status:
+  scope: >-
+    Complete zero-sorry, zero-external-dependency formalization of all 22 headline theorems
+    in proofs/MergeAndSeamBarriers.lean (privately importing sibling modules HalverCore and
+    MergeAndSeamBarriersCore), matched against
+    proofs/palomar/MergeAndSeamBarriers/Challenge.lean via
+    proofs/palomar/MergeAndSeamBarriers/comparator.json under leanprover/lean4:v4.35.0 with
+    standard axioms only.
+  sorry_count: 0
+  sorry_in_definitions: 0
+  axioms:
+    - "propext"
+    - "Quot.sound"
+    - "Classical.choice"
+
+automation:
+  methods:
+    - method: "agent"
+      framework: "Antigravity"
+      tool_setup: >-
+        Human-directed mathematical discovery and Lean 4 formalization using Antigravity
+        agents, Lean 4.35.0 compiler feedback (pure core Lean, zero external dependencies),
+        and multi-kernel checking via lake comparator --paranoid.
+      prompting_notes: >-
+        The human author directed the strategy-closing lower-bound formalization for merging,
+        pre-halving divide-sort-merge networks, and 1D unordered block-reset seams. AI agents
+        assisted with proving and refactoring the Lean 4 modules, Challenge.lean, and
+        formalization.yaml metadata.
+
+review:
+  status: "self-assessed"
+  reviewers:
+    - "Anton Totomanov"
+  notes: >-
+    The author reviewed all definitions and all 22 theorem statements in
+    proofs/palomar/MergeAndSeamBarriers/Challenge.lean, verified verbatim correspondence with
+    proofs/MergeAndSeamBarriers.lean, checked lake comparator --paranoid locally (Lean
+    paranoid kernel, lean4lean, nanoda, con-leche, con-ron, and Lean default kernel), and
+    audited #print axioms output under Lean 4.35.0. No independent external human peer review
+    has been conducted yet.
+
+alignment:
+  namespace: "MergeAndSeamBarriers"
+  statements:
+    - source: "Mask-Guided Comparator Merge Partitioning"
+      lean: "MergeAndSeamBarriers.merge_mask_split"
+      module: "MergeAndSeamBarriers"
+      status: "proved"
+      note: "Splits any generalized (unoriented, permutation-output) Merge(a+b, c+d) network into Merge(a, c), Merge(b, d), and at least min(b, c) cross-class gates."
+    - source: "Floyd Dyadic Merging Lower Bound"
+      lean: "MergeAndSeamBarriers.merge_floyd_dyadic_lower_bound"
+      module: "MergeAndSeamBarriers"
+      status: "proved"
+      note: "Proves (k + 2) * 2^k <= 2 * net.length for every generalized Merge(2^k, 2^k) network."
+    - source: "Bounded-Stray Merge Reduction (Permutation Output)"
+      lean: "MergeAndSeamBarriers.boundedStrayMerge_reduces_to_merge_perm"
+      module: "MergeAndSeamBarriers"
+      status: "proved"
+      note: "Reduces any bounded-stray merger IsBoundedStrayMerge M s net (s <= M) to a generalized Merge(s, s) network of no larger size."
+    - source: "Bounded-Stray Merge Reduction (Standard Oriented Filtering)"
+      lean: "MergeAndSeamBarriers.boundedStrayMerge_reduces_to_merge"
+      module: "MergeAndSeamBarriers"
+      status: "proved"
+      note: "Filtering a standard (lo < hi) bounded-stray merger to [M - s, M + s) yields a standard IsMergeNet s s network."
+    - source: "Asymmetric Kraft Trajectory Merging Lower Bound"
+      lean: "MergeAndSeamBarriers.asymmetric_merge_kraft_lower_bound"
+      module: "MergeAndSeamBarriers"
+      status: "proved"
+      note: "Proves (B + 1)^A * 2^B <= 2^(2 * net.length) for all 1 <= A and every IsMergeNetPerm A B net."
+    - source: "Full-Constant Symmetric Merging Lower Bound (MPT Rate)"
+      lean: "MergeAndSeamBarriers.merge_floyd_mpt_lower_bound"
+      module: "MergeAndSeamBarriers"
+      status: "proved"
+      note: "Proves (s + 1)^(M - s) * 2^(2*s) <= 2^net.length for all 1 <= s < M and every IsMergeNetPerm M M net."
+    - source: "Power-of-Two Full-Constant Merging Lower Bound"
+      lean: "MergeAndSeamBarriers.merge_pow2_full_constant"
+      module: "MergeAndSeamBarriers"
+      status: "proved"
+      note: "Proves 2^(k - r) * (2^r - 1) * (k - r) <= net.length for every IsMergeNetPerm (2^k) (2^k) net and 1 <= r < k."
+    - source: "Bipartite Pre-Halver Forces Middle Merge"
+      lean: "MergeAndSeamBarriers.bipartiteHalver_forces_mid_merge"
+      module: "MergeAndSeamBarriers"
+      status: "proved"
+      note: "Any H ++ S_L ++ shiftNet M S_R ++ U sorting network with pure bipartite H of size <= D*M forces U to be a bounded-stray merger for s = M / (D + 1) and yield an IsMergeNetPerm s s subnetwork."
+    - source: "Bipartite Pre-Halver Plus Pruned Merge Barrier"
+      lean: "MergeAndSeamBarriers.bipartiteHalver_plus_prunedMerge_barrier"
+      module: "MergeAndSeamBarriers"
+      status: "proved"
+      note: "Lower-bounds 2^U.length without 1/(D + 1) leading-constant decay for any H ++ S_L ++ shiftNet M S_R ++ U sorting network with H.length <= D*M."
+    - source: "Divide-Sort-Merge Quadratic Lower Bound"
+      lean: "MergeAndSeamBarriers.divide_sort_merge_quadratic_barrier"
+      module: "MergeAndSeamBarriers"
+      status: "proved"
+      note: "Establishes the 0.25 * (1 - 2^(-r)) * N * (log2 N)^2 quadratic lower bound for any recursive 2*T(k) + |Merge(2^k, 2^k)| <= T(k+1) recurrence."
+    - source: "Pre-Halving Plus Pruned Merge Quadratic Barrier"
+      lean: "MergeAndSeamBarriers.halver_plus_merge_quadratic_barrier"
+      module: "MergeAndSeamBarriers"
+      status: "proved"
+      note: "Establishes the 0.25 * (1 - 2^(1 - r)) * N * (log2 N)^2 quadratic lower bound for any fixed-degree bipartite pre-halver + recursive half-sort + cleanup recurrence."
+    - source: "Single-Level Pre-Halving Economics"
+      lean: "MergeAndSeamBarriers.singleLevel_prehalve_net_loss"
+      module: "MergeAndSeamBarriers"
+      status: "proved"
+      note: "Proves exact D = 1 break-even and strict net comparator loss for every D >= 2 under the 1/(D + 1) stray reduction bound."
+    - source: "Full-Range Universal Pure-Bipartite Stray Lower Bound"
+      lean: "MergeAndSeamBarriers.bipartite_universal_lower_bound_full"
+      module: "MergeAndSeamBarriers"
+      status: "proved"
+      note: "Extends the universal pure-bipartite stray lower bound thm2LB m d k to all weights 0 <= k <= 2*m."
+    - source: "Unordered Adversarial-Reset Chain Degree Lower Bound"
+      lean: "MergeAndSeamBarriers.unordered_zoom_degree_lower_bound"
+      module: "MergeAndSeamBarriers"
+      status: "proved"
+      note: "Bounds x0 <= xk * prodSucc ds <= xk * 2^(sumDegs ds) for any UnorderedChain witness."
+    - source: "Concrete Unordered Bipartite Halver Chain Bound"
+      lean: "MergeAndSeamBarriers.unordered_chain_concrete_bound"
+      module: "MergeAndSeamBarriers"
+      status: "proved"
+      note: "Iterates bipartite_universal_lower_bound along an arbitrary finite list of pure bipartite halvers."
+    - source: "Blind-Cut 2-Sweep Universal Contraction Cost (>= 8 CEs/wire)"
+      lean: "MergeAndSeamBarriers.unordered_blind_cut_2sweep_thm2_ge_8"
+      module: "MergeAndSeamBarriers"
+      status: "proved"
+      note: "Any single-degree contraction satisfying 2 * 2^R < d + 1 forces d >= 2^(R+1) and 2*d >= 8*R."
+    - source: "Bassalygo-Pinsker Midpoint Entropy Failure (d <= 13)"
+      lean: "MergeAndSeamBarriers.pinsker_midpoint_entropy_fails_le_13"
+      module: "MergeAndSeamBarriers"
+      status: "proved"
+      note: "Verifies bpEntropyFails 4 d 4 1 = true for all d <= 13."
+    - source: "Six-Point Bassalygo-Pinsker Floor Table Verification (G = 60, d = 1..16)"
+      lean: "MergeAndSeamBarriers.pinsker_midpoint_table_verified"
+      module: "MergeAndSeamBarriers"
+      status: "proved"
+      note: "Verifies every entry of bpRow60 across d = 1..16 and r in {10, 20, 30, 40, 50, 60} against bpEntropyFails."
+    - source: "Blind-Cut 2-Sweep Bassalygo-Pinsker Cost (>= 28)"
+      lean: "MergeAndSeamBarriers.unordered_blind_cut_2sweep_bp_ge_28"
+      module: "MergeAndSeamBarriers"
+      status: "proved"
+      note: "Any degree d passing bpEntropyFails 4 d 4 1 = false satisfies d >= 14 and 2*d >= 28."
+    - source: "Horizon-3 Heterogeneous Unordered Seam Impossibility (sumDegs <= 13)"
+      lean: "MergeAndSeamBarriers.unordered_seam_thm2_hetero_ge_7"
+      module: "MergeAndSeamBarriers"
+      status: "proved"
+      note: "Rules out any horizon-3 (G = 60, ternary cut, threshold 3) phase-oblivious seam post-fixed-point for any curve dominating thm2LB 60 and any positive degree schedule with sumDegs <= 13."
+    - source: "Horizon-3 Uniform Bassalygo-Pinsker Seam Impossibility (h * d <= 53)"
+      lean: "MergeAndSeamBarriers.unordered_seam_bp_uniform_ge_24"
+      module: "MergeAndSeamBarriers"
+      status: "proved"
+      note: "Rules out any horizon-3 (G = 60, ternary cut, threshold 3) phase-oblivious seam post-fixed-point for any admissible curve dominating thm2LB and bpRow60 with uniform degree 1 <= d <= 16 and h * d <= 53."
+    - source: "Ordered Folded Layer vs Unordered Bipartite Halver Separation"
+      lean: "MergeAndSeamBarriers.ordered_fold_beats_all_unordered_bipartite"
+      module: "MergeAndSeamBarriers"
+      status: "proved"
+      note: "Shows that the single d = 1 folded bitonic layer (m gates) leaves zero strays on both sides for all k <= m on internally sorted blocks, whereas every unordered pure bipartite halver of degree D < m fails at weight D + 1 and leaks >= m / (D + 1) strays at weight m."

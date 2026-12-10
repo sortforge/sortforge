@@ -1,0 +1,23 @@
+{
+  "challenge_module": "WengerHalvers.Challenge",
+  "solution_module": "WengerHalvers",
+  "theorem_names": [
+    "WengerHalvers.bipartite_stray_iff_neighborhood",
+    "WengerHalvers.bipartite_universal_lower_bound",
+    "WengerHalvers.bipartite_zero_stray_threshold_le",
+    "WengerHalvers.exists_hourglass32_beats_bipartite",
+    "WengerHalvers.wengerNet_certified",
+    "WengerHalvers.wenger1_c4free",
+    "WengerHalvers.exists_concrete_wenger_halvers",
+    "WengerHalvers.exists_pinsker_halver_exact_nat",
+    "WengerHalvers.exists_pinsker_halver_nat",
+    "WengerHalvers.exists_pinsker_halver_entropy_nat",
+    "WengerHalvers.exists_linear_eps_halver_nat"
+  ],
+  "definition_names": [],
+  "permitted_axioms": [
+    "propext",
+    "Quot.sound",
+    "Classical.choice"
+  ]
+}

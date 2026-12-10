@@ -1,0 +1,205 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathlib-initiative/formalization.yaml/main/schema/formalization.schema.json
+version: "v0.4"
+
+project:
+  name: "WengerHalvers: Bipartite Halver Characterization, Hourglass Separation, Power-of-2 Projected Wenger Towers, and Pure-Nat Pinsker Halvers"
+  description: >-
+    Pure core Lean 4.35.0 formalization (zero external dependencies, zero sorry, zero
+    native_decide) establishing an exact combinatorial and algebraic theory of comparator
+    halvers:
+    (1) Exact bipartite halver characterization and universal lower bounds
+    (bipartite_stray_iff_neighborhood, bipartite_universal_lower_bound,
+    bipartite_zero_stray_threshold_le): proves that any pure bipartite A -> B comparator
+    network on 2*m wires admits a weight-k Boolean input leaving at least s ones in A if and
+    only if some s-element subset S of A satisfies s + |Gamma(S)| <= k (independent of gate
+    ordering or edge multiplicities), yielding the universal k / (D + 1) stray lower bound
+    and zero-stray threshold <= D for all pure bipartite networks of size <= D*m;
+    (2) Unconditional 32-wire non-bipartite Hourglass separation
+    (exists_hourglass32_beats_bipartite): exhibits a standard 32-wire, 96-comparator
+    comparator network achieving zero strays on both halves for all weights k <= 8, strictly
+    outperforming every 96-comparator pure bipartite halver on 32 wires (which must leak a
+    stray by weight 7);
+    (3) Explicit power-of-2 F_2-projected Wenger tower W'_{m,t}(2^r) (wengerNet_certified,
+    wenger1_c4free, exists_concrete_wenger_halvers): for every binary finite field
+    BinaryField r and parameters t <= r with mu <= 2^r, proves that the explicit 2^r-regular
+    matching-first comparator network wengerNet F m t on 2 * 2^(r*(m+1)+t) wires obeys the
+    division-free Tanner stray bound wengerStrayBound (2^r) (wengerMu m t) via a pure-Int
+    Walsh-Hadamard spectral proof (sigma_2^2 <= mu * 2^r), proves C_4-freeness for all m = 1
+    instances (including affine planes AG(2, 2^r)), and establishes existence of concrete
+    certified matching-first halvers across 32, 128, 512, 1024, 2048, and 8192 wires
+    (witnessed in the proof by explicit wengerNet constructions over kernel-verified GF(4),
+    GF(8), and GF(16) fields); and
+    (4) Unconditional all-m matching-first Pinsker halver existence in pure Nat
+    (exists_pinsker_halver_exact_nat, exists_pinsker_halver_nat,
+    exists_pinsker_halver_entropy_nat, exists_linear_eps_halver_nat): via exact finite
+    counting over (d - 1)-tuples of bijections with the first matching fixed to the identity,
+    proves existence of matching-first certified halvers for every m >= 1 under exact-counting,
+    binomial, pure-Nat binary-entropy, and linear k / (r + 1) criteria.
+  authors:
+    - name: "Anton Totomanov"
+      github: "totomanov"
+      orcid: "0009-0006-9055-602X"
+  license: "MIT"
+  responsible_maintainers:
+    - name: "Anton Totomanov"
+      github: "totomanov"
+      orcid: "0009-0006-9055-602X"
+
+classification:
+  arxiv:
+    - "cs.DS"
+    - "math.CO"
+    - "cs.DM"
+  msc2020:
+    - "68P10"
+    - "05C50"
+    - "05C35"
+
+sources:
+  - title: "SortForge: Bipartite Halver Characterization, Hourglass Separation, Projected Wenger Towers, and Pure-Nat Pinsker Halvers"
+    authors:
+      - name: "Anton Totomanov"
+        github: "totomanov"
+        orcid: "0009-0006-9055-602X"
+    type: "original-proof"
+    location: "https://github.com/totomanov/sortforge"
+    relationship: "other"
+    license: "MIT"
+    note: >-
+      Original F_2-projected power-of-2 Wenger halver formalization, 32-wire Hourglass vs
+      bipartite separation, and pure core Lean 4.35.0 formalization in the SortForge
+      repository (proofs/WengerHalvers.lean, proofs/HalverCore.lean,
+      proofs/AlgebraicHalvers.lean).
+  - title: "On the spectrum of Wenger graphs"
+    authors:
+      - "Sebastian M. Cioaba"
+      - "Felix Lazebnik"
+      - "Wei Li"
+    id: "https://doi.org/10.1016/j.jctb.2014.03.005"
+    type: "paper"
+    relationship: "background"
+    note: "Journal of Combinatorial Theory, Series B 107 (2014), pp. 132-139; eigenvalues of Wenger graphs W_m(q)."
+  - title: "Explicit concentrators from generalized N-gons"
+    authors:
+      - "R. Michael Tanner"
+    id: "https://doi.org/10.1137/0605030"
+    type: "paper"
+    relationship: "background"
+    note: "SIAM Journal on Algebraic and Discrete Methods 5(3) (1984), pp. 287-293; spectral vertex expansion bound."
+  - title: "Sorting in c log n parallel steps"
+    authors:
+      - "Miklos Ajtai"
+      - "Janos Komlos"
+      - "Endre Szemeredi"
+    id: "https://doi.org/10.1007/BF02579338"
+    type: "paper"
+    relationship: "background"
+    note: "Combinatorica 3(1) (1983), pp. 1-19; epsilon-halver definition and role in O(n log n) sorting networks."
+  - title: "Improved sorting networks with O(log N) depth"
+    authors:
+      - "Michael S. Paterson"
+    id: "https://doi.org/10.1007/BF01840378"
+    type: "paper"
+    relationship: "background"
+    note: "Algorithmica 5 (1990), pp. 75-92; bipartite halver analysis via neighborhood expansion."
+
+related_formalizations: []
+
+status:
+  scope: >-
+    Complete zero-sorry, zero-external-dependency formalization of all 11 headline theorems
+    in proofs/WengerHalvers.lean (privately importing sibling modules HalverCore and
+    AlgebraicHalvers), matched against proofs/palomar/WengerHalvers/Challenge.lean via
+    proofs/palomar/WengerHalvers/comparator.json under leanprover/lean4:v4.35.0 with
+    standard axioms only.
+  sorry_count: 0
+  sorry_in_definitions: 0
+  axioms:
+    - "propext"
+    - "Quot.sound"
+    - "Classical.choice"
+
+automation:
+  methods:
+    - method: "agent"
+      framework: "Antigravity"
+      tool_setup: >-
+        Human-directed mathematical discovery and Lean 4 formalization using Antigravity
+        agents, Lean 4.35.0 compiler feedback (pure core Lean, zero external dependencies),
+        and multi-kernel checking via lake comparator --paranoid.
+      prompting_notes: >-
+        The human author conceived the power-of-2 F_2-projected Wenger halver tower, the
+        32-wire Hourglass vs pure-bipartite separation, and the pure-Nat matching-first
+        Pinsker counting framework. AI agents assisted with proving and refactoring the Lean 4
+        modules, Challenge.lean, and formalization.yaml metadata.
+
+review:
+  status: "self-assessed"
+  reviewers:
+    - "Anton Totomanov"
+  notes: >-
+    The author reviewed all definitions and all 11 theorem statements in
+    proofs/palomar/WengerHalvers/Challenge.lean, verified verbatim correspondence with
+    proofs/WengerHalvers.lean, checked lake comparator --paranoid locally (Lean paranoid
+    kernel, lean4lean, nanoda, con-leche, con-ron, and Lean default kernel), and audited
+    #print axioms output under Lean 4.35.0. No independent external human peer review has
+    been conducted yet.
+
+alignment:
+  namespace: "WengerHalvers"
+  statements:
+    - source: "Exact Bipartite Stray-Neighborhood Equivalence"
+      lean: "WengerHalvers.bipartite_stray_iff_neighborhood"
+      module: "WengerHalvers"
+      status: "proved"
+      note: "A pure bipartite network admits a weight-k input with >= s left strays iff some s-subset S has s + |Gamma(S)| <= k, independent of gate ordering or multiplicities."
+    - source: "Universal Pure-Bipartite Stray Lower Bound"
+      lean: "WengerHalvers.bipartite_universal_lower_bound"
+      module: "WengerHalvers"
+      status: "proved"
+      note: "Every pure bipartite network of size <= D*m leaks at least k / (D + 1) strays on some weight-k input (k <= m)."
+    - source: "Universal Pure-Bipartite Zero-Stray Threshold"
+      lean: "WengerHalvers.bipartite_zero_stray_threshold_le"
+      module: "WengerHalvers"
+      status: "proved"
+      note: "Every pure bipartite network of size <= D*m (D < m) leaks at least one stray by weight D + 1."
+    - source: "32-Wire Hourglass vs Pure-Bipartite Separation"
+      lean: "WengerHalvers.exists_hourglass32_beats_bipartite"
+      module: "WengerHalvers"
+      status: "proved"
+      note: "Existence of a standard 32-wire, 96-comparator network achieving 0 strays on both sides for all k <= 8, strictly beating every 96-comparator pure bipartite halver."
+    - source: "Explicit Power-of-2 F_2-Projected Wenger Tower Certified Halver"
+      lean: "WengerHalvers.wengerNet_certified"
+      module: "WengerHalvers"
+      status: "proved"
+      note: "Certifies the explicit 2^r-regular matching-first Wenger halver wengerNet F m t on 2 * 2^(r*(m+1)+t) wires against the division-free Tanner stray bound (sigma_2^2 <= mu * 2^r)."
+    - source: "C_4-Freeness of Projected m = 1 Wenger Halvers"
+      lean: "WengerHalvers.wenger1_c4free"
+      module: "WengerHalvers"
+      status: "proved"
+      note: "Proves C_4-freeness of W'_{1,t}(2^r) (including all affine planes AG(2, 2^r))."
+    - source: "Concrete Certified Power-of-2 Wenger and Affine-Plane Halver Instances"
+      lean: "WengerHalvers.exists_concrete_wenger_halvers"
+      module: "WengerHalvers"
+      status: "proved"
+      note: "Existence of certified matching-first halvers with exact sizes on 32, 128, 512, 1024, 2048, and 8192 wires (witnessed in the proof by explicit wengerNet constructions over GF(4), GF(8), and GF(16))."
+    - source: "Exact Finite-Counting All-m Pinsker Halver Existence"
+      lean: "WengerHalvers.exists_pinsker_halver_exact_nat"
+      module: "WengerHalvers"
+      status: "proved"
+      note: "Existence of a matching-first certified halver for every m >= 1 under the exact bijection-counting condition PinskerExactCond."
+    - source: "Binomial All-m Pinsker Halver Existence"
+      lean: "WengerHalvers.exists_pinsker_halver_nat"
+      module: "WengerHalvers"
+      status: "proved"
+      note: "Existence of a matching-first certified halver for every m >= 1 under the binomial condition PinskerBinomCond."
+    - source: "Pure-Nat Binary-Entropy All-m Pinsker Halver Existence"
+      lean: "WengerHalvers.exists_pinsker_halver_entropy_nat"
+      module: "WengerHalvers"
+      status: "proved"
+      note: "Existence of a matching-first certified halver for every m >= 1 under the pure-Nat entropy condition PinskerEntropyCond."
+    - source: "Unconditional All-m Linear Epsilon-Halver Existence"
+      lean: "WengerHalvers.exists_linear_eps_halver_nat"
+      module: "WengerHalvers"
+      status: "proved"
+      note: "Existence of a matching-first certified halver achieving stray bound k / (r + 1) for every m >= 1 in pure Nat."
