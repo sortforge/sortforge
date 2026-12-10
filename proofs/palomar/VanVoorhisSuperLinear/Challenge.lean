@@ -91,7 +91,7 @@ def fVV : Nat → Nat
   | r + 1 => 4 * fVV r + (4 ^ (r + 1) - 2 ^ (r + 1)) / 2 +
       (r * 4 ^ (r + 1) - 5 * 2 ^ r - 2 * (r + 1) + 7)
 
-/-- Exact Van Voorhis (1974) `S_VV(4^(2^k))` comparator count starting from `S(16) = 60` (`k ≥ 1`). -/
+/-- Exact Van Voorhis (1974) `S_VV(4^(2^k))` recurrence with base seed `sVV 1 = 60` (`k ≥ 1`). -/
 def sVV : Nat → Nat
   | 0 => 5
   | 1 => 60

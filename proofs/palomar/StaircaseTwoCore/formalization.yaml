@@ -55,40 +55,39 @@ classification:
     - "68R05"
 
 sources:
-  - title: "Improved Sorting Networks via Periodic Merging and Young Quarter-Splits"
-    authors:
-      - name: "Anton Totomanov"
-        github: "totomanov"
-        orcid: "0009-0006-9055-602X"
-    id: "https://doi.org/10.5281/zenodo.24969641"
-    type: "original-proof"
-    location: "https://github.com/totomanov/sortforge"
-    relationship: "other"
-    license: "MIT"
-    note: >-
-      Original mathematical development and flagship manuscript (paper/main.tex in the
-      SortForge repository; Zenodo archive v0.1.0 DOI 10.5281/zenodo.24969641, concept DOI
-      10.5281/zenodo.24969640). Supplies a complete proof of the quadratic parity-corner
-      inequality stated without proof in Van Voorhis (1974, p. 926, Conclusions (1)), adds
-      the diagonal chain bound to establish the exact necessary-and-sufficient reachability
-      characterization of R(2r, 2c), and constructs the power-of-two four-quarter merger
-      witnesses via analytic dead-gate pruning of periodic templates from
-      PALOMAR-2026-12-09-000024.
   - title: "An Economical Construction for Sorting Networks"
     authors:
       - "David C. Van Voorhis"
     id: "https://doi.org/10.1145/1500175.1500347"
     type: "paper"
-    relationship: "other"
+    location: "pp. 921-927 (Eqs. 9-10 and p. 926, Conclusions (1))"
+    relationship: "formalizes"
     note: >-
       AFIPS National Computer Conference (1974), pp. 921-927. States the linear corner
-      inequalities (Eqs. 9-10) and asserts without proof on p. 926 (Conclusions (1)) the
-      quadratic parity-corner obstruction (contrapositive of
-      |Delta|(|Delta| - 1) <= 2 * min(z11, r*c - z00)). This submission supplies a complete
-      machine-checked proof of that unproved quadratic inequality
-      (youngQuarterSplit_parityCorner) and extends it with the diagonal chain bound
-      (youngQuarterSplit_diagBound) to the exact reachability characterization
-      (youngQuarterSplit_reachable_iff).
+      inequalities (Eqs. 9-10, formalized in youngQuarterSplit_linearCorner) and asserts
+      without proof on p. 926 (Conclusions (1)) the quadratic parity-corner obstruction
+      (contrapositive of |Delta|(|Delta| - 1) <= 2 * min(z11, r*c - z00)). This Lean bundle
+      formalizes both Van Voorhis statements and supplies a complete machine-checked proof
+      of the unproved quadratic parity-corner inequality (youngQuarterSplit_parityCorner).
+  - title: "Improved Sorting Networks via Periodic Merging and Young Quarter-Splits"
+    authors:
+      - "Anton Totomanov"
+    id: "https://doi.org/10.5281/zenodo.24969641"
+    type: "preprint"
+    location: "https://github.com/totomanov/sortforge"
+    relationship: "formalizes"
+    license: "MIT"
+    note: >-
+      SortForge manuscript (paper/main.tex in the SortForge repository; Zenodo archive
+      v0.1.0 DOI 10.5281/zenodo.24969641, concept DOI 10.5281/zenodo.24969640). Separately
+      from Van Voorhis (1974), the SortForge manuscript contributes: (1) the Littlewood
+      2-core proof of youngQuarterSplit_parityCorner and derivation of
+      youngQuarterSplit_linearCorner from it; (2) the diagonal chain bound
+      (youngQuarterSplit_diagBound); (3) the exact necessary-and-sufficient reachability
+      characterization of R(2r, 2c) (youngQuarterSplit_reachable_iff); and (4) the
+      power-of-two four-quarter merger existence theorems (exists_pruned_young2d_even,
+      exists_pruned_young2d_odd), proved via analytic dead-gate pruning of periodic
+      diagonal-clamp templates from PALOMAR-2026-12-09-000024.
   - title: "Modular Representations of Symmetric Groups"
     authors:
       - "D. E. Littlewood"
