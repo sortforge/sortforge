@@ -4,7 +4,7 @@ Search, constructive synthesis, SAT/DRAT lower-bound proving, and machine-checke
 
 ## Highlights
 
-- **Beating Van Voorhis (1974) — finite & asymptotic sorting bounds (100% Lean 4 certified):** Proving Van Voorhis's (1974, p. 926) quadratic parity-corner inequality (and its exact Littlewood $2$-core IFF characterization) for $2r \times 2c$ binary Young diagrams yields a $180^\circ$-dual-symmetric $835$-comparator four-quadrant merger (`f(16, 16) ≤ 1,719` vs. `1,731`), lowering $S(256)$ to **3,639** (`D = 41`) and breaking the `-0.400 N log2 N` barrier on two unconditionally Lean-certified infinite families — including the first complete machine-checked proof of Van Voorhis's (1974) Constructions 1–6 (see [paper/main.pdf](paper/main.pdf) and [records/sorting/README.md](records/sorting/README.md)):
+- **Beating Van Voorhis (1974) — finite & asymptotic sorting bounds (100% Lean 4 certified):** Proving Van Voorhis's (1974, p. 926) quadratic parity-corner inequality (and its exact Littlewood $2$-core IFF characterization) for $2r \times 2c$ binary Young diagrams yields a $180^\circ$-dual-symmetric $835$-comparator four-quadrant merger (`f(16, 16) ≤ 1,719` vs. `1,731`), lowering $S(256)$ to **3,639** (`D = 41`) and breaking the `-0.400 N log2 N` barrier on two unconditionally Lean-certified infinite families — including a complete machine-checked proof of Van Voorhis's (1974) Constructions 1–6 (see [paper/main.pdf](paper/main.pdf) and [records/sorting/README.md](records/sorting/README.md)):
 
 | Construction | $S(256)$ | Depth $D$ | Linear-log constant $c$ | Domain / Certification |
 | --- | ---: | ---: | ---: | --- |

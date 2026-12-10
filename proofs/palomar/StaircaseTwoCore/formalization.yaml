@@ -2,30 +2,38 @@
 version: "v0.4"
 
 project:
-  name: "StaircaseTwoCore: Exact Littlewood 2-Core Reachability of Parity-Split Young Diagrams and Analytic Dead-Gate Pruning"
+  name: "StaircaseTwoCore: Exact Littlewood 2-Core Reachability of Parity-Split Young Diagrams and Power-of-Two Four-Quarter Mergers"
   description: >-
     Pure core Lean 4.35.0 formalization (zero external dependencies, zero sorry, zero
     native_decide) characterizing the exact quadrant zero-count geometry of parity-split
-    binary Young diagrams via Littlewood 2-cores and proving analytic dead-gate pruning for
-    periodic four-quarter merging networks across all power-of-two grids. Establishes:
+    binary Young diagrams via Littlewood 2-cores and establishing existence of standard
+    comparator networks on 4 * d^2 wires sorting the 4-quarter zero-count profile of every
+    2d x 2d binary Young diagram across all power-of-two grids. Establishes:
     (1) the quadratic parity-corner inequality |Delta|(|Delta| - 1) <= 2 * min(z11, r*c - z00)
-    where Delta = (z00 + z11) - (z01 + z10) (youngQuarterSplit_parityCorner), formally proving
-    Van Voorhis's 1974 (p. 926) unproved parity-corner remark; (2) the diagonal chain bound
-    z00 <= z11 + (r + c - 1) for all r, c >= 1 (youngQuarterSplit_diagBound); (3) the 2-core
-    linear corner inequalities z00 <= z01 + z10 + 1 and r*c - z11 <= (r*c - z01) + (r*c - z10) + 1
-    (youngQuarterSplit_linearCorner); (4) the exact necessary-and-sufficient characterization
+    where Delta = (z00 + z11) - (z01 + z10) (youngQuarterSplit_parityCorner), supplying a
+    complete machine-checked proof of the quadratic parity-corner obstruction whose
+    contrapositive Van Voorhis (1974, p. 926, Conclusions (1)) stated without proof;
+    (2) the diagonal chain bound z00 <= z11 + (r + c - 1) for all r, c >= 1
+    (youngQuarterSplit_diagBound); (3) the 2-core linear corner inequalities
+    z00 <= z01 + z10 + 1 and r*c - z11 <= (r*c - z01) + (r*c - z10) + 1
+    (youngQuarterSplit_linearCorner, Van Voorhis 1974 Eqs. 9-10, derived here from the
+    quadratic bound); (4) the exact necessary-and-sufficient characterization
     (youngQuarterSplit_reachable_iff) proving that a 4-tuple (z00, z01, z10, z11) arises as
     the parity-quadrant zero-counts of some 2r x 2c binary Young diagram (r, c >= 1) if and
-    only if it satisfies the linear skew bounds, the diagonal chain bound, and the quadratic
-    Littlewood 2-core bound; and (5) explicit analytic dead-gate-pruned standard comparator
-    networks on 4 * d^2 wires (0 <= a < b < 4 * d^2) sorting the 4-quarter zero-count profile
-    of every 2d x 2d binary Young diagram across all power-of-two grids d = 4^m
-    (exists_pruned_young2d_even, exact size 3 * |net| + (16*d - 13) = 3 * (8*m + 2) * d^2)
+    only if it satisfies the parity-count ordering conditions (z11 <= z01, z11 <= z10,
+    z01 <= z00, z10 <= z00), the quadrant-capacity condition (z00 <= r * c), the four
+    linear skew bounds (z00 <= z01 + r, z10 <= z11 + r, z00 <= z10 + c, z01 <= z11 + c),
+    the diagonal chain bound (z00 <= z11 + r + c - 1), and the quadratic Littlewood 2-core
+    bound (|Delta|(|Delta| - 1) <= 2 * min(z11, r * c - z00)); and (5) existence of standard
+    comparator networks on 4 * d^2 wires (0 <= a < b < 4 * d^2) sorting the 4-quarter
+    zero-count profile of every 2d x 2d binary Young diagram across all power-of-two grids
+    d = 4^m (exists_pruned_young2d_even, exact size 3 * |net| + (16*d - 13) = 3 * (8*m + 2) * d^2)
     and d = 2 * 4^m (exists_pruned_young2d_odd, exact size
-    3 * |net| + (16*d - 11) = 3 * (8*m + 6) * d^2), saving (4/3) * d + O(1) comparators
-    search-free relative to the classical two-step merge boundary savings 4*d - 3.
-    Builds on the promoted periodic cleanup templates formalized in PeriodicMerge
-    (PALOMAR-2026-12-09-000024).
+    3 * |net| + (16*d - 11) = 3 * (8*m + 6) * d^2). In the proof, these merger witnesses are
+    constructed by analytic dead-gate pruning of periodic diagonal-clamp templates built from
+    promotedF4Pow4 and promotedF4Odd in PeriodicMerge (PALOMAR-2026-12-09-000024); the
+    verified Challenge theorems themselves state existence with the exact comparator counts
+    and sorting guarantees.
   authors:
     - name: "Anton Totomanov"
       github: "totomanov"
@@ -60,15 +68,27 @@ sources:
     note: >-
       Original mathematical development and flagship manuscript (paper/main.tex in the
       SortForge repository; Zenodo archive v0.1.0 DOI 10.5281/zenodo.24969641, concept DOI
-      10.5281/zenodo.24969640); builds on the promoted periodic merge templates in
+      10.5281/zenodo.24969640). Supplies a complete proof of the quadratic parity-corner
+      inequality stated without proof in Van Voorhis (1974, p. 926, Conclusions (1)), adds
+      the diagonal chain bound to establish the exact necessary-and-sufficient reachability
+      characterization of R(2r, 2c), and constructs the power-of-two four-quarter merger
+      witnesses via analytic dead-gate pruning of periodic templates from
       PALOMAR-2026-12-09-000024.
   - title: "An Economical Construction for Sorting Networks"
     authors:
       - "David C. Van Voorhis"
     id: "https://doi.org/10.1145/1500175.1500347"
     type: "paper"
-    relationship: "background"
-    note: "AFIPS National Computer Conference (1974), pp. 921-927; p. 926 Conclusions (1) states the parity-corner skew remark proved and sharpened here."
+    relationship: "other"
+    note: >-
+      AFIPS National Computer Conference (1974), pp. 921-927. States the linear corner
+      inequalities (Eqs. 9-10) and asserts without proof on p. 926 (Conclusions (1)) the
+      quadratic parity-corner obstruction (contrapositive of
+      |Delta|(|Delta| - 1) <= 2 * min(z11, r*c - z00)). This submission supplies a complete
+      machine-checked proof of that unproved quadratic inequality
+      (youngQuarterSplit_parityCorner) and extends it with the diagonal chain bound
+      (youngQuarterSplit_diagBound) to the exact reachability characterization
+      (youngQuarterSplit_reachable_iff).
   - title: "Modular Representations of Symmetric Groups"
     authors:
       - "D. E. Littlewood"
@@ -83,7 +103,14 @@ sources:
     relationship: "background"
     note: "2nd edition, Section 5.3.4 (Networks for Sorting), zero-one principle and comparator networks."
 
-related_formalizations: []
+related_formalizations:
+  - id: "PALOMAR-2026-12-09-000024"
+    relationship: "builds-on"
+    note: >-
+      Reuses the promoted periodic 4-column cleanup templates promotedF4Pow4 and
+      promotedF4Odd (built from base kernels f4_4 and f4_2 via row-stride composition)
+      and the quadratic parity-corner proof helper from PeriodicMerge
+      (PALOMAR-2026-12-09-000024) as internal proof components.
 
 status:
   scope: >-
@@ -129,33 +156,33 @@ review:
 alignment:
   namespace: "StaircaseTwoCore"
   statements:
-    - source: "Quadratic Parity-Corner Inequality (Van Voorhis 1974, p. 926)"
+    - source: "Quadratic Parity-Corner Inequality (stated without proof in Van Voorhis 1974, p. 926, Conclusions (1); proved in Totomanov 2026)"
       lean: "StaircaseTwoCore.youngQuarterSplit_parityCorner"
       module: "StaircaseTwoCore"
       status: "proved"
-      note: "Proves |Delta|(|Delta| - 1) <= 2 * min(z11, r*c - z00) for every 2r x 2c binary Young diagram."
-    - source: "Diagonal Chain Bound"
+      note: "Proves |Delta|(|Delta| - 1) <= 2 * min(z11, r*c - z00) for every 2r x 2c binary Young diagram, supplying a complete machine-checked proof of the quadratic parity-corner obstruction stated without proof in Van Voorhis (1974, p. 926, Conclusions (1))."
+    - source: "Diagonal Chain Bound (Totomanov 2026)"
       lean: "StaircaseTwoCore.youngQuarterSplit_diagBound"
       module: "StaircaseTwoCore"
       status: "proved"
       note: "Proves z00 <= z11 + (r + c - 1) for every 2r x 2c binary Young diagram with r, c >= 1."
-    - source: "2-Core Linear Corner Law"
+    - source: "2-Core Linear Corner Inequalities (Van Voorhis 1974, Eqs. 9-10; derived from the quadratic 2-core bound)"
       lean: "StaircaseTwoCore.youngQuarterSplit_linearCorner"
       module: "StaircaseTwoCore"
       status: "proved"
       note: "Proves z00 <= z01 + z10 + 1 and r*c - z11 <= (r*c - z01) + (r*c - z10) + 1 for every 2r x 2c binary Young diagram."
-    - source: "Exact Littlewood 2-Core Reachability IFF"
+    - source: "Exact Littlewood 2-Core Reachability IFF for R(2r, 2c) (Totomanov 2026)"
       lean: "StaircaseTwoCore.youngQuarterSplit_reachable_iff"
       module: "StaircaseTwoCore"
       status: "proved"
-      note: "Necessary and sufficient characterization of all reachable parity-quadrant zero-count 4-tuples of 2r x 2c binary Young diagrams (r, c >= 1)."
-    - source: "Analytic Dead-Gate-Pruned 4-Quarter Merger (d = 4^m)"
+      note: "Necessary and sufficient characterization of all reachable parity-quadrant zero-count 4-tuples of 2r x 2c binary Young diagrams (r, c >= 1) via parity-count ordering, quadrant capacity, linear skew, diagonal chain, and quadratic 2-core bounds."
+    - source: "Four-Quarter Young-Diagram Merger Existence (d = 4^m)"
       lean: "StaircaseTwoCore.exists_pruned_young2d_even"
       module: "StaircaseTwoCore"
       status: "proved"
-      note: "Existence of a standard comparator network on 4 * d^2 wires sorting every 2d x 2d Young diagram's 4-quarter profile with exact size 3 * |net| + (16*d - 13) = 3 * (8*m + 2) * d^2."
-    - source: "Analytic Dead-Gate-Pruned 4-Quarter Merger (d = 2 * 4^m)"
+      note: "Existence of a standard comparator network on 4 * d^2 wires sorting every 2d x 2d binary Young diagram's 4-quarter zero-count profile with exact size 3 * |net| + (16*d - 13) = 3 * (8*m + 2) * d^2 (witness constructed in the proof via analytic dead-gate pruning of a periodic diagonal-clamp template built from promotedF4Pow4)."
+    - source: "Four-Quarter Young-Diagram Merger Existence (d = 2 * 4^m)"
       lean: "StaircaseTwoCore.exists_pruned_young2d_odd"
       module: "StaircaseTwoCore"
       status: "proved"
-      note: "Existence of a standard comparator network on 4 * d^2 wires sorting every 2d x 2d Young diagram's 4-quarter profile with exact size 3 * |net| + (16*d - 11) = 3 * (8*m + 6) * d^2."
+      note: "Existence of a standard comparator network on 4 * d^2 wires sorting every 2d x 2d binary Young diagram's 4-quarter zero-count profile with exact size 3 * |net| + (16*d - 11) = 3 * (8*m + 6) * d^2 (witness constructed in the proof via analytic dead-gate pruning of a periodic diagonal-clamp template built from promotedF4Odd)."

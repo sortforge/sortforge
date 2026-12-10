@@ -9,9 +9,12 @@ project:
     explicit standard-oriented Boolean comparator sorting networks and row-major Young-diagram
     mergers that improve upon Van Voorhis's 1974 upper bounds across both finite benchmarks
     and two infinite families. Every sorting network and Young-diagram merger is formalized as
-    a finite list of standard compare-exchange gates (a, b) with 0 <= a < b < N evaluated on
-    all 2^N Boolean wire arrays (Nat -> Bool). Establishes: (1) an explicit 60-comparator
-    16-input sorting network (exists_sort16_60), certified inside the Lean kernel across all
+    a finite list of standard compare-exchange gates (a, b) with 0 <= a < b < N acting on
+    Boolean wire arrays (Nat -> Bool): sorting networks (IsSortingNet) guarantee sorted
+    output on all 2^N Boolean inputs, whereas Young-diagram mergers (IsYoungMerger)
+    guarantee sorted output for row-major Boolean inputs whose rows and columns are
+    nondecreasing. Establishes: (1) an explicit 60-comparator 16-input sorting network
+    (exists_sort16_60, establishing S(16) <= 60), certified inside the Lean kernel across all
     2^16 = 65,536 inputs; (2) an explicit 1,719-comparator row-major 16 x 16 Young-diagram
     merger (exists_young16_1719), built from four copies of a kernel-certified 221-gate 8 x 8
     Young merger and a kernel-certified 835-gate four-quadrant merger verified over all 25,017
@@ -104,7 +107,14 @@ sources:
     relationship: "background"
     note: "2nd edition, Section 5.3.4 (Networks for Sorting), zero-one principle and standard-form comparator network conversion."
 
-related_formalizations: []
+related_formalizations:
+  - id: "PALOMAR-2026-12-09-000024"
+    relationship: "builds-on"
+    note: >-
+      Reuses the promoted periodic 4-column cleanup template promotedF4Pow4 (at m = 2)
+      and the quadratic parity-corner inequality from PeriodicMerge
+      (PALOMAR-2026-12-09-000024) inside the internal proof of the dense N = 16^k
+      sorting-network family and the 16 x 16 Young-diagram merger.
 
 status:
   scope: >-
@@ -160,7 +170,7 @@ alignment:
       lean: "CornerstoneSort.exists_sort16_60"
       module: "CornerstoneSort"
       status: "proved"
-      note: "Existence of a standard 60-comparator sorting network on 16 Boolean wires."
+      note: "Existence of a standard 60-comparator sorting network on 16 Boolean wires (establishing S(16) <= 60)."
     - source: "Row-Major 16 x 16 Young-Diagram Merger f(16, 16) <= 1,719"
       lean: "CornerstoneSort.exists_young16_1719"
       module: "CornerstoneSort"

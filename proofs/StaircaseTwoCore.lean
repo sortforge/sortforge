@@ -4,11 +4,12 @@ import PeriodicMerge
 import Young2Core
 
 /-!
-# `StaircaseTwoCore`: Littlewood 2-Core Exact Reachability & Analytic Dead-Gate Pruning
+# `StaircaseTwoCore`: Littlewood 2-Core Exact Reachability & Power-of-Two Four-Quarter Mergers
 
 Pure core Lean 4.35.0 Palomar entry module exposing the exact Littlewood 2-core geometry of
 parity-split Young diagrams (`PeriodicMerge.youngQuarterSplit_parityCorner` and `Young2Core`)
-and analytic dead-gate pruning across all power-of-two grids behind a minimal, zero-import
+and existence of power-of-two four-quarter Young-diagram mergers (constructed internally via
+analytic dead-gate pruning of periodic diagonal-clamp templates) behind a minimal, zero-import
 trusted statement surface (`proofs/palomar/StaircaseTwoCore/Challenge.lean`).
 -/
 

@@ -8,7 +8,9 @@ matching `proofs/CornerstoneSort.lean`.
 
 Zero external imports (pure core Lean 4.35.0). Every sorting network and Young-diagram
 merger is a list of standard-oriented compare-exchange gates `(a, b)` with `0 ≤ a < b < N`
-evaluated on all `2^N` Boolean wire arrays `Nat → Bool`.
+acting on Boolean wire arrays `Nat → Bool`: sorting networks (`IsSortingNet`) sort all `2^N`
+Boolean inputs, whereas Young-diagram mergers (`IsYoungMerger`) guarantee sorted output for
+row-major Boolean inputs whose rows and columns are nondecreasing.
 -/
 
 @[expose] public section
@@ -59,14 +61,15 @@ def fVV : Nat → Nat
   | r + 1 => 4 * fVV r + (4 ^ (r + 1) - 2 ^ (r + 1)) / 2 +
       (r * 4 ^ (r + 1) - 5 * 2 ^ r - 2 * (r + 1) + 7)
 
-/-- Exact comparator-count recurrence `S_VV(4^(2^k))` of Van Voorhis (1974) Constructions 1–6
-    starting from `S(16) = 60` (`S_VV(256)=3651, S_VV(65536)=3873483`). -/
+/-- Exact comparator-count recurrence `sVV k` (`S_VV(4^(2^k))`) of Van Voorhis (1974)
+    Constructions 1–6 with recurrence seed `sVV 1 = 60` (`sVV 2 = 3651, sVV 3 = 3873483`). -/
 def sVV : Nat → Nat
   | 0 => 5
   | 1 => 60
   | k + 1 => 2 * 2 ^ (2 ^ (k + 1)) * sVV k + fVV (2 ^ (k + 1))
 
-/-- Explicit 60-comparator standard sorting network on 16 wires (all `2^16 = 65,536` inputs). -/
+/-- Explicit 60-comparator standard sorting network on 16 wires (establishing `S(16) ≤ 60`
+    across all `2^16 = 65,536` Boolean inputs). -/
 theorem exists_sort16_60 : ∃ net, IsSortingNet 16 net ∧ net.length = 60 := by
   sorry
 

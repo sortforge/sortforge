@@ -60,8 +60,8 @@ def fVV : Nat → Nat
   | r + 1 => 4 * fVV r + (4 ^ (r + 1) - 2 ^ (r + 1)) / 2 +
       (r * 4 ^ (r + 1) - 5 * 2 ^ r - 2 * (r + 1) + 7)
 
-/-- Exact comparator-count recurrence `S_VV(4^(2^k))` of Van Voorhis (1974) Constructions 1–6
-    starting from `S(16) = 60` (`S_VV(256)=3651, S_VV(65536)=3873483`). -/
+/-- Exact comparator-count recurrence `sVV k` (`S_VV(4^(2^k))`) of Van Voorhis (1974)
+    Constructions 1–6 with recurrence seed `sVV 1 = 60` (`sVV 2 = 3651, sVV 3 = 3873483`). -/
 def sVV : Nat → Nat
   | 0 => 5
   | 1 => 60
