@@ -1,0 +1,179 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathlib-initiative/formalization.yaml/main/schema/formalization.schema.json
+version: "v0.4"
+
+project:
+  name: "ImpossibilityMeta: Unifying Structural Impossibility Capstone for Comparator Sorting Networks"
+  description: >-
+    Pure core Lean 4.35.0 unifying capstone (zero external dependencies, zero sorry, zero
+    native_decide, standard axioms only) organizing all six dead sub-quadratic / < 10 N log2 N
+    comparator sorting-network families and both exact escape corridors around 9 headline theorems:
+    (1) Meta-Theorem I (universal_cut_horizon_meta_barrier): proves the universal cut-flux
+    composition and tight pigeonhole dirty-span obstruction ((k - F) + (zR - F)) across arbitrary
+    cuts z <= N and arbitrary cut-preserving transformations (including exact parallel cut-sorting
+    oracles, cut-local phases, cross-cut gate caps, and left/right hot fringes), unified with the
+    monotone-stride / causal-lightcone horizon obstruction (N - S - 2^t + 1); derives as direct
+    corollaries single-pass dyadic/Comb cascades and 1-pass skip-fringe enhancers
+    (cor_singlePass_stride_and_skipFringe_barrier), multi-round HotPer saturation and ergodic 1/3
+    QPyramid overflow >= m_j / 12 + 1 across all dyadic scales
+    (cor_qpyramid_third_cut_fringe_overflow), and multi-cycle r-pass exact-oracle REF-V capacity,
+    full-width anti-fold top-gap, and general 1-cycle oracle V-cycle barriers
+    (cor_oracle_rCycle_vcycle_barrier);
+    (2) Meta-Theorem II (universal_bipartite_merge_dilemma): combines pure-bipartite
+    static-vs-sequential neighborhood equivalence and the universal k / (D + 1) stray floor with
+    sentinel-pinning reduction to Merge(s, s), the full-constant 1.0 * s * log2 s MPT entropy
+    bound, and the coupled pre-halver x cleanup dilemma; derives as direct corollaries the
+    0.25 * (1 - 2^(1 - r)) * N * (log2 N)^2 pre-halving quadratic wall and D >= 2 single-level net
+    loss (cor_prehalve_merge_quadratic_wall), 1D memoryless unordered block-reset degree-product
+    and horizon-3 Bassalygo-Pinsker seam cliffs (cor_unordered_seam_cliff), and the oblivious
+    K-quantile Omega((b / s_target) * log2 K) replication wall instantiated to Batcher Odd-Even
+    and Bitonic Merge (cor_quantile_lift_replication_wall); and
+    (3) Theorem III (escape_corridor_separations): establishes exact necessity of every structural
+    hypothesis via the 32-wire non-bipartite post-Hourglass separation (hg32Net), the ordered
+    d = 1 anti-diagonal folded layer separation, and the r = 2 mirror-fold exact oracle sorter.
+  authors:
+    - name: "Anton Totomanov"
+      github: "totomanov"
+      orcid: "0009-0006-9055-602X"
+  license: "MIT"
+  responsible_maintainers:
+    - name: "Anton Totomanov"
+      github: "totomanov"
+      orcid: "0009-0006-9055-602X"
+
+classification:
+  arxiv:
+    - "cs.DS"
+    - "cs.CC"
+    - "math.CO"
+  msc2020:
+    - "68P10"
+    - "68Q17"
+    - "68R05"
+
+sources:
+  - title: "SortForge: Unifying Structural Impossibility Capstone for Comparator Sorting Networks"
+    authors:
+      - name: "Anton Totomanov"
+        github: "totomanov"
+        orcid: "0009-0006-9055-602X"
+    type: "original-proof"
+    location: "https://github.com/totomanov/sortforge"
+    relationship: "other"
+    license: "MIT"
+    note: >-
+      Original unifying capstone formalization in proofs/ImpossibilityMeta.lean (privately
+      importing sibling modules HalverCore, PassAndVCycleBarriers, MergeAndSeamBarriers, and
+      QuantileAndRefVBarriers) paired with the standalone zero-import Palomar specification
+      proofs/palomar/ImpossibilityMeta/Challenge.lean.
+  - title: "The Optimal Size of a Merging Network"
+    authors:
+      - "Peter Bro Miltersen"
+      - "Mike Paterson"
+      - "Jun Tarui"
+    id: "https://doi.org/10.1145/235809.235813"
+    type: "paper"
+    relationship: "background"
+    note: "Journal of the ACM 43(4) (1996), pp. 585-608; asymptotic M * log2 M lower bound for comparator merging networks."
+  - title: "Sorting Networks and Their Applications"
+    authors:
+      - "Kenneth E. Batcher"
+    id: "https://doi.org/10.1145/1468075.1468121"
+    type: "paper"
+    relationship: "background"
+    note: "AFIPS Spring Joint Computer Conference (1968), pp. 307-314; odd-even and bitonic merging networks."
+  - title: "The Art of Computer Programming, Volume 3: Sorting and Searching"
+    authors:
+      - "Donald E. Knuth"
+    type: "book"
+    relationship: "background"
+    note: "2nd edition, Section 5.3.4 (Networks for Sorting); zero-one principle and Floyd's merging lower bound."
+
+related_formalizations: []
+
+status:
+  scope: >-
+    Complete zero-sorry, zero-external-dependency formalization of all 9 unifying capstone
+    theorems in proofs/ImpossibilityMeta.lean (privately importing sibling modules HalverCore,
+    PassAndVCycleBarriers, MergeAndSeamBarriers, and QuantileAndRefVBarriers), matched against
+    proofs/palomar/ImpossibilityMeta/Challenge.lean via
+    proofs/palomar/ImpossibilityMeta/comparator.json under leanprover/lean4:v4.35.0 with standard
+    axioms only.
+  sorry_count: 0
+  sorry_in_definitions: 0
+  axioms:
+    - "propext"
+    - "Quot.sound"
+    - "Classical.choice"
+
+automation:
+  methods:
+    - method: "agent"
+      framework: "Antigravity"
+      tool_setup: >-
+        Human-directed mathematical synthesis and Lean 4 formalization using Antigravity agents
+        and Lean 4.35.0 compiler feedback (pure core Lean, zero external dependencies).
+      prompting_notes: >-
+        The human author directed the unifying impossibility capstone synthesizing all four
+        strategy-closing Lean modules into two universal structural obstruction meta-theorems,
+        six dead-family corollaries, and exact escape-corridor sharpness separations. AI agents
+        assisted with proving and packaging ImpossibilityMeta.lean, Challenge.lean, and metadata.
+
+review:
+  status: "self-assessed"
+  reviewers:
+    - "Anton Totomanov"
+  notes: >-
+    Verified lake build ImpossibilityMeta ImpossibilityMeta.Challenge under Lean 4.35.0 with zero
+    warnings on proofs/ImpossibilityMeta.lean, byte-for-byte public signature and definition
+    correspondence against proofs/palomar/ImpossibilityMeta/Challenge.lean, and clean #print
+    axioms output (standard axioms only). No independent external human peer review has been
+    conducted yet.
+
+alignment:
+  namespace: "ImpossibilityMeta"
+  statements:
+    - source: "Meta-Theorem I: Universal Cut-Footprint & Causal-Horizon Obstruction"
+      lean: "ImpossibilityMeta.universal_cut_horizon_meta_barrier"
+      module: "ImpossibilityMeta"
+      status: "proved"
+      note: "Proves universal cut-flux composition, exact conservation, and tight pigeonhole dirty span ((k - F) + (zR - F)) across any cut z <= N (including cut-local phases, exact oracle cut-sorters, cross-cut gate caps, and left/right hot fringes), paired with the lightcone + monotone-stride causal-horizon obstruction (N - S - 2^t + 1)."
+    - source: "Corollary I.1: Single-Pass Stride & Skip-Fringe Closure"
+      lean: "ImpossibilityMeta.cor_singlePass_stride_and_skipFringe_barrier"
+      module: "ImpossibilityMeta"
+      status: "proved"
+      note: "Closes fixed-degree single-pass dyadic/Comb cascades and 1-pass bipartite skip-fringe enhancers on N = 2^m wires."
+    - source: "Corollary I.2: Iterated HotPer Saturation & Ergodic 1/3 QPyramid Overflow"
+      lean: "ImpossibilityMeta.cor_qpyramid_third_cut_fringe_overflow"
+      module: "ImpossibilityMeta"
+      status: "proved"
+      note: "Derives multi-round HotPer capacity saturation and ergodic 1/3 QPyramid overflow >= m_j / 12 + 1 across all dyadic scales m_j = 2^(r - j) >= 4 directly from Meta-Theorem I."
+    - source: "Corollary I.3: Multi-Cycle r-Pass Oracle REF-V & General 1-Cycle V-Cycle Closure"
+      lean: "ImpossibilityMeta.cor_oracle_rCycle_vcycle_barrier"
+      module: "ImpossibilityMeta"
+      status: "proved"
+      note: "Unifies capacity-bounded and full-width anti-fold top-gap r-cycle exact-oracle V-cycle barriers with the general (non-bipartite) 1-cycle oracle V-cycle barrier."
+    - source: "Meta-Theorem II: Universal Unordered-Bipartite Neighborhood x Oblivious-Merge Entropy Dilemma"
+      lean: "ImpossibilityMeta.universal_bipartite_merge_dilemma"
+      module: "ImpossibilityMeta"
+      status: "proved"
+      note: "Unifies pure-bipartite static-vs-sequential equivalence and the universal k / (D + 1) floor with sentinel-pinning reduction to Merge(s, s), the full-constant 1.0 * s * log2 s MPT bound, and the coupled pre-halver x cleanup dilemma."
+    - source: "Corollary II.1: Pre-Halving + Pruned Merge Quadratic Wall & Single-Level Net Loss"
+      lean: "ImpossibilityMeta.cor_prehalve_merge_quadratic_wall"
+      module: "ImpossibilityMeta"
+      status: "proved"
+      note: "Establishes the 0.25 * (1 - 2^(1 - r)) * N * (log2 N)^2 quadratic barrier for fixed-degree bipartite pre-halving + recursive half-sorts + cleanup, and proves strict single-level net loss for all D >= 2."
+    - source: "Corollary II.2a: 1D Memoryless Unordered Block-Reset Seam Cliffs"
+      lean: "ImpossibilityMeta.cor_unordered_seam_cliff"
+      module: "ImpossibilityMeta"
+      status: "proved"
+      note: "Combines the unordered chain degree-product bound with the horizon-3 heterogeneous 1/(d+1) (sumDegs <= 13) and uniform Bassalygo-Pinsker (h * d <= 53) seam cliffs."
+    - source: "Corollary II.2b: Oblivious K-Quantile Omega(log2 K) Replication Wall"
+      lean: "ImpossibilityMeta.cor_quantile_lift_replication_wall"
+      module: "ImpossibilityMeta"
+      status: "proved"
+      note: "Combines the general Omega((b / s_target) * (2*K*b) * log2 K) replication tax barrier with explicit Batcher Odd-Even (FQ-OE) and Bitonic (FQ-Bit) closures for all t >= 1."
+    - source: "Theorem III: Exact Escape-Corridor Sharpness Separations"
+      lean: "ImpossibilityMeta.escape_corridor_separations"
+      module: "ImpossibilityMeta"
+      status: "proved"
+      note: "Proves strict necessity of every hypothesis via the 32-wire non-bipartite post-Hourglass separation (hg32Net), the ordered d = 1 anti-diagonal folded-layer separation, and the r = 2 mirror-fold exact oracle sorter."

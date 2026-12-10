@@ -1,0 +1,21 @@
+{
+  "challenge_module": "ImpossibilityMeta.Challenge",
+  "solution_module": "ImpossibilityMeta",
+  "theorem_names": [
+    "ImpossibilityMeta.universal_cut_horizon_meta_barrier",
+    "ImpossibilityMeta.cor_singlePass_stride_and_skipFringe_barrier",
+    "ImpossibilityMeta.cor_qpyramid_third_cut_fringe_overflow",
+    "ImpossibilityMeta.cor_oracle_rCycle_vcycle_barrier",
+    "ImpossibilityMeta.universal_bipartite_merge_dilemma",
+    "ImpossibilityMeta.cor_prehalve_merge_quadratic_wall",
+    "ImpossibilityMeta.cor_unordered_seam_cliff",
+    "ImpossibilityMeta.cor_quantile_lift_replication_wall",
+    "ImpossibilityMeta.escape_corridor_separations"
+  ],
+  "definition_names": [],
+  "permitted_axioms": [
+    "propext",
+    "Quot.sound",
+    "Classical.choice"
+  ]
+}
