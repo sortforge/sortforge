@@ -1,0 +1,135 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathlib-initiative/formalization.yaml/main/schema/formalization.schema.json
+version: "v0.4"
+
+project:
+  name: "VanVoorhisSuperLinear: All-r Super-Linear Van Voorhis (1974) Parity-Corner Sorting Network Theorem"
+  description: >-
+    Pure core Lean 4.35.0 formalization (zero external dependencies, zero sorry, zero
+    native_decide) proving the search-free all-r parity-corner pruning theorem for Van Voorhis
+    (1974)'s four-quadrant Young-diagram merger gamma2(r) ++ F2B(2r, r). Semantic parity-corner
+    pruning of extreme even-indexed adjacent comparators (4J + 1, 4J + 2) inside F2B removes
+    exactly Delta_Y4(r) = (4^(r - 1) + 20) / 3 - 2^(r - 1) - 2 * r comparators (12, 66, 304,
+    1294, 5324, ... -> 4^r / 12) for every r >= 4 without search blobs. Lifting through the
+    [2^r, 2^r] Young-diagram merger recurrence and Van Voorhis Construction 1 breaks the
+    52-year 0.25 * N * (log2 N)^2 - c * N * log2 N + O(N) square-grid asymptotic barrier and
+    proves S(4^(2^m)) <= (1/4) * N * (log2 N)^2 - (1/24) * N * log2 N * log2 log2 N (with no
+    positive O(N log2 N) overhead) for all m >= 2, along with exact concrete records
+    Young4(16x16..256x256) <= 835, 4443, 22027, 104811, 485419, f(32x32..256x256) <= 11319,
+    67303, 374023, 1981511, and S(65536) <= 3844679.
+  authors:
+    - name: "Anton Totomanov"
+      github: "totomanov"
+      orcid: "0009-0006-9055-602X"
+  license: "MIT"
+  responsible_maintainers:
+    - name: "Anton Totomanov"
+      github: "totomanov"
+      orcid: "0009-0006-9055-602X"
+
+classification:
+  arxiv:
+    - "cs.DS"
+    - "cs.CC"
+    - "math.CO"
+  msc2020:
+    - "68P10"
+    - "68R05"
+
+sources:
+  - title: "SortForge: All-r Super-Linear Van Voorhis Parity-Corner Sorting Networks"
+    authors:
+      - name: "Anton Totomanov"
+        github: "totomanov"
+        orcid: "0009-0006-9055-602X"
+    type: "original-proof"
+    location: "https://github.com/totomanov/sortforge"
+    relationship: "other"
+    license: "MIT"
+    note: >-
+      Original search-free all-r parity-corner pruning construction and machine-checked proof
+      in proofs/VanVoorhisSuperLinear.lean and proofs/VanVoorhisSuperLinearCore.lean.
+  - title: "An Economical Construction for Sorting Networks"
+    authors:
+      - "David C. Van Voorhis"
+    id: "https://doi.org/10.1145/1499586.1499795"
+    type: "paper"
+    relationship: "background"
+    note: "AFIPS National Computer Conference (1974), pp. 921-927; baseline Constructions 1-6 and F2B merger."
+
+related_formalizations: []
+
+status:
+  scope: >-
+    Complete zero-sorry, zero-external-dependency formalization of all 7 headline theorems in
+    proofs/VanVoorhisSuperLinear.lean (privately importing sibling modules PeriodicMerge,
+    YoungCornerSort, VanVoorhis1974, and VanVoorhisSuperLinearCore), matched against the
+    zero-import trusted statement surface proofs/palomar/VanVoorhisSuperLinear/Challenge.lean
+    via proofs/palomar/VanVoorhisSuperLinear/comparator.json under leanprover/lean4:v4.35.0
+    with standard axioms only.
+  sorry_count: 0
+  sorry_in_definitions: 0
+  axioms:
+    - "propext"
+    - "Quot.sound"
+    - "Classical.choice"
+
+automation:
+  methods:
+    - method: "agent"
+      framework: "Antigravity"
+      tool_setup: >-
+        Human-directed mathematical discovery and Lean 4 formalization using Antigravity
+        agents and Lean 4.35.0 compiler verification (pure core Lean, zero external dependencies).
+      prompting_notes: >-
+        The human author directed the all-r super-linear parity-corner formalization extending
+        VanVoorhis1974.lean. AI agents assisted with proving and structuring the Lean 4 modules,
+        Challenge.lean, and formalization.yaml metadata.
+
+review:
+  status: "self-assessed"
+  reviewers:
+    - "Anton Totomanov"
+  notes: >-
+    Verified verbatim definition and theorem correspondence between
+    proofs/palomar/VanVoorhisSuperLinear/Challenge.lean and proofs/VanVoorhisSuperLinear.lean,
+    clean zero-warning compilation under Lean 4.35.0, and #print axioms audit confirming only
+    standard Lean axioms.
+
+alignment:
+  namespace: "VanVoorhisSuperLinear"
+  statements:
+    - source: "Exact Pruned Four-Quadrant Recombination Size"
+      lean: "VanVoorhisSuperLinear.prunedYoung4Step_length"
+      module: "VanVoorhisSuperLinear"
+      status: "proved"
+      note: "Proves (prunedYoung4Step r).length = vvYoung4StepLen r - deltaY4 r and 3 * deltaY4 r + 3 * 2^(r - 1) + 6 * r = 4^(r - 1) + 20 for all r >= 4."
+    - source: "All-r Pruned Four-Quadrant Young-Diagram Recombination"
+      lean: "VanVoorhisSuperLinear.exists_pruned_young4_pow2"
+      module: "VanVoorhisSuperLinear"
+      status: "proved"
+      note: "Proves IsYoungMerger r (gamma1 r gamma ++ prunedYoung4Step r) with exact saving deltaY4 r for all r >= 4."
+    - source: "All-r Super-Linear Young-Diagram Merger Closed Form"
+      lean: "VanVoorhisSuperLinear.exists_young_merger_pow2_superlinear"
+      module: "VanVoorhisSuperLinear"
+      status: "proved"
+      note: "Proves 96 * net.length + (8 * r - 31) * 4^r + 48 * 2^r + 64 * r = 96 * fVV r + 128 for all r >= 4."
+    - source: "Headline Super-Linear Sorting Network Theorem (S(4^(2^m)) <= (1/4) N (lg N)^2 - (1/24) N lg N lg lg N)"
+      lean: "VanVoorhisSuperLinear.exists_sort_4pow2m_superlinear"
+      module: "VanVoorhisSuperLinear"
+      status: "proved"
+      note: "Proves 24 * net.length + m * N * lgN <= 24 * sVV m + 3 * N * lgN and 24 * net.length + (m + 1) * N * lgN <= 6 * N * lgN^2 for all m >= 2."
+    - source: "Concrete Pruned Young4 Step Sizes (r = 4..8)"
+      lean: "VanVoorhisSuperLinear.prunedYoung4Step_lengths_4_to_8"
+      module: "VanVoorhisSuperLinear"
+      status: "proved"
+      note: "Proves exact comparator counts 835, 4443, 22027, 104811, 485419 for r = 4..8."
+    - source: "Concrete Young-Diagram Merger Records (32x32 to 256x256)"
+      lean: "VanVoorhisSuperLinear.exists_young_merger_concrete_records"
+      module: "VanVoorhisSuperLinear"
+      status: "proved"
+      note: "Proves f(32,32) <= 11319, f(64,64) <= 67303, f(128,128) <= 374023, and f(256,256) <= 1981511."
+    - source: "Concrete 65,536-Wire Sorting Network Milestone"
+      lean: "VanVoorhisSuperLinear.exists_sort_65536_3844679"
+      module: "VanVoorhisSuperLinear"
+      status: "proved"
+      note: "Proves S(65536) <= 3844679 (-28804 vs Van Voorhis 1974)."

@@ -22,6 +22,8 @@ roots = [
   "StaircaseTwoCore",
   "TripleKraft",
   "VanVoorhis1974",
+  "VanVoorhisSuperLinear",
+  "VanVoorhisSuperLinearCore",
   "WengerHalvers",
   "WindowFinisher",
   "WindowOptimality",
@@ -46,6 +48,7 @@ roots = [
   "PeriodicMerge.Challenge",
   "StaircaseTwoCore.Challenge",
   "TripleKraft.Challenge",
+  "VanVoorhisSuperLinear.Challenge",
   "WengerHalvers.Challenge",
   "WindowOptimality.Challenge",
 ]

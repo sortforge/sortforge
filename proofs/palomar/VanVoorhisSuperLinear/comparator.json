@@ -1,0 +1,19 @@
+{
+  "challenge_module": "VanVoorhisSuperLinear.Challenge",
+  "solution_module": "VanVoorhisSuperLinear",
+  "theorem_names": [
+    "VanVoorhisSuperLinear.prunedYoung4Step_length",
+    "VanVoorhisSuperLinear.exists_pruned_young4_pow2",
+    "VanVoorhisSuperLinear.exists_young_merger_pow2_superlinear",
+    "VanVoorhisSuperLinear.exists_sort_4pow2m_superlinear",
+    "VanVoorhisSuperLinear.prunedYoung4Step_lengths_4_to_8",
+    "VanVoorhisSuperLinear.exists_young_merger_concrete_records",
+    "VanVoorhisSuperLinear.exists_sort_65536_3844679"
+  ],
+  "definition_names": [],
+  "permitted_axioms": [
+    "propext",
+    "Quot.sound",
+    "Classical.choice"
+  ]
+}
