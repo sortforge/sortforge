@@ -181,20 +181,22 @@ Constant-time SIMD sorting and selection in C99 with Rust bindings.
 
 ## Benchmarks
 
-Measured inside `djbsort-20260621`'s `sortbench` harness across 313 geometric sizes from 8 to 131,072, 256 unaligned odd-stride permutations per size, stabilized quartiles, verified against `std::sort`. Values are cycles per byte; lower is faster.
+![ttsort vs djbsort sortbench](docs/sortbench.svg)
+
+Measured inside `djbsort-20260621`'s `sortbench` harness across 313 geometric sizes from 8 to 131,072, 256 unaligned odd-stride permutations per size, stabilized quartiles, verified against `std::sort`. Values are cycles per byte on x86-64 and ns per byte on ARM64; lower is faster.
 
 ### Summary across `sortbench` sizes
 
 | Architecture | Backend | Type | Geomean vs `djbsort` | Geomean `N >= 1024` | Peak | Wins |
 |---|---|---|---:|---:|---:|---:|
-| x86-64 | AVX2 | `int32` | 1.08x | 1.06x | 1.99x | 289 / 313 |
-| x86-64 | AVX2 | `int64` | 1.23x | 1.32x | 1.73x | 277 / 313 |
-| x86-64 | AVX-512 | `int32` | 1.21x | 1.28x | 1.81x | 291 / 313 |
-| x86-64 | AVX-512 | `int64` | 2.17x | 2.44x | 3.19x | 313 / 313 |
-| ARM64 | NEON | `int32` | 1.11x | 1.14x | 1.31x | 227 / 265 |
-| ARM64 | NEON | `int64` | 1.10x | 1.11x | 1.33x | 251 / 265 |
+| x86-64 | AVX2 | `int32` | 1.04x | 1.08x | 1.51x | 253 / 313 |
+| x86-64 | AVX2 | `int64` | 1.23x | 1.38x | 1.66x | 277 / 313 |
+| x86-64 | AVX-512 | `int32` | 1.53x | 1.65x | 3.43x | 311 / 313 |
+| x86-64 | AVX-512 | `int64` | 2.25x | 2.58x | 3.87x | 310 / 313 |
+| ARM64 | NEON | `int32` | 1.10x | 1.14x | 1.30x | 215 / 265 |
+| ARM64 | NEON | `int64` | 1.12x | 1.13x | 1.31x | 244 / 265 |
 
-ARM64 rows cover the 265 `sortbench` sizes from 64 to 131,072 because the 41.7 ns hardware timer quantizes smaller single-call timings; both `int32` and `int64` win 169 / 169 sizes for `N >= 1024`. Exact cycle counts depend on microarchitecture.
+ARM64 rows cover the 265 `sortbench` sizes from 64 to 131,072 (8 interleaved runs, 512 timings per size) because the 41.7 ns hardware timer quantizes smaller single-call timings; both `int32` and `int64` win 169 / 169 sizes for `N >= 1024`. Exact cycle counts depend on microarchitecture.
 
 ### `int32` cycles/byte
 
