@@ -74,7 +74,7 @@ sources:
       - "Anton Totomanov"
     id: "https://doi.org/10.5281/zenodo.24969641"
     type: "preprint"
-    location: "https://github.com/totomanov/sortforge"
+    location: "https://github.com/sortforge/sortforge"
     relationship: "formalizes"
     license: "MIT"
     note: >-

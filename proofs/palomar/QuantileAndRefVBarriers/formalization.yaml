@@ -65,7 +65,7 @@ sources:
         github: "totomanov"
         orcid: "0009-0006-9055-602X"
     type: "original-proof"
-    location: "https://github.com/totomanov/sortforge"
+    location: "https://github.com/sortforge/sortforge"
     relationship: "other"
     license: "MIT"
     note: >-

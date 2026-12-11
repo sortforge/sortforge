@@ -70,7 +70,7 @@ sources:
     authors:
       - "Anton Totomanov"
     type: "original-proof"
-    location: "https://github.com/totomanov/sortforge"
+    location: "https://github.com/sortforge/sortforge"
     relationship: "other"
     license: "MIT"
     note: >-

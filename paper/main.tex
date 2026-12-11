@@ -551,7 +551,7 @@ Van Voorhis (1974)~\cite{vanvoorhis1974} & $3{,}651$ & $3{,}873{,}483$ & $-0.395
 \section{Formal Verification and Trusted Computing Base}
 \label{sec:verify}
 
-All Lean~4 proofs, explicit network artifacts, and verification scripts are available in the public repository \href{https://github.com/totomanov/sortforge}{\texttt{github.com/totomanov/sortforge}}. Rather than trusting an external SAT solver or computer-algebra script for any theorem in this paper, the entire theorem chain of \Cref{sec:young,sec:s256,sec:asymp} is machine-checked inside the Lean~4.35.0 kernel~\cite{demoura2021} with zero external dependencies (not even Mathlib), zero \code{sorry}, zero \code{native\us decide}, and only Lean's standard foundational axioms (\code{propext}, \code{Classical.choice}, and \code{Quot.sound}, with \code{zero\us one\us principle} using only \code{propext} and \code{Quot.sound}).
+All Lean~4 proofs, explicit network artifacts, and verification scripts are available in the public repository \href{https://github.com/sortforge/sortforge}{\texttt{github.com/sortforge/sortforge}}. Rather than trusting an external SAT solver or computer-algebra script for any theorem in this paper, the entire theorem chain of \Cref{sec:young,sec:s256,sec:asymp} is machine-checked inside the Lean~4.35.0 kernel~\cite{demoura2021} with zero external dependencies (not even Mathlib), zero \code{sorry}, zero \code{native\us decide}, and only Lean's standard foundational axioms (\code{propext}, \code{Classical.choice}, and \code{Quot.sound}, with \code{zero\us one\us principle} using only \code{propext} and \code{Quot.sound}).
 
 \Cref{lst:tcb} displays the complete Trusted Computing Base required to inspect our sorting-network claims: the Boolean and total-preorder semantics (\code{applyCE}, \code{applyCEs}, \code{applyCEGen}, \code{applyCEsGen}), Knuth's constructively proved zero-one principle (\code{zero\us one\us principle}), the exact Lean definitions of Van Voorhis's recurrences (\code{fVV}, \code{sVV}, matching~\eqref{eq:vv-f}--\eqref{eq:vv-s}), and the headline theorems for $N = 256$ and $N = 4^{2^k}$. Lean certifies comparator counts (\code{net.length}) and sortedness over arbitrary total preorders; parallel layer depth ($D = 41$ in \Cref{fig:arch-256}) is computed externally, and the $N = 256$ network is also independently audited across all $2^{256}$ binary inputs with CaDiCaL~3.1.0~\cite{biere2024}.
 
@@ -755,7 +755,7 @@ arXiv:2203.01579, 2022.
 \bibitem{totomanov2026periodic}
 A.~Totomanov,
 \emph{Maximizing boundary shifts in periodic merging networks},
-companion note in \url{https://github.com/totomanov/sortforge}, 2026.
+companion note in \url{https://github.com/sortforge/sortforge}, 2026.
 
 \bibitem{vanvoorhis1971a}
 D.~C.~Van Voorhis,
