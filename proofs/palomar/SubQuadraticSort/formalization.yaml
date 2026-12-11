@@ -2,26 +2,35 @@
 version: "v0.4"
 
 project:
-  name: "SubQuadraticSort: Positive All-N O(N log2 N) Sorting Network Records (64.65 Unconditional, 3499/21 Ramanujan)"
+  name: "SubQuadraticSort: All-2^m O(N log2 N) Sorting Network Upper Bounds (64.65 Unconditional, 3499/21 Balanced Ramanujan)"
   description: >-
     Pure core Lean 4.35.0 formalization (zero external dependencies, zero sorry, zero
-    native_decide, standard axioms [propext, Classical.choice, Quot.sound] only) proving
-    concrete all-2^m O(N log2 N) comparator-count upper bounds for Boolean sorting networks
-    via Period-R Zig-Zag + Zoom recursion, asymmetric Chernoff-Pinsker AttRec_2 cores, and
-    exact division-free Tanner spectral certificates. Every sorting network is formalized as
-    a finite list of standard compare-exchange gates (a, b) with 0 <= a < b < N acting on
-    Boolean wire arrays (Nat -> Bool), guaranteeing sorted output on all 2^N Boolean inputs.
-    Establishes:
-    (1) Unconditional all-m sorting network on N = 2^m wires with <= 64.65 N log2 N
-    comparators (exists_unconditional_nlogn_sort: 2000 * |net| <= 129300 * m * 2^m, C0 = 0),
-    built from the CHmix5-R5-ZZ 5-stage asymmetric AttRec_2 wrap + Period-5 Zig-Zag-Zoom
-    schedule using pure-Nat probabilistic-method Chernoff-Pinsker halver existence (zero
-    unproven halver hypotheses);
-    (2) Unconditional strict < 0.25 N (log2 N)^2 crossover for all m >= 256
-    (exists_unconditional_beats_quarter_nlog2sq: 4 * |net| < m^2 * 2^m); and
-    (3) Balanced even-degree Ramanujan halver family bound <= 3499/21 ~= 166.62 N log2 N
-    (exists_ramanujan_nlogn_sort: 21 * |net| <= 3499 * m * 2^m) via the RamEvS-R3-4SW
-    Period-3 schedule and AttRec_2 spectral certificate.
+    native_decide, standard axioms only) establishing explicit all-2^m O(N log2 N)
+    comparator-count upper bounds for Boolean sorting networks via Period-R Zig-Zag-Zoom
+    recursion, asymmetric Chernoff-Pinsker AttRec_2 cores, and exact division-free Tanner
+    spectral certificates. Every sorting network is formalized as a finite list of standard
+    compare-exchange gates (a, b) with 0 <= a < b < N acting on Boolean wire arrays
+    (Nat -> Bool), guaranteeing sorted output on all 2^N Boolean inputs (IsSortingNet).
+    Establishes three headline theorems:
+    (1) Unconditional all-m sorting-network bound <= 64.65 N log2 N on N = 2^m wires
+    (exists_unconditional_nlogn_sort: for every m : Nat, there exists a standard sorting
+    network on 2^m wires with 2000 * |net| <= 129300 * m * 2^m, with zero additive constant
+    and zero unproven halver hypotheses), proved using the 5-stage asymmetric CHmix5-R5-ZZ
+    AttRec_2 core and Period-5 Zig-Zag-Zoom recursion backed by pure-Nat finite bijection
+    counting for matching-first Chernoff-Pinsker halver existence;
+    (2) Unconditional strict < 0.25 N (log2 N)^2 crossover for every m >= 256
+    (exists_unconditional_beats_quarter_nlog2sq: 4 * |net| < m^2 * 2^m on N = 2^m wires); and
+    (3) Conditional balanced even-degree Ramanujan bound <= (3499 / 21) N log2 N
+    (approximately 166.62 N log2 N; exists_ramanujan_nlogn_sort: assuming
+    HasBalancedRamanujanHalvers — that for all m > 0 and even d >= 2 there exists a
+    matching-first bipartite halver on 2*m wires of size <= d*m satisfying the division-free
+    Tanner bound IsTannerHalver m (4 * (d - 1)) (d * d) — proves for every m : Nat existence
+    of a standard sorting network on 2^m wires with 21 * |net| <= 3499 * m * 2^m) via the
+    Period-3 RamEvS-R3-4SW schedule and exact integer spectral certificates.
+    All formal statements are over Boolean wire arrays (Nat -> Bool); lifting to arbitrary
+    totally ordered domains via Knuth's zero-one principle and literature context from
+    Ajtai-Komlos-Szemeredi (1983), Paterson (1990), Seiferas (2009), and Goodrich (2014) are
+    external literature context.
   authors:
     - name: "Anton Totomanov"
       github: "totomanov"
@@ -43,7 +52,7 @@ classification:
     - "05C48"
 
 sources:
-  - title: "SortForge: Positive All-N O(N log2 N) Sorting Networks in Pure Core Lean 4"
+  - title: "SortForge: All-2^m O(N log2 N) Sorting Networks in Pure Core Lean 4"
     authors:
       - "Anton Totomanov"
     type: "original-proof"
@@ -51,45 +60,108 @@ sources:
     relationship: "other"
     license: "MIT"
     note: >-
-      Original Period-R Zig-Zag-Zoom + asymmetric AttRec_2 construction and machine-checked
-      proof in proofs/SubQuadraticSort*.lean in the SortForge repository.
-  - title: "An O(n log n) Sorting Network"
+      Original Period-R Zig-Zag-Zoom recursion, asymmetric AttRec_2 halver cores, exact integer
+      contraction certificates, and pure core Lean 4.35.0 formalization in
+      proofs/SubQuadraticSort*.lean in the SortForge repository.
+  - title: "Sorting in c log n parallel steps"
     authors:
       - "Miklos Ajtai"
       - "Janos Komlos"
       - "Endre Szemeredi"
+    id: "https://doi.org/10.1007/BF02579338"
     type: "paper"
     relationship: "background"
-    note: "STOC 1983, pp. 1-9; first O(N log N) sorting network."
-  - title: "Improved Sorting Networks with O(log N) Depth"
+    note: "Combinatorica 3(1) (1983), pp. 1-19 (preliminary version STOC 1983); O(N log N) sorting network."
+  - title: "Improved sorting networks with O(log N) depth"
     authors:
       - "Michael S. Paterson"
+    id: "https://doi.org/10.1007/BF01840378"
     type: "paper"
     relationship: "background"
-    note: "Algorithmica 5 (1990), 75-92."
-  - title: "A Simpler Construction of Optimal-Depth Sorting Networks"
+    note: "Algorithmica 5 (1990), pp. 75-92; simplified O(N log N) sorting network analysis."
+  - title: "Sorting networks of logarithmic depth, further simplified"
     authors:
-      - "Joel Seiferas"
+      - "Joel I. Seiferas"
+    id: "https://doi.org/10.1007/s00453-007-9025-6"
     type: "paper"
     relationship: "background"
-    note: "Algorithmica 53 (2009), 300-309."
+    note: "Algorithmica 53(3) (2009), pp. 374-384; simplified O(log N)-depth sorting network invariants."
   - title: "Zig-Zag Sort: A Simple Deterministic Data-Oblivious Sorting Algorithm Running in O(n log n) Time"
     authors:
       - "Michael T. Goodrich"
+    id: "https://doi.org/10.1145/2591796.2591830"
     type: "paper"
     relationship: "background"
-    note: "STOC 2014, pp. 684-693."
+    note: "STOC 2014, pp. 684-693; deterministic O(N log N) zig-zag sorting network architecture."
+  - title: "The Art of Computer Programming, Volume 3: Sorting and Searching"
+    authors:
+      - "Donald E. Knuth"
+    type: "book"
+    relationship: "background"
+    note: "2nd edition, Section 5.3.4 (Networks for Sorting); zero-one principle and comparator networks."
 
-related_formalizations:
-  - id: "PALOMAR-2026-12-09-000024"
-    relationship: "builds-on"
-    note: >-
-      Reuses WindowFinisher.final_zigzag_finisher_sorts and HalverCore primitives inside the
-      internal proof modules SubQuadraticSortBase..SubQuadraticSortCore.
+related_formalizations: []
 
 status:
   scope: >-
     Complete zero-sorry, zero-external-dependency formalization of all 3 headline theorems in
-    proofs/SubQuadraticSort.lean (privately importing SubQuadraticSortCore), matched against
+    proofs/SubQuadraticSort.lean (privately importing sibling modules SubQuadraticSortCore,
+    SubQuadraticSortBase, SubQuadraticSortWrap, SubQuadraticSortCHWrap, SubQuadraticSortCert*,
+    SubQuadraticSortZigZag*, HalverCore, AlgebraicHalvers, and WindowFinisher), matched against
     the zero-import trusted statement surface proofs/palomar/SubQuadraticSort/Challenge.lean
-    and verified by Lean 4.35.0 leanchecker.
+    via proofs/palomar/SubQuadraticSort/comparator.json under leanprover/lean4:v4.35.0 with
+    standard axioms only (propext, Quot.sound, Classical.choice).
+  sorry_count: 0
+  sorry_in_definitions: 0
+  axioms:
+    - "propext"
+    - "Quot.sound"
+    - "Classical.choice"
+
+automation:
+  methods:
+    - method: "agent"
+      framework: "Antigravity"
+      tool_setup: >-
+        Human-directed mathematical discovery and Lean 4 formalization using Antigravity
+        agents, offline C++/Python certificate search (to find the finite rational/integer
+        contraction tables verified in-kernel), and Lean 4.35.0 compiler verification (pure
+        core Lean, zero external dependencies).
+      prompting_notes: >-
+        The human author directed the Period-R Zig-Zag-Zoom architecture, asymmetric AttRec_2
+        halver wrap design, and exact pure-Nat certification strategy. All contraction tables
+        and probabilistic halver existence bounds are verified inside the Lean 4 kernel with
+        zero trust in floating-point arithmetic or external solvers. AI agents assisted with
+        proving and refactoring the Lean modules, Challenge.lean, and metadata.
+
+review:
+  status: "self-assessed"
+  reviewers:
+    - "Anton Totomanov"
+  notes: >-
+    The author reviewed all 13 definitions (applyCE, applyCEs, IsSorted, IsSortingNet, sumFin,
+    countOnesRange, countZerosRange, IsPerm, matchingLayer, IsBipartiteNet,
+    IsMatchingFirstBipartite, IsTannerHalver, HasBalancedRamanujanHalvers) and all 3 theorem
+    statements in proofs/palomar/SubQuadraticSort/Challenge.lean, verified verbatim
+    correspondence with proofs/SubQuadraticSort.lean, built cleanly under Lean 4.35.0, and
+    audited #print axioms output (propext, Classical.choice, Quot.sound only). No independent
+    external human peer review has been conducted yet.
+
+alignment:
+  namespace: "SubQuadraticSort"
+  statements:
+    - source: "Unconditional All-2^m O(N log2 N) Sorting Network (<= 64.65 N log2 N)"
+      lean: "SubQuadraticSort.exists_unconditional_nlogn_sort"
+      module: "SubQuadraticSort"
+      status: "proved"
+      note: "Unconditional existence for every m : Nat of a standard sorting network on 2^m Boolean wires satisfying 2000 * net.length <= 129300 * m * 2^m (<= 64.65 * m * 2^m, zero additive constant, zero unproven halver hypotheses)."
+    - source: "Unconditional Strict < 0.25 N (log2 N)^2 Crossover (m >= 256)"
+      lean: "SubQuadraticSort.exists_unconditional_beats_quarter_nlog2sq"
+      module: "SubQuadraticSort"
+      status: "proved"
+      note: "Unconditional existence for every m >= 256 of a standard sorting network on 2^m Boolean wires satisfying 4 * net.length < m * m * 2^m."
+    - source: "Conditional Balanced Even-Degree Ramanujan O(N log2 N) Sorting Network (<= 3499/21 N log2 N)"
+      lean: "SubQuadraticSort.exists_ramanujan_nlogn_sort"
+      module: "SubQuadraticSort"
+      status: "proved"
+      note: "Conditional on HasBalancedRamanujanHalvers (existence of matching-first bipartite halvers of size <= d*m obeying IsTannerHalver m (4*(d-1)) (d*d) for all m > 0 and even d >= 2), proves existence for every m : Nat of a standard sorting network on 2^m Boolean wires satisfying 21 * net.length <= 3499 * m * 2^m."

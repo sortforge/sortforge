@@ -192,6 +192,10 @@ theorem exists_ramanujan_nlogn_sort (hRam : HasBalancedRamanujanHalvers) (m : Na
   rcases SubQuadraticSortCore.exists_ramanujan_nlogn_sort (hasRam_to_core hRam) m with ⟨net, hsort, hlen⟩
   exact ⟨net, isSortingNet_of_core hsort, hlen⟩
 
+#print axioms exists_unconditional_nlogn_sort
+#print axioms exists_unconditional_beats_quarter_nlog2sq
+#print axioms exists_ramanujan_nlogn_sort
+
 end SubQuadraticSort
 
 end
