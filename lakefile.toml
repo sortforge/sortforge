@@ -8,6 +8,7 @@ srcDir = "proofs"
 roots = [
   "AlgebraicHalvers",
   "AntipodalModK",
+  "ButterflyBarrierLB",
   "CayleyTopL",
   "CkksSingerMapB",
   "CornerstoneSort",

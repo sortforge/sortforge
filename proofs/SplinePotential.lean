@@ -512,7 +512,7 @@ theorem h_zero : h 0 = 0 := by
     (by rw [knotQ_zero]; grind)
     (by have := knotQ_lt (k := 0) (by omega); rw [knotQ_zero] at this; grind)
   have he : evalIntT 0 0 = 0 := by decide
-  have hz : (0 : Rat) = ((0 : Int) : Rat) / 1024 := by simp [Rat.intCast_zero]; grind
+  have hz : (0 : Rat) = ((0 : Int) : Rat) / 1024 := by simp; grind
   rw [h0, hz, pieceEval_eq_evalIntT, he, Rat.intCast_zero]; grind
 
 theorem h_one : h 1 = 0 := by
@@ -559,7 +559,7 @@ private theorem piece_dd_nonpos {k : Nat} (hk : k < 68) {x : Rat}
   unfold ddIntT at hdl hdr
   have hdl' := intCast_le hdl
   have hdr' := intCast_le hdr
-  simp only [Rat.intCast_add, Rat.intCast_mul, Rat.intCast_ofNat, Rat.intCast_zero] at hdl' hdr'
+  simp only [Rat.intCast_add, Rat.intCast_mul, Rat.intCast_ofNat] at hdl' hdr'
   rw [← knotQ_mul1024 (by omega)] at hdl'
   rw [← knotQ_mul1024 (by omega)] at hdr'
   have hkn : knotQ k < knotQ (k + 1) := knotQ_lt hk
@@ -783,17 +783,16 @@ private theorem findPiece_half {x : Rat} (hx0 : 0 ≤ x) (hx1 : x ≤ 1 / 2) :
     exact ⟨0, by omega, by rw [knotQ_zero]; grind,
       by have := knotQ_lt (k := 0) (by omega); rw [knotQ_zero] at this; grind⟩
 
-private theorem env_combine_helper {S a w u d0 d1 d2 d3 x hx : Rat}
-    (hs : 0 ≤ (1600000000 * a * (1024 - a) - d0) + (1600000000 * w * (1024 - 2 * a) - d1) * u +
-              (-(1600000000 * w * w) - d2) * u * u + (-d3) * u * u * u)
+private theorem env_combine_helper {S K16 a w u d0 d1 d2 d3 x hx : Rat}
+    (hs : 0 ≤ (K16 * a * (1024 - a) - d0) + (K16 * w * (1024 - 2 * a) - d1) * u +
+              ((-K16) * w * w - d2) * u * u + (-d3) * u * u * u)
     (hd : d0 + d1 * u + d2 * u * u + d3 * u * u * u = S * hx)
     (ht : a + w * u = 1024 * x)
-    (hS : S = 104857600000000) :
+    (hKS : K16 * 1024 * 1024 = 16 * S) :
     0 ≤ S * (16 * x * (1 - x) - hx) := by
-  have he : 1600000000 * a * (1024 - a) + 1600000000 * w * (1024 - 2 * a) * u +
-      (-(1600000000 * w * w)) * u * u = 1600000000 * (a + w * u) * (1024 - (a + w * u)) := by grind
-  have hK : 1600000000 * (1024 * x) * (1024 - 1024 * x) = S * (16 * x * (1 - x)) := by
-    rw [hS]; grind
+  have he : K16 * a * (1024 - a) + K16 * w * (1024 - 2 * a) * u +
+      ((-K16) * w * w) * u * u = K16 * (a + w * u) * (1024 - (a + w * u)) := by grind
+  have hK : K16 * (1024 * x) * (1024 - 1024 * x) = S * (16 * x * (1 - x)) := by grind
   grind
 
 private theorem h_env_half {x : Rat} (hx0 : 0 ≤ x) (hx1 : x ≤ 1 / 2) :
@@ -839,8 +838,11 @@ private theorem h_env_half {x : Rat} (hx0 : 0 ≤ x) (hx1 : x ≤ 1 / 2) :
   have hdiff : 0 ≤ (S : Rat) * (16 * x * (1 - x) - h x) := by
     simp only [Rat.intCast_sub, Rat.intCast_mul, Rat.intCast_neg, Rat.intCast_ofNat] at hsound
     have ht : ((knotVal k / 8 : Int) : Rat) + (((knotVal (k + 1) - knotVal k) / 8 : Int) : Rat) * u = 1024 * x := by grind
-    have hSval : (S : Rat) = 104857600000000 := by simp [S, Rat.intCast_ofNat]
-    exact env_combine_helper hsound hsh ht hSval
+    have hKS : (1600000000 : Rat) * 1024 * 1024 = 16 * (S : Rat) := by
+      have h1 : (1600000000 : Int) * 1024 * 1024 = 16 * S := by decide
+      have h2 := congrArg (fun z : Int => (z : Rat)) h1
+      simp only [Rat.intCast_mul, Rat.intCast_ofNat] at h2; exact h2
+    exact env_combine_helper (K16 := 1600000000) hsound hsh ht hKS
   have hdiv := rat_div_nonneg hdiff hSpos
   have hsimp : (S : Rat) * (16 * x * (1 - x) - h x) / (S : Rat) = 16 * x * (1 - x) - h x := by grind
   rw [hsimp] at hdiv; grind
@@ -854,17 +856,19 @@ theorem h_env {x : Rat} (hx0 : 0 ≤ x) (hx1 : x ≤ 1) : h x ≤ 16 * x * (1 - 
     grind
 
 private theorem ff_alg_helper {Sv ev : Rat} (hS : 0 < Sv)
-    (h : 4 * 635447 * Sv - 4000000 * ev ≤ 500000 * Sv) :
+    (h : 4 * 635447 * Sv - 2000000 * ev ≤ 250000 * Sv) :
     2 * (635447 / 500000 : Rat) - 2 * (ev / Sv) ≤ 1 / 4 := by
   have hSne : Sv ≠ 0 := by grind
-  have hdiv := rat_div_nonneg (show 0 ≤ 500000 * Sv - (4 * 635447 * Sv - 4000000 * ev) by grind)
-    (show 0 < 2000000 * Sv by have := rat_mul_nonneg (show (0 : Rat) ≤ 2000000 by decide) (show 0 ≤ Sv by grind); grind)
-  have hid : (500000 * Sv - (4 * 635447 * Sv - 4000000 * ev)) / (2000000 * Sv) =
+  have hdiv := rat_div_nonneg (show 0 ≤ 250000 * Sv - (4 * 635447 * Sv - 2000000 * ev) by grind)
+    (show 0 < 1000000 * Sv by have := rat_mul_nonneg (show (0 : Rat) ≤ 1000000 by decide) (show 0 ≤ Sv by grind); grind)
+  have hid : (250000 * Sv - (4 * 635447 * Sv - 2000000 * ev)) / (1000000 * Sv) =
       1 / 4 - (2 * (635447 / 500000 : Rat) - 2 * (ev / Sv)) := by
-    apply rat_mul_right_cancel (show 2000000 * Sv ≠ 0 by grind)
+    apply rat_mul_right_cancel (show 1000000 * Sv ≠ 0 by grind)
     rw [Rat.div_mul_cancel (by grind)]
     have hev : (ev / Sv) * Sv = ev := Rat.div_mul_cancel hSne
-    grind
+    have hrhs : ∀ q : Rat, (1 / 4 - (2 * (635447 / 500000 : Rat) - 2 * q)) * (1000000 * Sv) =
+        250000 * Sv - 4 * 635447 * Sv + 2000000 * (q * Sv) := by intro q; grind
+    rw [hrhs (ev / Sv), hev]; grind
   rw [hid] at hdiv; grind
 
 /-- Fresh–Fresh inequality: `2 V_fresh - 2 h(3/8) ≤ 1/4`. -/
@@ -874,7 +878,7 @@ theorem h_ff : 2 * V_fresh - 2 * h (3 / 8) ≤ 1 / 4 := by
       (by have : knotVal 30 = 3072 := rfl; unfold knotQ; rw [this, Rat.intCast_ofNat]; grind)
       (by have : knotVal 31 = 3328 := rfl; unfold knotQ; rw [this, Rat.intCast_ofNat]; grind)
   have hrep : (3 / 8 : Rat) = ((384 : Int) : Rat) / 1024 := by rw [Rat.intCast_ofNat]; grind
-  have hcert : 4 * 635447 * S - 4000000 * evalIntT 30 384 ≤ 500000 * S := by decide
+  have hcert : 4 * 635447 * S - 2000000 * evalIntT 30 384 ≤ 250000 * S := by decide
   have hr := intCast_le hcert
   simp only [Rat.intCast_sub, Rat.intCast_mul, Rat.intCast_ofNat] at hr
   have hSpos : (0 : Rat) < (S : Rat) := intCast_lt (by decide : (0 : Int) < S)
@@ -968,10 +972,11 @@ private theorem fp_piece_sound (k kl kr : Nat) (hk : k < 34) {x : Rat}
     rw [hxl_t, ← h_eq_piece hkl68 hxl_lo hxl_hi] at hshl
     rw [hxr_t, ← h_eq_piece hkr68 hxr_lo hxr_hi] at hshr
     have hconst : ((8 * 200 * 1048576 * (-385447) : Int) : Rat) = 8 * (S : Rat) * (1 / 2 - V_fresh) := by
-      have hSval : (S : Rat) = 104857600000000 := by simp [S, Rat.intCast_ofNat]
-      have hL : ((8 * 200 * 1048576 * (-385447) : Int) : Rat) = -646672753295360000 := by
-        simp [Rat.intCast_mul, Rat.intCast_neg, Rat.intCast_ofNat]; grind
-      rw [hL, hSval]; unfold V_fresh; grind
+      have hi : (500000 : Int) * (8 * 200 * 1048576 * (-385447)) = 8 * S * (250000 - 635447) := by decide
+      have hr := congrArg (fun z : Int => (z : Rat)) hi
+      simp only [Rat.intCast_mul, Rat.intCast_sub, Rat.intCast_ofNat] at hr
+      unfold V_fresh
+      grind
     have hdiff : 0 ≤ 8 * (S : Rat) * (1 / 2 - V_fresh - h x + h (x / 2) + h ((1 + x) / 2)) := by
       simp only [Rat.intCast_add, Rat.intCast_sub, Rat.intCast_neg] at hsound
       exact fp_combine_helper hsound hconst hshp hshl hshr
@@ -1074,6 +1079,7 @@ private theorem poly3_alg_id (c0 c1 c2 c3 A B C D mult s1 s2 : Rat) :
     intro u00 u01 u02 u10 u11 u12 u20 u21 u22; grind
   have hZ3 := hZ3_step t200 t201 t202 t210 t211 t212 t220 t221 t222
   rw [← hZ2] at hZ3
+  have hZ3' : Z * Z * Z = _ := hZ3
   have hcomb : ∀ p0 p1 p2 p3 q0 q1 q2 q3 r0 r1 r2 r3 : Rat,
       ((c0 + c1*A + c2*t200 + c3*p0)*mult + (c1*C + c2*t201 + c3*p1)*mult*s2 + (c2*t202 + c3*p2)*mult*s2*s2 + (c3*p3)*mult*s2*s2*s2) +
       ((c1*B + c2*t210 + c3*q0)*mult + (c1*D + c2*t211 + c3*q1)*mult*s2 + (c2*t212 + c3*q2)*mult*s2*s2 + (c3*q3)*mult*s2*s2*s2)*s1 +
@@ -1085,7 +1091,8 @@ private theorem poly3_alg_id (c0 c1 c2 c3 A B C D mult s1 s2 : Rat) :
             (r0 + r1*s2 + r2*s2*s2 + r3*s2*s2*s2)*s1*s1 +
             ((t220*B) + (t220*D + t221*B)*s2 + (t221*D + t222*B)*s2*s2 + (t222*D)*s2*s2*s2)*s1*s1*s1)) := by
     intro p0 p1 p2 p3 q0 q1 q2 q3 r0 r1 r2 r3; grind
-  rw [hcomb, ← hZ2, ← hZ3]
+  rw [hcomb, ← hZ2, ← hZ3']
+  simp only [Z, Rat.mul_assoc]
 
 private theorem poly3Mat_eval (k : Nat) (A B C D mult : Int) (s1 s2 : Rat) :
     evalMat4 (poly3Mat k A B C D mult) s1 s2 =
@@ -1196,6 +1203,15 @@ private theorem rat_M2_pos : (0 : Rat) < (M1 : Rat) * (M1 : Rat) := by
 private theorem rat_F2cu_pos : (0 : Rat) < (F2cu : Rat) := intCast_lt (by decide : (0 : Int) < F2cu)
 private theorem rat_S_pos : (0 : Rat) < (S : Rat) := intCast_lt (by decide : (0 : Int) < S)
 
+private theorem rat_div_lt_div_of_pos {a b c : Rat} (hab : a < b) (hc : 0 < c) : a / c < b / c := by
+  have hinv : 0 < c⁻¹ := by
+    have hnn := rat_div_nonneg (show (0 : Rat) ≤ 1 by decide) hc
+    have hc1 : c * c⁻¹ = 1 := Rat.mul_inv_cancel c (by grind)
+    have hne : c⁻¹ ≠ 0 := by intro h; rw [h] at hc1; grind
+    rw [Rat.div_def, Rat.one_mul] at hnn; grind
+  rw [Rat.div_def, Rat.div_def]
+  exact Rat.mul_lt_mul_of_pos_right hab hinv
+
 private theorem leaf_finish {sc F2c Sv hp hq hr hQ p q m00 m10 m01 m11
     hp0 hp1 hp2 hp3 hq0 hq1 hq2 hq3 s1 s2 : Rat} {R Q : Mat4}
     (hsc : 0 < sc) (hF2 : 0 < F2c) (hS : 0 < Sv)
@@ -1219,8 +1235,8 @@ private theorem leaf_finish {sc F2c Sv hp hq hr hQ p q m00 m10 m01 m11
     (hm : m00 + m10 * s1 + m01 * s2 + m11 * s1 * s2 = sc * F2c * Sv * (p + q - 2 * p * q))
     (hsp : hp0 + hp1 * s1 + hp2 * s1 * s1 + hp3 * s1 * s1 * s1 = F2c * Sv * hp)
     (hsq : hq0 + hq1 * s2 + hq2 * s2 * s2 + hq3 * s2 * s2 * s2 = F2c * Sv * hq)
-    (hR : evalMat4 R s1 s2 ≤ sc * F2c * Sv * hr)
-    (hQ : evalMat4 Q s1 s2 ≤ sc * F2c * Sv * hQ) :
+    (hR_le : evalMat4 R s1 s2 ≤ sc * F2c * Sv * hr)
+    (hQ_le : evalMat4 Q s1 s2 ≤ sc * F2c * Sv * hQ) :
     hp + hq - hr - hQ ≤ p + q - 2 * p * q := by
   rw [leaf_mat_identity, hm, hsp, hsq] at hmat
   have htot : 0 ≤ (sc * F2c * Sv) * (p + q - 2 * p * q - hp - hq + hr + hQ) := by grind
@@ -1250,19 +1266,28 @@ private theorem checkLeafBox_sound {a1 b1 a2 b2 : Int} {k1 k2 iRL iRH iQL iQH : 
   · cases hchk
   · rename_i hcond
     have hcond' := bool_true_of_not_bang hcond
+    clear hcond
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hcond'
     rcases hcond' with ⟨⟨⟨⟨⟨hab1, hab2⟩, hRL⟩, hRH⟩, hQL⟩, hQH⟩
+    revert hchk
     let w1 := b1 - a1
     let w2 := b2 - a2
-    have hw1_pos : (0 : Rat) < (w1 : Rat) := intCast_lt (by omega)
-    have hw2_pos : (0 : Rat) < (w2 : Rat) := intCast_lt (by omega)
+    have hw1_pos : (0 : Rat) < (w1 : Rat) := intCast_lt (show (0 : Int) < b1 - a1 by omega)
+    have hw2_pos : (0 : Rat) < (w2 : Rat) := intCast_lt (show (0 : Int) < b2 - a2 by omega)
     have hM1_pos : (0 : Rat) < (M1 : Rat) := rat_M1_pos
+    have hM1_ne : (M1 : Rat) ≠ 0 := by grind
+    have ha1_div : (a1 : Rat) / (M1 : Rat) * (M1 : Rat) = (a1 : Rat) := Rat.div_mul_cancel hM1_ne
+    have hb1_div : (b1 : Rat) / (M1 : Rat) * (M1 : Rat) = (b1 : Rat) := Rat.div_mul_cancel hM1_ne
+    have ha2_div : (a2 : Rat) / (M1 : Rat) * (M1 : Rat) = (a2 : Rat) := Rat.div_mul_cancel hM1_ne
+    have hb2_div : (b2 : Rat) / (M1 : Rat) * (M1 : Rat) = (b2 : Rat) := Rat.div_mul_cancel hM1_ne
     let s1 := (p * (M1 : Rat) - (a1 : Rat)) / (w1 : Rat)
     let s2 := (q * (M1 : Rat) - (a2 : Rat)) / (w2 : Rat)
     have hs1_mul : s1 * (w1 : Rat) = p * (M1 : Rat) - (a1 : Rat) := Rat.div_mul_cancel (by grind)
     have hs2_mul : s2 * (w2 : Rat) = q * (M1 : Rat) - (a2 : Rat) := Rat.div_mul_cancel (by grind)
-    have hp_rep : ((a1 : Rat) + (w1 : Rat) * s1) / (M1 : Rat) = p := by grind
-    have hq_rep : ((a2 : Rat) + (w2 : Rat) * s2) / (M1 : Rat) = q := by grind
+    have hp_rep : ((a1 : Rat) + (w1 : Rat) * s1) / (M1 : Rat) = p :=
+      rat_mul_right_cancel hM1_ne (by rw [Rat.div_mul_cancel hM1_ne]; grind)
+    have hq_rep : ((a2 : Rat) + (w2 : Rat) * s2) / (M1 : Rat) = q :=
+      rat_mul_right_cancel hM1_ne (by rw [Rat.div_mul_cancel hM1_ne]; grind)
     have hs10 : 0 ≤ s1 := rat_div_nonneg (by
       have := rat_mul_nonneg (show 0 ≤ p - (a1 : Rat) / (M1 : Rat) by grind) (by grind : (0 : Rat) ≤ (M1 : Rat))
       grind) hw1_pos
@@ -1274,7 +1299,7 @@ private theorem checkLeafBox_sound {a1 b1 a2 b2 : Int} {k1 k2 iRL iRH iQL iQH : 
         Rat.div_mul_cancel (by grind)
       have hw : (w1 : Rat) = (b1 : Rat) - (a1 : Rat) := Rat.intCast_sub b1 a1
       have hsum : s1 + ((b1 : Rat) - p * (M1 : Rat)) / (w1 : Rat) = 1 :=
-        rat_mul_right_cancel (by grind) (by grind)
+        rat_mul_right_cancel (show (w1 : Rat) ≠ 0 by grind) (by grind)
       grind
     have hs20 : 0 ≤ s2 := rat_div_nonneg (by
       have := rat_mul_nonneg (show 0 ≤ q - (a2 : Rat) / (M1 : Rat) by grind) (by grind : (0 : Rat) ≤ (M1 : Rat))
@@ -1287,7 +1312,7 @@ private theorem checkLeafBox_sound {a1 b1 a2 b2 : Int} {k1 k2 iRL iRH iQL iQH : 
         Rat.div_mul_cancel (by grind)
       have hw : (w2 : Rat) = (b2 : Rat) - (a2 : Rat) := Rat.intCast_sub b2 a2
       have hsum : s2 + ((b2 : Rat) - q * (M1 : Rat)) / (w2 : Rat) = 1 :=
-        rat_mul_right_cancel (by grind) (by grind)
+        rat_mul_right_cancel (show (w2 : Rat) ≠ 0 by grind) (by grind)
       grind
     have bRL := inSeg_bounds hRL
     have bRH := inSeg_bounds hRH
@@ -1318,6 +1343,7 @@ private theorem checkLeafBox_sound {a1 b1 a2 b2 : Int} {k1 k2 iRL iRH iQL iQH : 
     let scale : Int := dr * dq
     have hscale_int_pos : (0 : Int) < scale := Int.mul_pos hdr_pos hdq_pos
     have hscale_pos : (0 : Rat) < (scale : Rat) := intCast_lt hscale_int_pos
+    have hM2_ne : (M1 : Rat) * (M1 : Rat) ≠ 0 := by have := rat_M2_pos; grind
     have hpq_rep : ((rA : Rat) + (rB : Rat) * s1 + (rC : Rat) * s2 + (rD : Rat) * s1 * s2) / ((M1 : Rat) * (M1 : Rat)) = p * q := by
       have h1 : (a1 : Rat) + (w1 : Rat) * s1 = p * (M1 : Rat) := by grind
       have h2 : (a2 : Rat) + (w2 : Rat) * s2 = q * (M1 : Rat) := by grind
@@ -1325,7 +1351,8 @@ private theorem checkLeafBox_sound {a1 b1 a2 b2 : Int} {k1 k2 iRL iRH iQL iQH : 
       have hrB : (rB : Rat) = (w1 : Rat) * (a2 : Rat) := Rat.intCast_mul w1 a2
       have hrC : (rC : Rat) = (a1 : Rat) * (w2 : Rat) := Rat.intCast_mul a1 w2
       have hrD : (rD : Rat) = (w1 : Rat) * (w2 : Rat) := Rat.intCast_mul w1 w2
-      rw [hrA, hrB, hrC, hrD]; grind
+      apply rat_mul_right_cancel hM2_ne
+      rw [Rat.div_mul_cancel hM2_ne, hrA, hrB, hrC, hrD]; grind
     have hqpq_rep : ((qA : Rat) + (qB : Rat) * s1 + (qC : Rat) * s2 + (qD : Rat) * s1 * s2) / ((M1 : Rat) * (M1 : Rat)) = p + q - p * q := by
       have h1 : (a1 : Rat) + (w1 : Rat) * s1 = p * (M1 : Rat) := by grind
       have h2 : (a2 : Rat) + (w2 : Rat) * s2 = q * (M1 : Rat) := by grind
@@ -1337,7 +1364,17 @@ private theorem checkLeafBox_sound {a1 b1 a2 b2 : Int} {k1 k2 iRL iRH iQL iQH : 
         simp only [qC, rC, Rat.intCast_sub, Rat.intCast_mul]
       have hqD : (qD : Rat) = -((w1 : Rat) * (w2 : Rat)) := by
         simp only [qD, rD, Rat.intCast_neg, Rat.intCast_mul]
-      rw [hqA, hqB, hqC, hqD]; grind
+      apply rat_mul_right_cancel hM2_ne
+      rw [Rat.div_mul_cancel hM2_ne, hqA, hqB, hqC, hqD]; grind
+    have hmul_div : ∀ x y : Rat, (x / (M1 : Rat)) * (y / (M1 : Rat)) = (x * y) / ((M1 : Rat) * (M1 : Rat)) := by
+      intro x y
+      apply rat_mul_right_cancel hM2_ne
+      rw [Rat.div_mul_cancel hM2_ne]
+      have hx : x / (M1 : Rat) * (M1 : Rat) = x := Rat.div_mul_cancel hM1_ne
+      have hy : y / (M1 : Rat) * (M1 : Rat) = y := Rat.div_mul_cancel hM1_ne
+      have hprod : (x / (M1 : Rat) * (y / (M1 : Rat))) * ((M1 : Rat) * (M1 : Rat)) =
+          (x / (M1 : Rat) * (M1 : Rat)) * (y / (M1 : Rat) * (M1 : Rat)) := by grind
+      rw [hprod, hx, hy]
     have hpq_lo : (rLo : Rat) / ((M1 : Rat) * (M1 : Rat)) ≤ p * q := by
       have ha1r : (0 : Rat) ≤ (a1 : Rat) / (M1 : Rat) := rat_div_nonneg (intCast_le ha1_0) hM1_pos
       have hq0 : (0 : Rat) ≤ q := by
@@ -1345,39 +1382,74 @@ private theorem checkLeafBox_sound {a1 b1 a2 b2 : Int} {k1 k2 iRL iRH iQL iQH : 
       have m1 := rat_mul_nonneg (show 0 ≤ p - (a1 : Rat) / (M1 : Rat) by grind) hq0
       have m2 := rat_mul_nonneg ha1r (show 0 ≤ q - (a2 : Rat) / (M1 : Rat) by grind)
       have hrL : (rLo : Rat) = (a1 : Rat) * (a2 : Rat) := Rat.intCast_mul a1 a2
-      rw [hrL]; grind
+      rw [hrL, ← hmul_div]; grind
     have hpq_hi : p * q ≤ (rHi : Rat) / ((M1 : Rat) * (M1 : Rat)) := by
-      have hb2r : (0 : Rat) ≤ (b2 : Rat) / (M1 : Rat) := rat_div_nonneg (intCast_le (by omega)) hM1_pos
+      have hb2_0 : (0 : Int) ≤ b2 := Int.le_trans ha2_0 (Int.le_of_lt hab2)
+      have hb2r : (0 : Rat) ≤ (b2 : Rat) / (M1 : Rat) := rat_div_nonneg (intCast_le hb2_0) hM1_pos
       have hp0 : (0 : Rat) ≤ p := by
         have := rat_div_nonneg (intCast_le ha1_0) hM1_pos; grind
       have m1 := rat_mul_nonneg (show 0 ≤ (b1 : Rat) / (M1 : Rat) - p by grind) hb2r
       have m2 := rat_mul_nonneg hp0 (show 0 ≤ (b2 : Rat) / (M1 : Rat) - q by grind)
       have hrH : (rHi : Rat) = (b1 : Rat) * (b2 : Rat) := Rat.intCast_mul b1 b2
-      rw [hrH]; grind
+      rw [hrH, ← hmul_div]; grind
     have hqpq_lo : (qLo : Rat) / ((M1 : Rat) * (M1 : Rat)) ≤ p + q - p * q := by
       have h1m : 0 ≤ 1 - (a1 : Rat) / (M1 : Rat) := by
-        have : (a1 : Rat) ≤ (M1 : Rat) := intCast_le (by omega)
-        have := rat_div_nonneg (show 0 ≤ (M1 : Rat) - (a1 : Rat) by grind) hM1_pos; grind
+        have : (a1 : Rat) ≤ (M1 : Rat) := intCast_le (Int.le_trans (Int.le_of_lt hab1) hb1_m)
+        have h := rat_div_nonneg (show 0 ≤ (M1 : Rat) - (a1 : Rat) by grind) hM1_pos
+        have hrew : ((M1 : Rat) - (a1 : Rat)) / (M1 : Rat) = 1 - (a1 : Rat) / (M1 : Rat) :=
+          rat_mul_right_cancel hM1_ne (by rw [Rat.div_mul_cancel hM1_ne]; grind)
+        rw [← hrew]; exact h
       have h1q : 0 ≤ 1 - q := by
         have : (b2 : Rat) ≤ (M1 : Rat) := intCast_le hb2_m
-        have := rat_div_nonneg (show 0 ≤ (M1 : Rat) - (b2 : Rat) by grind) hM1_pos; grind
+        have h := rat_div_nonneg (show 0 ≤ (M1 : Rat) - (b2 : Rat) by grind) hM1_pos
+        have hrew : ((M1 : Rat) - (b2 : Rat)) / (M1 : Rat) = 1 - (b2 : Rat) / (M1 : Rat) :=
+          rat_mul_right_cancel hM1_ne (by rw [Rat.div_mul_cancel hM1_ne]; grind)
+        rw [hrew] at h; grind
       have m1 := rat_mul_nonneg (show 0 ≤ p - (a1 : Rat) / (M1 : Rat) by grind) h1q
       have m2 := rat_mul_nonneg h1m (show 0 ≤ q - (a2 : Rat) / (M1 : Rat) by grind)
-      have hqL : (qLo : Rat) = ((a1 : Rat) + (a2 : Rat)) * (M1 : Rat) - (a1 : Rat) * (a2 : Rat) := by
-        simp only [qLo, rLo, Rat.intCast_sub, Rat.intCast_mul, Rat.intCast_add]
-      rw [hqL]; grind
+      have hqL_eq : (qLo : Rat) / ((M1 : Rat) * (M1 : Rat)) =
+          (a1 : Rat) / (M1 : Rat) + (a2 : Rat) / (M1 : Rat) - (a1 : Rat) / (M1 : Rat) * ((a2 : Rat) / (M1 : Rat)) := by
+        have hqL : (qLo : Rat) = ((a1 : Rat) + (a2 : Rat)) * (M1 : Rat) - (a1 : Rat) * (a2 : Rat) := by
+          simp only [qLo, rLo, Rat.intCast_sub, Rat.intCast_mul, Rat.intCast_add]
+        apply rat_mul_right_cancel hM2_ne
+        rw [Rat.div_mul_cancel hM2_ne, hqL, hmul_div]
+        have hx1 : ((a1 : Rat) / (M1 : Rat)) * ((M1 : Rat) * (M1 : Rat)) = (a1 : Rat) * (M1 : Rat) := by
+          rw [← Rat.mul_assoc, ha1_div]
+        have hx2 : ((a2 : Rat) / (M1 : Rat)) * ((M1 : Rat) * (M1 : Rat)) = (a2 : Rat) * (M1 : Rat) := by
+          rw [← Rat.mul_assoc, ha2_div]
+        have hx3 : ((a1 : Rat) * (a2 : Rat)) / ((M1 : Rat) * (M1 : Rat)) * ((M1 : Rat) * (M1 : Rat)) =
+            (a1 : Rat) * (a2 : Rat) := Rat.div_mul_cancel hM2_ne
+        grind
+      rw [hqL_eq]; grind
     have hqpq_hi : p + q - p * q ≤ (qHi : Rat) / ((M1 : Rat) * (M1 : Rat)) := by
       have h1m : 0 ≤ 1 - (b2 : Rat) / (M1 : Rat) := by
         have : (b2 : Rat) ≤ (M1 : Rat) := intCast_le hb2_m
-        have := rat_div_nonneg (show 0 ≤ (M1 : Rat) - (b2 : Rat) by grind) hM1_pos; grind
+        have h := rat_div_nonneg (show 0 ≤ (M1 : Rat) - (b2 : Rat) by grind) hM1_pos
+        have hrew : ((M1 : Rat) - (b2 : Rat)) / (M1 : Rat) = 1 - (b2 : Rat) / (M1 : Rat) :=
+          rat_mul_right_cancel hM1_ne (by rw [Rat.div_mul_cancel hM1_ne]; grind)
+        rw [← hrew]; exact h
       have h1p : 0 ≤ 1 - p := by
         have : (b1 : Rat) ≤ (M1 : Rat) := intCast_le hb1_m
-        have := rat_div_nonneg (show 0 ≤ (M1 : Rat) - (b1 : Rat) by grind) hM1_pos; grind
+        have h := rat_div_nonneg (show 0 ≤ (M1 : Rat) - (b1 : Rat) by grind) hM1_pos
+        have hrew : ((M1 : Rat) - (b1 : Rat)) / (M1 : Rat) = 1 - (b1 : Rat) / (M1 : Rat) :=
+          rat_mul_right_cancel hM1_ne (by rw [Rat.div_mul_cancel hM1_ne]; grind)
+        rw [hrew] at h; grind
       have m1 := rat_mul_nonneg (show 0 ≤ (b1 : Rat) / (M1 : Rat) - p by grind) h1m
       have m2 := rat_mul_nonneg h1p (show 0 ≤ (b2 : Rat) / (M1 : Rat) - q by grind)
-      have hqH : (qHi : Rat) = ((b1 : Rat) + (b2 : Rat)) * (M1 : Rat) - (b1 : Rat) * (b2 : Rat) := by
-        simp only [qHi, rHi, Rat.intCast_sub, Rat.intCast_mul, Rat.intCast_add]
-      rw [hqH]; grind
+      have hqH_eq : (qHi : Rat) / ((M1 : Rat) * (M1 : Rat)) =
+          (b1 : Rat) / (M1 : Rat) + (b2 : Rat) / (M1 : Rat) - (b1 : Rat) / (M1 : Rat) * ((b2 : Rat) / (M1 : Rat)) := by
+        have hqH : (qHi : Rat) = ((b1 : Rat) + (b2 : Rat)) * (M1 : Rat) - (b1 : Rat) * (b2 : Rat) := by
+          simp only [qHi, rHi, Rat.intCast_sub, Rat.intCast_mul, Rat.intCast_add]
+        apply rat_mul_right_cancel hM2_ne
+        rw [Rat.div_mul_cancel hM2_ne, hqH, hmul_div]
+        have hx1 : ((b1 : Rat) / (M1 : Rat)) * ((M1 : Rat) * (M1 : Rat)) = (b1 : Rat) * (M1 : Rat) := by
+          rw [← Rat.mul_assoc, hb1_div]
+        have hx2 : ((b2 : Rat) / (M1 : Rat)) * ((M1 : Rat) * (M1 : Rat)) = (b2 : Rat) * (M1 : Rat) := by
+          rw [← Rat.mul_assoc, hb2_div]
+        have hx3 : ((b1 : Rat) * (b2 : Rat)) / ((M1 : Rat) * (M1 : Rat)) * ((M1 : Rat) * (M1 : Rat)) =
+            (b1 : Rat) * (b2 : Rat) := Rat.div_mul_cancel hM2_ne
+        grind
+      rw [hqH_eq]; grind
     -- Compute m_eval before introducing R and Q
     let colK : Int := 4194304 * S * scale
     let m00 := colK * ((a1 + a2) * M1 - 2 * rA)
@@ -1433,7 +1505,7 @@ private theorem checkLeafBox_sound {a1 b1 a2 b2 : Int} {k1 k2 iRL iRH iQL iQH : 
         have hM2_ne : (M1 : Rat) * (M1 : Rat) ≠ 0 := by grind
         have hsec := h_secant_le (a := (rLo : Rat) / ((M1 : Rat) * (M1 : Rat)))
           (b := (rHi : Rat) / ((M1 : Rat) * (M1 : Rat))) (x := p * q)
-          bRL.2.2.2.2.2.1 (by have := intCast_lt hr_lt; have := rat_div_nonneg (show 0 ≤ (rHi : Rat) - (rLo : Rat) by grind) hM2_pos; grind)
+          bRL.2.2.2.2.2.1 (rat_div_lt_div_of_pos (intCast_lt hr_lt) hM2_pos)
           bRH.2.2.2.2.2.2 hpq_lo hpq_hi
         have hrv : (rA : Rat) + (rB : Rat) * s1 + (rC : Rat) * s2 + (rD : Rat) * s1 * s2 = p * q * ((M1 : Rat) * (M1 : Rat)) := by
           have := congrArg (· * ((M1 : Rat) * (M1 : Rat))) hpq_rep
@@ -1442,7 +1514,7 @@ private theorem checkLeafBox_sound {a1 b1 a2 b2 : Int} {k1 k2 iRL iRH iQL iQH : 
           have h1 : scale = (rHi - rLo) * dq := by change dr * dq = _; rw [hdr_eq]
           rw [h1, Rat.intCast_mul, Rat.intCast_sub]
         have hfac : 0 ≤ (dq : Rat) * ((F2cu : Rat) * (S : Rat)) :=
-          rat_mul_nonneg (intCast_le (by omega)) (rat_mul_nonneg (by have := rat_F2cu_pos; grind) (by have := rat_S_pos; grind))
+          rat_mul_nonneg (intCast_le (Int.le_of_lt hdq_pos)) (rat_mul_nonneg (by have := rat_F2cu_pos; grind) (by have := rat_S_pos; grind))
         have hsec' : (((rHi : Rat) / ((M1 : Rat) * (M1 : Rat)) - (p * q * ((M1 : Rat) * (M1 : Rat))) / ((M1 : Rat) * (M1 : Rat))) *
             h ((rLo : Rat) / ((M1 : Rat) * (M1 : Rat))) +
             ((p * q * ((M1 : Rat) * (M1 : Rat))) / ((M1 : Rat) * (M1 : Rat)) - (rLo : Rat) / ((M1 : Rat) * (M1 : Rat))) *
@@ -1455,7 +1527,7 @@ private theorem checkLeafBox_sound {a1 b1 a2 b2 : Int} {k1 k2 iRL iRH iQL iQH : 
         rw [hrv, hsc]
         have h1 : ((rHi : Rat) - (rLo : Rat)) * (dq : Rat) * ((F2cu : Rat) * (S : Rat)) * h (p * q) =
             ((rHi : Rat) - (rLo : Rat)) * (dq : Rat) * (F2cu : Rat) * (S : Rat) * h (p * q) := by
-          rw [Rat.mul_assoc, Rat.mul_assoc, Rat.mul_assoc]
+          simp only [Rat.mul_assoc]
         rw [← h1]; exact hbd
     let Q := if (iQL == iQH) then poly3Mat iQL qA qB qC qD scale else secantMat iQL iQH qLo qHi qA qB qC qD dr
     have hQ_le : evalMat4 Q s1 s2 ≤ (scale : Rat) * (F2cu : Rat) * (S : Rat) * h (p + q - p * q) := by
@@ -1471,10 +1543,9 @@ private theorem checkLeafBox_sound {a1 b1 a2 b2 : Int} {k1 k2 iRL iRH iQL iQH : 
         rw [secantMat_eval, evalPolyScaled_eq bQL.1 bQL.2.1 bQL.2.2.1, evalPolyScaled_eq bQH.1 bQH.2.1 bQH.2.2.1]
         have hdq_eq : dq = qHi - qLo := ite_eq_right (fun h => absurd h hne)
         have hM2_pos : (0 : Rat) < (M1 : Rat) * (M1 : Rat) := rat_M2_pos
-        have hM2_ne : (M1 : Rat) * (M1 : Rat) ≠ 0 := by grind
         have hsec := h_secant_le (a := (qLo : Rat) / ((M1 : Rat) * (M1 : Rat)))
           (b := (qHi : Rat) / ((M1 : Rat) * (M1 : Rat))) (x := p + q - p * q)
-          bQL.2.2.2.2.2.1 (by have := intCast_lt hq_lt; have := rat_div_nonneg (show 0 ≤ (qHi : Rat) - (qLo : Rat) by grind) hM2_pos; grind)
+          bQL.2.2.2.2.2.1 (rat_div_lt_div_of_pos (intCast_lt hq_lt) hM2_pos)
           bQH.2.2.2.2.2.2 hqpq_lo hqpq_hi
         have hqv : (qA : Rat) + (qB : Rat) * s1 + (qC : Rat) * s2 + (qD : Rat) * s1 * s2 = (p + q - p * q) * ((M1 : Rat) * (M1 : Rat)) := by
           have := congrArg (· * ((M1 : Rat) * (M1 : Rat))) hqpq_rep
@@ -1483,7 +1554,7 @@ private theorem checkLeafBox_sound {a1 b1 a2 b2 : Int} {k1 k2 iRL iRH iQL iQH : 
           have h1 : scale = (qHi - qLo) * dr := by change dr * dq = _; rw [hdq_eq, Int.mul_comm]
           rw [h1, Rat.intCast_mul, Rat.intCast_sub]
         have hfac : 0 ≤ (dr : Rat) * ((F2cu : Rat) * (S : Rat)) :=
-          rat_mul_nonneg (intCast_le (by omega)) (rat_mul_nonneg (by have := rat_F2cu_pos; grind) (by have := rat_S_pos; grind))
+          rat_mul_nonneg (intCast_le (Int.le_of_lt hdr_pos)) (rat_mul_nonneg (by have := rat_F2cu_pos; grind) (by have := rat_S_pos; grind))
         have hsec' : (((qHi : Rat) / ((M1 : Rat) * (M1 : Rat)) - ((p + q - p * q) * ((M1 : Rat) * (M1 : Rat))) / ((M1 : Rat) * (M1 : Rat))) *
             h ((qLo : Rat) / ((M1 : Rat) * (M1 : Rat))) +
             (((p + q - p * q) * ((M1 : Rat) * (M1 : Rat))) / ((M1 : Rat) * (M1 : Rat)) - (qLo : Rat) / ((M1 : Rat) * (M1 : Rat))) *
@@ -1496,13 +1567,14 @@ private theorem checkLeafBox_sound {a1 b1 a2 b2 : Int} {k1 k2 iRL iRH iQL iQH : 
         rw [hqv, hsc]
         have h1 : ((qHi : Rat) - (qLo : Rat)) * (dr : Rat) * ((F2cu : Rat) * (S : Rat)) * h (p + q - p * q) =
             ((qHi : Rat) - (qLo : Rat)) * (dr : Rat) * (F2cu : Rat) * (S : Rat) * h (p + q - p * q) := by
-          rw [Rat.mul_assoc, Rat.mul_assoc, Rat.mul_assoc]
+          simp only [Rat.mul_assoc]
         rw [← h1]; exact hbd
     have hshp := shift1_eval k1 a1 w1 s1
     have hshq := shift1_eval k2 a2 w2 s2
     dsimp only at hshp hshq
     rw [hp_rep, ← h_eq_piece hk1 hp_k1_l hp_k1_r] at hshp
     rw [hq_rep, ← h_eq_piece hk2 hq_k2_l hq_k2_r] at hshq
+    intro hchk
     have hmat_nn := okMat4_sound (M := ⟨
       m00 - scale * ((shift1 k1 a1 w1).1 + (shift1 k2 a2 w2).1) + R.a00 + Q.a00,
       m01 - scale * (shift1 k2 a2 w2).2.1 + R.a01 + Q.a01,
