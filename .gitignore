@@ -3,6 +3,7 @@
 /third_party
 /forge_records
 /site
+/ttsort
 /.pytest_cache
 /.ruff_cache
 __pycache__/

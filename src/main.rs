@@ -30,6 +30,7 @@ fn main() {
         "window-forge" => cli::cmd_window_forge(&args),
         "crossbar-forge" => cli::cmd_crossbar_forge(&args),
         "pqc-build" => cli::cmd_pqc_build(&args),
+        "ttsort" => cli::cmd_ttsort(&args),
         "emit" => cli::cmd_emit(&args),
         "xpollinate" => cli::cmd_xpollinate(&args),
         "export" => cli::cmd_export(&args),
