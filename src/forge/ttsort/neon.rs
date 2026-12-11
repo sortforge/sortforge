@@ -519,6 +519,8 @@ pub(crate) fn generate_neon() -> String {
             store_mac: "STORE32",
             mm_mac: "MINMAX32_N",
             scalar_mm_fn: "ttsort_ct_minmax32",
+            tail_load_fn: "ttn32_tail_load",
+            tail_store_fn: "ttn32_tail_store",
             lanes: 4,
             min_q_3stage: 64,
             guard_scalar_tail: false,
@@ -555,6 +557,8 @@ pub(crate) fn generate_neon() -> String {
             store_mac: "STORE64",
             mm_mac: "MINMAX64_N",
             scalar_mm_fn: "ttsort_ct_minmax64",
+            tail_load_fn: "ttn64_tail_load",
+            tail_store_fn: "ttn64_tail_store",
             lanes: 2,
             min_q_3stage: 16,
             guard_scalar_tail: false,
@@ -620,6 +624,37 @@ const NEON_PREAMBLE: &str = r#"/* ARM64 NEON backend for int32x4 and int64x2. Ge
 #define STORE32(p, v) vst1q_s32((int32_t *)(p), (v))
 #define LOAD64(p)     vld1q_s64((const int64_t *)(p))
 #define STORE64(p, v) vst1q_s64((int64_t *)(p), (v))
+
+static inline int32x4_t ttn32_tail_load(const int32_t *ptr, long long rem) {
+    static const uint8_t ramp[16] = {0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15};
+    static const int32_t off[4] = {0, 1, 2, 3};
+    uint8_t sh_bytes = (uint8_t)(4u * (uint32_t)(4 - rem));
+    uint8x16_t idx = vaddq_u8(vld1q_u8(ramp), vdupq_n_u8(sh_bytes));
+    int32x4_t sh = vreinterpretq_s32_s8(vqtbl1q_s8(vreinterpretq_s8_s32(LOAD32(ptr + rem - 4)), idx));
+    uint32x4_t mask = vcltq_s32(vld1q_s32(off), vdupq_n_s32((int32_t)rem));
+    return vbslq_s32(mask, sh, vdupq_n_s32(INT32_MAX));
+}
+
+static inline void ttn32_tail_store(int32_t *ptr, long long rem, int32x4_t v) {
+    static const uint8_t ramp[16] = {0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15};
+    static const int32_t off[4] = {0, 1, 2, 3};
+    long long sh = 4 - rem;
+    uint8x16_t idx = vsubq_u8(vld1q_u8(ramp), vdupq_n_u8((uint8_t)(4u * (uint32_t)sh)));
+    int32x4_t vsh = vreinterpretq_s32_s8(vqtbl1q_s8(vreinterpretq_s8_s32(v), idx));
+    int32x4_t keep = LOAD32(ptr + rem - 4);
+    uint32x4_t mask = vcltq_s32(vld1q_s32(off), vdupq_n_s32((int32_t)sh));
+    STORE32(ptr + rem - 4, vbslq_s32(mask, keep, vsh));
+}
+
+static inline int64x2_t ttn64_tail_load(const int64_t *ptr, long long rem) {
+    (void)rem;
+    return vextq_s64(LOAD64(ptr - 1), vdupq_n_s64(INT64_MAX), 1);
+}
+
+static inline void ttn64_tail_store(int64_t *ptr, long long rem, int64x2_t v) {
+    (void)rem;
+    STORE64(ptr - 1, vzip1q_s64(LOAD64(ptr - 1), v));
+}
 
 #define MINMAX32_N(a, b) do { \
     int32x4_t tt_lo = vminq_s32((a), (b)); \
@@ -882,17 +917,11 @@ static void ttn32_sort_3q2(int32_t *x, long long q) {
     for (int i = 0; i < 6; i++) ttn32_V_pow2(x + i * r, r, 0);
 }
 
-TTSORT_NOINLINE static void ttn32_sort_pad_256(int32_t *x, long long n) {
-    TTSORT_ALIGN64 int32_t buf[256];
-    ttn32_pad_in(buf, x, n, 256); ttn32_vpm_leaf_small(buf, 256, 0); ttn32_pad_out(x, buf, n);
-}
-TTSORT_NOINLINE static void ttn32_sort_pad_512(int32_t *x, long long n) {
-    TTSORT_ALIGN64 int32_t buf[512];
-    ttn32_pad_in(buf, x, n, 512); ttn32_vpm_leaf_small(buf, 512, 0); ttn32_pad_out(x, buf, n);
-}
-TTSORT_NOINLINE static void ttn32_sort_pad_1024(int32_t *x, long long n) {
+TTSORT_NOINLINE static void ttn32_sort_pad(int32_t *x, long long n, long long cap) {
     TTSORT_ALIGN64 int32_t buf[1024];
-    ttn32_pad_in(buf, x, n, 1024); ttn32_vpm_leaf_l1(buf, 1024, 0); ttn32_pad_out(x, buf, n);
+    ttn32_pad_in(buf, x, n, cap);
+    ttn32_sort_pow2(buf, cap, 0);
+    ttn32_pad_out(x, buf, n);
 }
 
 void ttsort_neon_int32(int32_t *x, long long n) {
@@ -912,9 +941,9 @@ void ttsort_neon_int32(int32_t *x, long long n) {
     if (n < 16)   { ttn32_sort_8to16(x, n); return; }
     if (n < 32)   { ttn32_sort_16to32(x, n); return; }
     if (n >= 48 && n < 64)   { ttn32_sort_32to64(x, n); return; }
-    if (n >= 193 && n < 256) { ttn32_sort_pad_256(x, n); return; }
-    if (n >= 385 && n < 512) { ttn32_sort_pad_512(x, n); return; }
-    if (n >= 769 && n < 1024){ ttn32_sort_pad_1024(x, n); return; }
+    if (n >= 193 && n < 256) { ttn32_sort_pad(x, n, 256); return; }
+    if (n >= 385 && n < 512) { ttn32_sort_pad(x, n, 512); return; }
+    if (n >= 769 && n < 1024){ ttn32_sort_pad(x, n, 1024); return; }
 
     long long q = 32;
     while (q < n - q) q <<= 1;
@@ -1171,29 +1200,11 @@ static void ttn64_sort_3q2(int64_t *x, long long q) {
     for (int i = 0; i < 6; i++) ttn64_V_pow2(x + i * r, r, 0);
 }
 
-TTSORT_NOINLINE static void ttn64_sort_pad_16(int64_t *x, long long n) {
-    TTSORT_ALIGN64 int64_t buf[16];
-    ttn64_pad_in(buf, x, n, 16); ttn64_sort_16(buf, 0); ttn64_pad_out(x, buf, n);
-}
-TTSORT_NOINLINE static void ttn64_sort_pad_32(int64_t *x, long long n) {
-    TTSORT_ALIGN64 int64_t buf[32];
-    ttn64_pad_in(buf, x, n, 32); ttn64_sort_32(buf, 0); ttn64_pad_out(x, buf, n);
-}
-TTSORT_NOINLINE static void ttn64_sort_pad_64(int64_t *x, long long n) {
-    TTSORT_ALIGN64 int64_t buf[64];
-    ttn64_pad_in(buf, x, n, 64); ttn64_vpm_leaf_small(buf, 64, 0); ttn64_pad_out(x, buf, n);
-}
-TTSORT_NOINLINE static void ttn64_sort_pad_128(int64_t *x, long long n) {
-    TTSORT_ALIGN64 int64_t buf[128];
-    ttn64_pad_in(buf, x, n, 128); ttn64_vpm_leaf_small(buf, 128, 0); ttn64_pad_out(x, buf, n);
-}
-TTSORT_NOINLINE static void ttn64_sort_pad_256(int64_t *x, long long n) {
-    TTSORT_ALIGN64 int64_t buf[256];
-    ttn64_pad_in(buf, x, n, 256); ttn64_vpm_leaf_small(buf, 256, 0); ttn64_pad_out(x, buf, n);
-}
-TTSORT_NOINLINE static void ttn64_sort_pad_512(int64_t *x, long long n) {
+TTSORT_NOINLINE static void ttn64_sort_pad(int64_t *x, long long n, long long cap) {
     TTSORT_ALIGN64 int64_t buf[512];
-    ttn64_pad_in(buf, x, n, 512); ttn64_vpm_leaf_l1(buf, 512, 0); ttn64_pad_out(x, buf, n);
+    ttn64_pad_in(buf, x, n, cap);
+    ttn64_sort_pow2(buf, cap, 0);
+    ttn64_pad_out(x, buf, n);
 }
 
 void ttsort_neon_int64(int64_t *x, long long n) {
@@ -1209,12 +1220,12 @@ void ttsort_neon_int64(int64_t *x, long long n) {
         }
     }
     if (n <= 7)   { ttsort_sort_small64(x, n); return; }
-    if (n < 16)   { ttn64_sort_pad_16(x, n); return; }
-    if (n < 32)   { ttn64_sort_pad_32(x, n); return; }
-    if (n >= 49 && n < 64)   { ttn64_sort_pad_64(x, n); return; }
-    if (n >= 97 && n < 128)  { ttn64_sort_pad_128(x, n); return; }
-    if (n >= 193 && n < 256) { ttn64_sort_pad_256(x, n); return; }
-    if (n >= 385 && n < 512) { ttn64_sort_pad_512(x, n); return; }
+    if (n < 16)   { ttn64_sort_pad(x, n, 16); return; }
+    if (n < 32)   { ttn64_sort_pad(x, n, 32); return; }
+    if (n >= 49 && n < 64)   { ttn64_sort_pad(x, n, 64); return; }
+    if (n >= 97 && n < 128)  { ttn64_sort_pad(x, n, 128); return; }
+    if (n >= 193 && n < 256) { ttn64_sort_pad(x, n, 256); return; }
+    if (n >= 385 && n < 512) { ttn64_sort_pad(x, n, 512); return; }
 
     long long q = 16;
     while (q < n - q) q <<= 1;

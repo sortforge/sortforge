@@ -54,6 +54,8 @@ pub(crate) fn generate_avx512() -> String {
             store_mac: "STORE512",
             mm_mac: "MINMAX32_512",
             scalar_mm_fn: "ttsort_ct_minmax32",
+            tail_load_fn: "tt512_32_tail_load",
+            tail_store_fn: "tt512_32_tail_store",
             lanes: 16,
             min_q_3stage: 128,
             guard_scalar_tail: false,
@@ -73,6 +75,8 @@ pub(crate) fn generate_avx512() -> String {
             store_mac: "STORE512",
             mm_mac: "MINMAX64_512",
             scalar_mm_fn: "ttsort_ct_minmax64",
+            tail_load_fn: "tt512_64_tail_load",
+            tail_store_fn: "tt512_64_tail_store",
             lanes: 8,
             min_q_3stage: 64,
             guard_scalar_tail: false,
@@ -139,6 +143,47 @@ const AVX512_HELPERS: &str = r#"static inline __mmask16 tt512_mask16(long long r
 static inline __mmask8 tt512_mask8(long long rem) {
     long long c = (rem < 0) ? 0 : ((rem > 8) ? 8 : rem);
     return (__mmask8)((1u << c) - 1u);
+}
+
+static inline __m512i tt512_32_tail_load(const int32_t *ptr, long long rem) {
+    return _mm512_mask_loadu_epi32(_mm512_set1_epi32(INT32_MAX), tt512_mask16(rem), ptr);
+}
+
+static inline void tt512_32_tail_store(int32_t *ptr, long long rem, __m512i v) {
+    _mm512_mask_storeu_epi32(ptr, tt512_mask16(rem), v);
+}
+
+static inline __m512i tt512_64_tail_load(const int64_t *ptr, long long rem) {
+    return _mm512_mask_loadu_epi64(_mm512_set1_epi64(INT64_MAX), tt512_mask8(rem), ptr);
+}
+
+static inline void tt512_64_tail_store(int64_t *ptr, long long rem, __m512i v) {
+    _mm512_mask_storeu_epi64(ptr, tt512_mask8(rem), v);
+}
+
+static inline __m256i tt256_V_8_reg(__m256i v) {
+    __m256i p = _mm256_permute2x128_si256(v, v, 0x01);
+    v = _mm256_mask_max_epi32(_mm256_min_epi32(v, p), 0xF0u, v, p);
+    p = _mm256_shuffle_epi32(v, 0x4E);
+    v = _mm256_mask_max_epi32(_mm256_min_epi32(v, p), 0xCCu, v, p);
+    p = _mm256_shuffle_epi32(v, 0xB1);
+    return _mm256_mask_max_epi32(_mm256_min_epi32(v, p), 0xAAu, v, p);
+}
+
+static inline __m256i tt256_sort_8_reg(__m256i v) {
+    const __m256i rev8 = _mm256_setr_epi32(7, 6, 5, 4, 3, 2, 1, 0);
+    __m256i p = _mm256_shuffle_epi32(v, 0xB1);
+    v = _mm256_mask_max_epi32(_mm256_min_epi32(v, p), 0xAAu, v, p);
+    p = _mm256_shuffle_epi32(v, 0x1B);
+    v = _mm256_mask_max_epi32(_mm256_min_epi32(v, p), 0xCCu, v, p);
+    p = _mm256_shuffle_epi32(v, 0xB1);
+    v = _mm256_mask_max_epi32(_mm256_min_epi32(v, p), 0xAAu, v, p);
+    p = _mm256_permutexvar_epi32(rev8, v);
+    v = _mm256_mask_max_epi32(_mm256_min_epi32(v, p), 0xF0u, v, p);
+    p = _mm256_shuffle_epi32(v, 0x4E);
+    v = _mm256_mask_max_epi32(_mm256_min_epi32(v, p), 0xCCu, v, p);
+    p = _mm256_shuffle_epi32(v, 0xB1);
+    return _mm256_mask_max_epi32(_mm256_min_epi32(v, p), 0xAAu, v, p);
 }
 
 static inline __m512i tt512_rev16_i32(__m512i v) {
@@ -257,9 +302,15 @@ static inline void tt512_32_lane_perm(__m512i *vk, __m512i *vm, __m512i perm, __
 }
 
 TTSORT_NOINLINE static void tt512_32_sort_8to16(int32_t *x, long long n) {
-    __mmask16 m = tt512_mask16(n);
-    __m512i v = _mm512_mask_loadu_epi32(_mm512_set1_epi32(INT32_MAX), m, x);
-    _mm512_mask_storeu_epi32(x, m, tt512_sort_16_reg(v));
+    const __m256i rev8 = _mm256_setr_epi32(7, 6, 5, 4, 3, 2, 1, 0);
+    __mmask8 m1 = tt512_mask8(n - 8);
+    __m256i v0 = tt256_sort_8_reg(_mm256_loadu_si256((const __m256i *)x));
+    __m256i v1 = tt256_sort_8_reg(_mm256_mask_loadu_epi32(_mm256_set1_epi32(INT32_MAX), m1, x + 8));
+    v1 = _mm256_permutexvar_epi32(rev8, v1);
+    __m256i lo = _mm256_min_epi32(v0, v1);
+    __m256i hi = _mm256_max_epi32(v0, v1);
+    _mm256_storeu_si256((__m256i *)x, tt256_V_8_reg(lo));
+    _mm256_mask_storeu_epi32(x + 8, m1, tt256_V_8_reg(hi));
 }
 
 TTSORT_NOINLINE static void tt512_32_sort_16to32(int32_t *x, long long n) {
@@ -573,31 +624,10 @@ static void tt512_32_sort_3q2(int32_t *x, long long q) {
     for (int i = 0; i < 6; i++) tt512_32_V_pow2(x + i * r, r, 0);
 }
 
-TTSORT_NOINLINE static void tt512_32_sort_pad_256(int32_t *x, long long n) {
-    TTSORT_ALIGN64 int32_t buf[256];
-    tt512_32_pad_in(buf, x, n, 256);
-    tt512_32_sort_pow2(buf, 256, 0);
-    tt512_32_pad_out(x, buf, n);
-}
-
-TTSORT_NOINLINE static void tt512_32_sort_pad_512(int32_t *x, long long n) {
-    TTSORT_ALIGN64 int32_t buf[512];
-    tt512_32_pad_in(buf, x, n, 512);
-    tt512_32_vpm_leaf_small(buf, 512, 0);
-    tt512_32_pad_out(x, buf, n);
-}
-
-TTSORT_NOINLINE static void tt512_32_sort_pad_1024(int32_t *x, long long n) {
-    TTSORT_ALIGN64 int32_t buf[1024];
-    tt512_32_pad_in(buf, x, n, 1024);
-    tt512_32_vpm_leaf_small(buf, 1024, 0);
-    tt512_32_pad_out(x, buf, n);
-}
-
-TTSORT_NOINLINE static void tt512_32_sort_pad_2048(int32_t *x, long long n) {
+TTSORT_NOINLINE static void tt512_32_sort_pad(int32_t *x, long long n, long long cap) {
     TTSORT_ALIGN64 int32_t buf[2048];
-    tt512_32_pad_in(buf, x, n, 2048);
-    tt512_32_vpm_leaf_l1(buf, 2048, 0);
+    tt512_32_pad_in(buf, x, n, cap);
+    tt512_32_sort_pow2(buf, cap, 0);
     tt512_32_pad_out(x, buf, n);
 }
 
@@ -606,14 +636,8 @@ void ttsort_avx512_int32(int32_t *x, long long n) {
     if (!(n & (n - 1))) {
         switch (n) {
             case 2: case 4: ttsort_sort_small32(x, n); return;
-            case 8:
-#ifdef TTSORT_ENABLE_AVX2
-                ttsort_avx2_int32(x, 8);
-#else
-                tt512_32_sort_8to16(x, 8);
-#endif
-                return;
-            case 16:  STORE512(x, tt512_sort_16_reg(LOAD512(x))); return;
+            case 8:   _mm256_storeu_si256((__m256i *)x, tt256_sort_8_reg(_mm256_loadu_si256((const __m256i *)x))); return;
+            case 16:  tt512_32_sort_8to16(x, 16); return;
             case 32:  tt512_32_sort_16to32(x, 32); return;
             case 64:  tt512_32_sort_32to64(x, 64); return;
             case 128: tt512_32_sort_128(x, 0); return;
@@ -625,10 +649,10 @@ void ttsort_avx512_int32(int32_t *x, long long n) {
     if (n < 32)   { tt512_32_sort_16to32(x, n); return; }
     if (n < 64)   { tt512_32_sort_32to64(x, n); return; }
     if (n < 128)  { tt512_32_sort_64to128(x, n); return; }
-    if (n >= 193 && n < 256)  { tt512_32_sort_pad_256(x, n); return; }
-    if (n >= 385 && n < 512)  { tt512_32_sort_pad_512(x, n); return; }
-    if (n >= 769 && n < 1024) { tt512_32_sort_pad_1024(x, n); return; }
-    if (n >= 1601 && n < 2048){ tt512_32_sort_pad_2048(x, n); return; }
+    if (n >= 193 && n < 256)  { tt512_32_sort_pad(x, n, 256); return; }
+    if (n >= 385 && n < 512)  { tt512_32_sort_pad(x, n, 512); return; }
+    if (n >= 769 && n < 1024) { tt512_32_sort_pad(x, n, 1024); return; }
+    if (n >= 1601 && n < 2048){ tt512_32_sort_pad(x, n, 2048); return; }
 
     long long q = 128;
     while (q < n - q) q <<= 1;
@@ -1006,31 +1030,10 @@ static void tt512_64_sort_3q2(int64_t *x, long long q) {
     for (int i = 0; i < 6; i++) tt512_64_V_pow2(x + i * r, r, 0);
 }
 
-TTSORT_NOINLINE static void tt512_64_sort_pad_128(int64_t *x, long long n) {
-    TTSORT_ALIGN64 int64_t buf[128];
-    tt512_64_pad_in(buf, x, n, 128);
-    tt512_64_vpm_leaf_small(buf, 128, 0);
-    tt512_64_pad_out(x, buf, n);
-}
-
-TTSORT_NOINLINE static void tt512_64_sort_pad_256(int64_t *x, long long n) {
-    TTSORT_ALIGN64 int64_t buf[256];
-    tt512_64_pad_in(buf, x, n, 256);
-    tt512_64_vpm_leaf_small(buf, 256, 0);
-    tt512_64_pad_out(x, buf, n);
-}
-
-TTSORT_NOINLINE static void tt512_64_sort_pad_512(int64_t *x, long long n) {
-    TTSORT_ALIGN64 int64_t buf[512];
-    tt512_64_pad_in(buf, x, n, 512);
-    tt512_64_vpm_leaf_small(buf, 512, 0);
-    tt512_64_pad_out(x, buf, n);
-}
-
-TTSORT_NOINLINE static void tt512_64_sort_pad_1024(int64_t *x, long long n) {
+TTSORT_NOINLINE static void tt512_64_sort_pad(int64_t *x, long long n, long long cap) {
     TTSORT_ALIGN64 int64_t buf[1024];
-    tt512_64_pad_in(buf, x, n, 1024);
-    tt512_64_vpm_leaf_l1(buf, 1024, 0);
+    tt512_64_pad_in(buf, x, n, cap);
+    tt512_64_sort_pow2(buf, cap, 0);
     tt512_64_pad_out(x, buf, n);
 }
 
@@ -1050,10 +1053,10 @@ void ttsort_avx512_int64(int64_t *x, long long n) {
     if (n < 16)   { tt512_64_sort_8to16(x, n); return; }
     if (n < 32)   { tt512_64_sort_16to32(x, n); return; }
     if (n < 64)   { tt512_64_sort_32to64(x, n); return; }
-    if (n >= 97 && n < 128)  { tt512_64_sort_pad_128(x, n); return; }
-    if (n >= 193 && n < 256) { tt512_64_sort_pad_256(x, n); return; }
-    if (n >= 385 && n < 512) { tt512_64_sort_pad_512(x, n); return; }
-    if (n >= 769 && n < 1024){ tt512_64_sort_pad_1024(x, n); return; }
+    if (n >= 97 && n < 128)  { tt512_64_sort_pad(x, n, 128); return; }
+    if (n >= 193 && n < 256) { tt512_64_sort_pad(x, n, 256); return; }
+    if (n >= 385 && n < 512) { tt512_64_sort_pad(x, n, 512); return; }
+    if (n >= 769 && n < 1024){ tt512_64_sort_pad(x, n, 1024); return; }
 
     long long q = 64;
     while (q < n - q) q <<= 1;

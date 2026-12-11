@@ -40,7 +40,7 @@ rust/Cargo.lock
 const MAKEFILE: &str = r#"CC      ?= cc
 AR      ?= ar
 CFLAGS  ?= -O3 -std=c99 -fno-strict-aliasing -Wall -Wextra -Werror -Iinclude -Isrc
-HDRS    := include/ttsort.h src/ttsort_internal.h src/ttsort_vpm.inc src/ttsort_topk.inc
+HDRS    := include/ttsort.h src/ttsort_internal.h src/ttsort_vpm.inc src/ttsort_merge.inc src/ttsort_topk.inc
 UNAME_M := $(shell uname -m)
 
 ifeq ($(filter x86_64 amd64,$(UNAME_M)),$(UNAME_M))
@@ -185,20 +185,20 @@ Measured inside `djbsort-20260621`'s `sortbench` harness across 313 geometric si
 
 ### Summary across `sortbench` sizes
 
-| CPU | Backend | Type | Geomean vs `djbsort` | Geomean `N >= 1024` | Peak | Wins |
+| Architecture | Backend | Type | Geomean vs `djbsort` | Geomean `N >= 1024` | Peak | Wins |
 |---|---|---|---:|---:|---:|---:|
-| Intel Core i3-12100 | AVX2 | `int32` | 1.08x | 1.06x | 1.99x | 289 / 313 |
-| Intel Core i3-12100 | AVX2 | `int64` | 1.21x | 1.30x | 1.73x | 272 / 313 |
-| Intel Xeon Skylake-SP | AVX-512 | `int32` | 1.21x | 1.28x | 1.81x | 291 / 313 |
-| Intel Xeon Skylake-SP | AVX-512 | `int64` | 2.17x | 2.44x | 3.19x | 313 / 313 |
-| Apple M2 Max | NEON | `int32` | 1.11x | 1.14x | 1.31x | 227 / 265 |
-| Apple M2 Max | NEON | `int64` | 1.10x | 1.11x | 1.33x | 251 / 265 |
+| x86-64 | AVX2 | `int32` | 1.08x | 1.06x | 1.99x | 289 / 313 |
+| x86-64 | AVX2 | `int64` | 1.23x | 1.32x | 1.73x | 277 / 313 |
+| x86-64 | AVX-512 | `int32` | 1.21x | 1.28x | 1.81x | 291 / 313 |
+| x86-64 | AVX-512 | `int64` | 2.17x | 2.44x | 3.19x | 313 / 313 |
+| ARM64 | NEON | `int32` | 1.11x | 1.14x | 1.31x | 227 / 265 |
+| ARM64 | NEON | `int64` | 1.10x | 1.11x | 1.33x | 251 / 265 |
 
-Apple M2 Max rows cover the 265 `sortbench` sizes from 64 to 131,072 because Apple Silicon's 41.7 ns clock tick quantizes smaller single-call timings; both `int32` and `int64` win 169 / 169 sizes for `N >= 1024`.
+ARM64 rows cover the 265 `sortbench` sizes from 64 to 131,072 because the 41.7 ns hardware timer quantizes smaller single-call timings; both `int32` and `int64` win 169 / 169 sizes for `N >= 1024`. Exact cycle counts depend on microarchitecture.
 
 ### `int32` cycles/byte
 
-| N | Alder Lake `djbsort` | Alder Lake `ttsort` AVX2 | Speedup | Xeon `djbsort` | Xeon `ttsort` AVX-512 | Speedup |
+| N | AVX2 `djbsort` | AVX2 `ttsort` | Speedup | AVX-512 `djbsort` | AVX-512 `ttsort` | Speedup |
 |---:|---:|---:|---:|---:|---:|---:|
 | 16 | 0.87 | 0.70 | 1.24x | 0.53 | 0.47 | 1.12x |
 | 64 | 0.50 | 0.44 | 1.13x | 0.42 | 0.42 | 0.98x |
@@ -216,7 +216,7 @@ Apple M2 Max rows cover the 265 `sortbench` sizes from 64 to 131,072 because App
 
 ### `int64` cycles/byte
 
-| N | Alder Lake `djbsort` | Alder Lake `ttsort` AVX2 | Speedup | Xeon `djbsort` | Xeon `ttsort` AVX-512 | Speedup |
+| N | AVX2 `djbsort` | AVX2 `ttsort` | Speedup | AVX-512 `djbsort` | AVX-512 `ttsort` | Speedup |
 |---:|---:|---:|---:|---:|---:|---:|
 | 16 | 0.90 | 0.84 | 1.08x | 0.60 | 0.53 | 1.13x |
 | 64 | 0.87 | 0.84 | 1.04x | 0.64 | 0.37 | 1.72x |
@@ -234,7 +234,7 @@ Apple M2 Max rows cover the 265 `sortbench` sizes from 64 to 131,072 because App
 
 ### Constant-time Top-8 `int32`
 
-Median cycles on Intel Core i3-12100 with AVX2 compared to full `djbsort`.
+Median cycles on x86-64 AVX2 compared to full `djbsort`.
 
 | N | `djbsort` full sort | `ttsort` top-8 | Speedup |
 |---:|---:|---:|---:|
@@ -392,6 +392,7 @@ const SOURCES: &[&str] = &[
     "include/ttsort.h",
     "src/ttsort_internal.h",
     "src/ttsort_vpm.inc",
+    "src/ttsort_merge.inc",
     "src/ttsort_topk.inc",
     "src/ttsort_dispatch.c",
     "src/ttsort_avx2.c",

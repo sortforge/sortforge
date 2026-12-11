@@ -61,6 +61,8 @@ pub(crate) fn generate_avx2() -> String {
             store_mac: "STORE",
             mm_mac: "MINMAX32",
             scalar_mm_fn: "ttsort_ct_minmax32",
+            tail_load_fn: "tt32_tail_load",
+            tail_store_fn: "tt32_tail_store",
             lanes: 8,
             min_q_3stage: 64,
             guard_scalar_tail: false,
@@ -80,6 +82,8 @@ pub(crate) fn generate_avx2() -> String {
             store_mac: "STORE",
             mm_mac: "MINMAX64",
             scalar_mm_fn: "ttsort_ct_minmax64",
+            tail_load_fn: "tt64_tail_load",
+            tail_store_fn: "tt64_tail_store",
             lanes: 4,
             min_q_3stage: 32,
             guard_scalar_tail: true,
@@ -205,6 +209,43 @@ const AVX2_PREAMBLE: &str = r#"/* AVX2 backend for int32x8 and int64x4. Generate
     r2 = _mm256_castpd_si256(_mm256_permute2f128_pd(tt_t0, tt_t2, 0x31)); \
     r3 = _mm256_castpd_si256(_mm256_permute2f128_pd(tt_t1, tt_t3, 0x31)); \
 } while (0)
+
+/* Branchless overlapping load/store for 1..lanes-1 tail elements (no VPMASKMOV, no OOB). */
+static inline __m256i tt32_tail_load(const int32_t *ptr, long long rem) {
+    __m256i inf = _mm256_set1_epi32(INT32_MAX);
+    __m256i d = _mm256_sub_epi32(_mm256_setr_epi32(0, 1, 2, 3, 4, 5, 6, 7),
+                                 _mm256_set1_epi32((int)rem));
+    __m256i sh = _mm256_permutevar8x32_epi32(LOAD(ptr + rem - 8), d);
+    return _mm256_castps_si256(_mm256_blendv_ps(
+        _mm256_castsi256_ps(inf), _mm256_castsi256_ps(sh), _mm256_castsi256_ps(d)));
+}
+
+static inline void tt32_tail_store(int32_t *ptr, long long rem, __m256i v) {
+    __m256i s = _mm256_sub_epi32(_mm256_setr_epi32(0, 1, 2, 3, 4, 5, 6, 7),
+                                 _mm256_set1_epi32((int)(8 - rem)));
+    __m256i vsh = _mm256_permutevar8x32_epi32(v, s);
+    __m256i keep = LOAD(ptr + rem - 8);
+    STORE(ptr + rem - 8, _mm256_castps_si256(_mm256_blendv_ps(
+        _mm256_castsi256_ps(vsh), _mm256_castsi256_ps(keep), _mm256_castsi256_ps(s))));
+}
+
+static inline __m256i tt64_tail_load(const int64_t *ptr, long long rem) {
+    __m256i inf = _mm256_set1_epi64x(INT64_MAX);
+    __m256i d = _mm256_sub_epi32(_mm256_setr_epi32(0, 1, 2, 3, 4, 5, 6, 7),
+                                 _mm256_set1_epi32((int)(2 * rem)));
+    __m256i sh = _mm256_permutevar8x32_epi32(LOAD(ptr + rem - 4), d);
+    return _mm256_castpd_si256(_mm256_blendv_pd(
+        _mm256_castsi256_pd(inf), _mm256_castsi256_pd(sh), _mm256_castsi256_pd(d)));
+}
+
+static inline void tt64_tail_store(int64_t *ptr, long long rem, __m256i v) {
+    __m256i s = _mm256_sub_epi32(_mm256_setr_epi32(0, 1, 2, 3, 4, 5, 6, 7),
+                                 _mm256_set1_epi32((int)(8 - 2 * rem)));
+    __m256i vsh = _mm256_permutevar8x32_epi32(v, s);
+    __m256i keep = LOAD(ptr + rem - 4);
+    STORE(ptr + rem - 4, _mm256_castpd_si256(_mm256_blendv_pd(
+        _mm256_castsi256_pd(vsh), _mm256_castsi256_pd(keep), _mm256_castsi256_pd(s))));
+}
 
 "#;
 
@@ -470,13 +511,7 @@ static inline void tt32_pad_in(int32_t *buf, const int32_t *x, long long n, long
     __m256i inf = _mm256_set1_epi32(INT32_MAX);
     long long k = n & ~7LL;
     for (long long i = 0; i < k; i += 8) STORE(buf + i, LOAD(x + i));
-    __m256i d = _mm256_add_epi32(_mm256_setr_epi32(0, 1, 2, 3, 4, 5, 6, 7),
-                                 _mm256_set1_epi32((int)(k - n)));
-    __m256i tail = _mm256_castps_si256(_mm256_blendv_ps(
-        _mm256_castsi256_ps(inf),
-        _mm256_castsi256_ps(_mm256_permutevar8x32_epi32(LOAD(x + n - 8), d)),
-        _mm256_castsi256_ps(d)));
-    STORE(buf + k, tail);
+    STORE(buf + k, tt32_tail_load(x + k, n - k));
     for (long long i = k + 8; i < cap; i += 8) STORE(buf + i, inf);
 }
 
@@ -493,45 +528,11 @@ static void tt32_sort_3q2(int32_t *x, long long q) {
     for (int i = 0; i < 6; i++) tt32_V_pow2(x + i * r, r, 0);
 }
 
-TTSORT_NOINLINE static void tt32_sort_pad_128(int32_t *x, long long n) {
-    TTSORT_ALIGN64 int32_t buf[128];
-    tt32_pad_in(buf, x, n, 128);
-    tt32_sort_128_up(buf);
-    tt32_pad_out(x, buf, n);
-}
-
-TTSORT_NOINLINE static void tt32_sort_pad_192(int32_t *x, long long n) {
-    TTSORT_ALIGN64 int32_t buf[192];
-    tt32_pad_in(buf, x, n, 192);
-    tt32_sort_3q2(buf, 128);
-    tt32_pad_out(x, buf, n);
-}
-
-TTSORT_NOINLINE static void tt32_sort_pad_256(int32_t *x, long long n) {
+TTSORT_NOINLINE static void tt32_sort_pad(int32_t *x, long long n, long long cap) {
     TTSORT_ALIGN64 int32_t buf[256];
-    tt32_pad_in(buf, x, n, 256);
-    tt32_sort_pow2(buf, 256, 0);
-    tt32_pad_out(x, buf, n);
-}
-
-TTSORT_NOINLINE static void tt32_sort_pad_512(int32_t *x, long long n) {
-    TTSORT_ALIGN64 int32_t buf[512];
-    tt32_pad_in(buf, x, n, 512);
-    tt32_vpm_leaf_small(buf, 512, 0);
-    tt32_pad_out(x, buf, n);
-}
-
-TTSORT_NOINLINE static void tt32_sort_pad_768(int32_t *x, long long n) {
-    TTSORT_ALIGN64 int32_t buf[768];
-    tt32_pad_in(buf, x, n, 768);
-    tt32_sort_3q2(buf, 512);
-    tt32_pad_out(x, buf, n);
-}
-
-TTSORT_NOINLINE static void tt32_sort_pad_1024(int32_t *x, long long n) {
-    TTSORT_ALIGN64 int32_t buf[1024];
-    tt32_pad_in(buf, x, n, 1024);
-    tt32_vpm_leaf_small(buf, 1024, 0);
+    tt32_pad_in(buf, x, n, cap);
+    if (cap == 192) tt32_sort_3q2(buf, 128);
+    else            tt32_sort_pow2(buf, cap, 0);
     tt32_pad_out(x, buf, n);
 }
 
@@ -552,12 +553,9 @@ void ttsort_avx2_int32(int32_t *x, long long n) {
     if (n < 16)   { tt32_sort_8to16(x, n); return; }
     if (n < 32)   { tt32_sort_16to32(x, n); return; }
     if (n < 64)   { tt32_sort_32to64(x, n); return; }
-    if (n < 128)  { tt32_sort_pad_128(x, n); return; }
-    if (n >= 153 && n < 192)  { tt32_sort_pad_192(x, n); return; }
-    if (n >= 193 && n < 256)  { tt32_sort_pad_256(x, n); return; }
-    if (n >= 385 && n < 512)  { tt32_sort_pad_512(x, n); return; }
-    if (n >= 641 && n < 768)  { tt32_sort_pad_768(x, n); return; }
-    if (n >= 801 && n < 1024) { tt32_sort_pad_1024(x, n); return; }
+    if (n < 128)  { tt32_sort_pad(x, n, 128); return; }
+    if (n >= 161 && n < 192)  { tt32_sort_pad(x, n, 192); return; }
+    if (n >= 193 && n < 256)  { tt32_sort_pad(x, n, 256); return; }
 
     long long q = 128;
     while (q < n - q) q <<= 1;
@@ -704,14 +702,48 @@ TTSORT_NOINLINE static void tt64_sort_8(int64_t *x, int down) {
     vm = _mm256_permute2x128_si256(tt_t0, tt_t1, 0x31); \
 } while (0)
 
+static inline __m256i tt64_load_clamped(const int64_t *x, long long base, long long n) {
+    long long pos = n < base + 4 ? n : base + 4;
+    return tt64_tail_load(x + base, pos - base);
+}
+
+static inline void tt64_store_clamped(int64_t *x, long long base, long long n, __m256i v) {
+    long long pos = n < base + 4 ? n : base + 4;
+    __m256i idx = _mm256_add_epi32(_mm256_setr_epi32(0, 1, 2, 3, 4, 5, 6, 7),
+                                   _mm256_set1_epi32((int)(2 * pos)));
+    STORE(x + pos - 4, _mm256_permutevar8x32_epi32(v, idx));
+}
+
+#define TT64_SORT16_CORE(v0, v1, v2, v3) do { \
+    MINMAX64(v0, v1); MINMAX64(v2, v3); MINMAX64(v0, v2); MINMAX64(v1, v3); MINMAX64(v1, v2); \
+    TT64_R1(v0, v3); TT64_R1(v1, v2); \
+    MINMAX64(v0, v2); MINMAX64(v1, v3); MINMAX64(v0, v1); MINMAX64(v2, v3); \
+    TT64_R2(v0, v3); TT64_R2(v1, v2); \
+    MINMAX64(v0, v2); MINMAX64(v1, v3); MINMAX64(v0, v1); MINMAX64(v2, v3); \
+    TRANSPOSE_4X4_I64(v0, v1, v2, v3); \
+} while (0)
+
+#define TT64_SORT32_CORE(v0, v1, v2, v3, v4, v5, v6, v7) do { \
+    MINMAX64(v0,v2); MINMAX64(v1,v3); MINMAX64(v4,v6); MINMAX64(v5,v7); \
+    MINMAX64(v0,v4); MINMAX64(v1,v5); MINMAX64(v2,v6); MINMAX64(v3,v7); \
+    MINMAX64(v0,v1); MINMAX64(v2,v3); MINMAX64(v4,v5); MINMAX64(v6,v7); \
+    MINMAX64(v2,v4); MINMAX64(v3,v5); MINMAX64(v1,v4); MINMAX64(v3,v6); \
+    MINMAX64(v1,v2); MINMAX64(v3,v4); MINMAX64(v5,v6); \
+    TT64_R1(v0,v7); TT64_R1(v1,v6); TT64_R1(v2,v5); TT64_R1(v3,v4); \
+    MINMAX64(v0,v4); MINMAX64(v1,v5); MINMAX64(v2,v6); MINMAX64(v3,v7); \
+    MINMAX64(v0,v2); MINMAX64(v1,v3); MINMAX64(v4,v6); MINMAX64(v5,v7); \
+    MINMAX64(v0,v1); MINMAX64(v2,v3); MINMAX64(v4,v5); MINMAX64(v6,v7); \
+    TT64_R2(v0,v7); TT64_R2(v1,v6); TT64_R2(v2,v5); TT64_R2(v3,v4); \
+    MINMAX64(v0,v4); MINMAX64(v1,v5); MINMAX64(v2,v6); MINMAX64(v3,v7); \
+    MINMAX64(v0,v2); MINMAX64(v1,v3); MINMAX64(v4,v6); MINMAX64(v5,v7); \
+    MINMAX64(v0,v1); MINMAX64(v2,v3); MINMAX64(v4,v5); MINMAX64(v6,v7); \
+    TRANSPOSE_4X4_I64(v0, v1, v2, v3); \
+    TRANSPOSE_4X4_I64(v4, v5, v6, v7); \
+} while (0)
+
 TTSORT_NOINLINE static void tt64_sort_16(int64_t *x, int down) {
     __m256i v0 = LOAD(x + 0), v1 = LOAD(x + 4), v2 = LOAD(x + 8), v3 = LOAD(x + 12);
-    MINMAX64(v0, v1); MINMAX64(v2, v3); MINMAX64(v0, v2); MINMAX64(v1, v3); MINMAX64(v1, v2);
-    TT64_R1(v0, v3); TT64_R1(v1, v2);
-    MINMAX64(v0, v2); MINMAX64(v1, v3); MINMAX64(v0, v1); MINMAX64(v2, v3);
-    TT64_R2(v0, v3); TT64_R2(v1, v2);
-    MINMAX64(v0, v2); MINMAX64(v1, v3); MINMAX64(v0, v1); MINMAX64(v2, v3);
-    TRANSPOSE_4X4_I64(v0, v1, v2, v3);
+    TT64_SORT16_CORE(v0, v1, v2, v3);
     if (!down) {
         STORE(x + 0, v0); STORE(x + 4, v1); STORE(x + 8, v2); STORE(x + 12, v3);
     } else {
@@ -720,24 +752,19 @@ TTSORT_NOINLINE static void tt64_sort_16(int64_t *x, int down) {
     }
 }
 
+TTSORT_NOINLINE static void tt64_sort_8to16(int64_t *x, long long n) {
+    __m256i v0 = LOAD(x + 0), v1 = LOAD(x + 4);
+    __m256i v2 = tt64_load_clamped(x, 8, n), v3 = tt64_load_clamped(x, 12, n);
+    TT64_SORT16_CORE(v0, v1, v2, v3);
+    tt64_store_clamped(x, 12, n, v3);
+    tt64_store_clamped(x, 8, n, v2);
+    STORE(x + 4, v1); STORE(x + 0, v0);
+}
+
 TTSORT_NOINLINE static void tt64_sort_32(int64_t *x, int down) {
     __m256i v0=LOAD(x+0),  v1=LOAD(x+4),  v2=LOAD(x+8),  v3=LOAD(x+12);
     __m256i v4=LOAD(x+16), v5=LOAD(x+20), v6=LOAD(x+24), v7=LOAD(x+28);
-    MINMAX64(v0,v2); MINMAX64(v1,v3); MINMAX64(v4,v6); MINMAX64(v5,v7);
-    MINMAX64(v0,v4); MINMAX64(v1,v5); MINMAX64(v2,v6); MINMAX64(v3,v7);
-    MINMAX64(v0,v1); MINMAX64(v2,v3); MINMAX64(v4,v5); MINMAX64(v6,v7);
-    MINMAX64(v2,v4); MINMAX64(v3,v5); MINMAX64(v1,v4); MINMAX64(v3,v6);
-    MINMAX64(v1,v2); MINMAX64(v3,v4); MINMAX64(v5,v6);
-    TT64_R1(v0,v7); TT64_R1(v1,v6); TT64_R1(v2,v5); TT64_R1(v3,v4);
-    MINMAX64(v0,v4); MINMAX64(v1,v5); MINMAX64(v2,v6); MINMAX64(v3,v7);
-    MINMAX64(v0,v2); MINMAX64(v1,v3); MINMAX64(v4,v6); MINMAX64(v5,v7);
-    MINMAX64(v0,v1); MINMAX64(v2,v3); MINMAX64(v4,v5); MINMAX64(v6,v7);
-    TT64_R2(v0,v7); TT64_R2(v1,v6); TT64_R2(v2,v5); TT64_R2(v3,v4);
-    MINMAX64(v0,v4); MINMAX64(v1,v5); MINMAX64(v2,v6); MINMAX64(v3,v7);
-    MINMAX64(v0,v2); MINMAX64(v1,v3); MINMAX64(v4,v6); MINMAX64(v5,v7);
-    MINMAX64(v0,v1); MINMAX64(v2,v3); MINMAX64(v4,v5); MINMAX64(v6,v7);
-    TRANSPOSE_4X4_I64(v0, v1, v2, v3);
-    TRANSPOSE_4X4_I64(v4, v5, v6, v7);
+    TT64_SORT32_CORE(v0, v1, v2, v3, v4, v5, v6, v7);
     if (!down) {
         STORE(x+0,v0);  STORE(x+4,v4);  STORE(x+8,v1);  STORE(x+12,v5);
         STORE(x+16,v2); STORE(x+20,v6); STORE(x+24,v3); STORE(x+28,v7);
@@ -747,6 +774,16 @@ TTSORT_NOINLINE static void tt64_sort_32(int64_t *x, int down) {
         STORE(x+12,REV4_I64(v2)); STORE(x+8,REV4_I64(v6));
         STORE(x+4,REV4_I64(v3));  STORE(x+0,REV4_I64(v7));
     }
+}
+
+TTSORT_NOINLINE static void tt64_sort_16to32(int64_t *x, long long n) {
+    __m256i v0=LOAD(x+0),  v1=LOAD(x+4),  v2=LOAD(x+8),  v3=LOAD(x+12);
+    __m256i v4=tt64_load_clamped(x,16,n), v5=tt64_load_clamped(x,20,n);
+    __m256i v6=tt64_load_clamped(x,24,n), v7=tt64_load_clamped(x,28,n);
+    TT64_SORT32_CORE(v0, v1, v2, v3, v4, v5, v6, v7);
+    tt64_store_clamped(x, 28, n, v7); tt64_store_clamped(x, 24, n, v3);
+    tt64_store_clamped(x, 20, n, v6); tt64_store_clamped(x, 16, n, v2);
+    STORE(x+12,v5); STORE(x+8,v1); STORE(x+4,v4); STORE(x+0,v0);
 }
 
 TTSORT_NOINLINE static void tt64_leaf_64(int64_t *x, int down) {
@@ -953,14 +990,7 @@ static inline void tt64_pad_in(int64_t *buf, const int64_t *x, long long n, long
     __m256i inf = _mm256_set1_epi64x(INT64_MAX);
     long long k = n & ~3LL;
     for (long long i = 0; i < k; i += 4) STORE(buf + i, LOAD(x + i));
-    __m256i d = _mm256_add_epi32(_mm256_setr_epi32(0, 0, 1, 1, 2, 2, 3, 3),
-                                 _mm256_set1_epi32((int)(k - n)));
-    __m256i idx = _mm256_or_si256(_mm256_slli_epi32(d, 1), _mm256_setr_epi32(0, 1, 0, 1, 0, 1, 0, 1));
-    __m256i tail = _mm256_castpd_si256(_mm256_blendv_pd(
-        _mm256_castsi256_pd(inf),
-        _mm256_castsi256_pd(_mm256_permutevar8x32_epi32(LOAD(x + n - 4), idx)),
-        _mm256_castsi256_pd(d)));
-    STORE(buf + k, tail);
+    STORE(buf + k, tt64_tail_load(x + k, n - k));
     for (long long i = k + 4; i < cap; i += 4) STORE(buf + i, inf);
 }
 
@@ -969,45 +999,10 @@ static inline void tt64_pad_out(int64_t *x, const int64_t *buf, long long n) {
     STORE(x + n - 4, LOAD(buf + n - 4));
 }
 
-TTSORT_NOINLINE static void tt64_sort_pad_16(int64_t *x, long long n) {
-    TTSORT_ALIGN64 int64_t buf[16];
-    tt64_pad_in(buf, x, n, 16);
-    tt64_sort_16(buf, 0);
-    tt64_pad_out(x, buf, n);
-}
-
-TTSORT_NOINLINE static void tt64_sort_pad_32(int64_t *x, long long n) {
-    TTSORT_ALIGN64 int64_t buf[32];
-    tt64_pad_in(buf, x, n, 32);
-    tt64_sort_32(buf, 0);
-    tt64_pad_out(x, buf, n);
-}
-
-TTSORT_NOINLINE static void tt64_sort_pad_64(int64_t *x, long long n) {
-    TTSORT_ALIGN64 int64_t buf[64];
-    tt64_pad_in(buf, x, n, 64);
-    tt64_leaf_64(buf, 0);
-    tt64_pad_out(x, buf, n);
-}
-
-TTSORT_NOINLINE static void tt64_sort_pad_128(int64_t *x, long long n) {
-    TTSORT_ALIGN64 int64_t buf[128];
-    tt64_pad_in(buf, x, n, 128);
-    tt64_vpm_leaf_small(buf, 128, 0);
-    tt64_pad_out(x, buf, n);
-}
-
-TTSORT_NOINLINE static void tt64_sort_pad_256(int64_t *x, long long n) {
+TTSORT_NOINLINE static void tt64_sort_pad(int64_t *x, long long n, long long cap) {
     TTSORT_ALIGN64 int64_t buf[256];
-    tt64_pad_in(buf, x, n, 256);
-    tt64_vpm_leaf_small(buf, 256, 0);
-    tt64_pad_out(x, buf, n);
-}
-
-TTSORT_NOINLINE static void tt64_sort_pad_512(int64_t *x, long long n) {
-    TTSORT_ALIGN64 int64_t buf[512];
-    tt64_pad_in(buf, x, n, 512);
-    tt64_vpm_leaf_small(buf, 512, 0);
+    tt64_pad_in(buf, x, n, cap);
+    tt64_sort_pow2(buf, cap, 0);
     tt64_pad_out(x, buf, n);
 }
 
@@ -1024,12 +1019,11 @@ void ttsort_avx2_int64(int64_t *x, long long n) {
         }
     }
     if (n <= 7)   { ttsort_sort_small64(x, n); return; }
-    if (n < 16)   { tt64_sort_pad_16(x, n); return; }
-    if (n < 32)   { tt64_sort_pad_32(x, n); return; }
-    if (n < 64)   { tt64_sort_pad_64(x, n); return; }
-    if (n >= 97 && n < 128)  { tt64_sort_pad_128(x, n); return; }
-    if (n >= 193 && n < 256) { tt64_sort_pad_256(x, n); return; }
-    if (n >= 417 && n < 512) { tt64_sort_pad_512(x, n); return; }
+    if (n < 16)   { tt64_sort_8to16(x, n); return; }
+    if (n < 32)   { tt64_sort_16to32(x, n); return; }
+    if (n < 64)   { tt64_sort_pad(x, n, 64); return; }
+    if (n >= 97 && n < 128)  { tt64_sort_pad(x, n, 128); return; }
+    if (n >= 193 && n < 256) { tt64_sort_pad(x, n, 256); return; }
 
     long long q = 64;
     while (q < n - q) q <<= 1;

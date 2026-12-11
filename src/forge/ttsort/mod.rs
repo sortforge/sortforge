@@ -66,6 +66,10 @@ pub fn write_ttsort_package(out_dir: &Path) -> io::Result<()> {
         common::generate_vpm_inc(),
     )?;
     fs::write(
+        out_dir.join("src/ttsort_merge.inc"),
+        common::generate_merge_inc(),
+    )?;
+    fs::write(
         out_dir.join("src/ttsort_topk.inc"),
         common::generate_topk_inc(),
     )?;

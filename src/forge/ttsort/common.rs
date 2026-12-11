@@ -66,7 +66,7 @@ pub(crate) struct VpmSpec<'a> {
     pub belady_vs16_slots: Option<usize>,
 }
 
-/// Configuration for emitting AVX2 zero-XOR Lang 3-stage arbitrary-N merge primitives.
+/// Configuration for emitting zero-XOR Lang 3-stage arbitrary-N merge primitives.
 pub(crate) struct LangMergeSpec<'a> {
     pub pfx: &'a str,
     pub elem_ty: &'a str,
@@ -75,6 +75,8 @@ pub(crate) struct LangMergeSpec<'a> {
     pub store_mac: &'a str,
     pub mm_mac: &'a str,
     pub scalar_mm_fn: &'a str,
+    pub tail_load_fn: &'a str,
+    pub tail_store_fn: &'a str,
     pub lanes: usize,
     pub min_q_3stage: usize,
     pub guard_scalar_tail: bool,
@@ -576,8 +578,213 @@ fn emit_vs16_belady(out: &mut String, spec: &VpmSpec<'_>, slots: usize) {
     out.push_str("}\n\n");
 }
 
-/// Emit zero-XOR Lang 3-stage arbitrary-N merge primitives (`3stage_{4..8}_up`,
-/// `3stage_8_down`, `2stage_4`, `1stage_2`, `V_sort`).
+/// Generate the shared `src/ttsort_merge.inc` C99 template included by AVX2, AVX-512, and NEON.
+pub(crate) fn generate_merge_inc() -> String {
+    r#"/*
+ * Shared zero-XOR Lang 3-stage arbitrary-N merge template.
+ * Define LM_PFX, LM_TY, LM_VEC, LM_LOAD, LM_STORE, LM_MM, LM_SCALAR_MM,
+ * LM_TAIL_LOAD, LM_TAIL_STORE, LM_LANES, LM_MIN_Q before including this file.
+ * Optional: LM_EMIT_1STAGE_2, LM_GUARD_SCALAR_TAIL, LM_SMALL_V_DECLS, LM_SMALL_V_HOOK.
+ */
+#define LM_CAT2(a, b) a##_##b
+#define LM_CAT(a, b)  LM_CAT2(a, b)
+#define LM_FN(name)   LM_CAT(LM_PFX, name)
+
+#define LM_3STAGE_CORE(K, x0, x1, x2, x3, x4, x5, x6, x7) do { \
+    if (K>4) { LM_MM(x0,x4); } \
+    if (K>5) { LM_MM(x1,x5); } \
+    if (K>6) { LM_MM(x2,x6); } \
+    if (K>7) { LM_MM(x3,x7); } \
+    LM_MM(x0,x2); LM_MM(x1,x3); \
+    if (K>6) { LM_MM(x4,x6); } \
+    if (K>7) { LM_MM(x5,x7); } \
+    LM_MM(x0,x1); LM_MM(x2,x3); \
+    if (K>5) { LM_MM(x4,x5); } \
+    if (K>7) { LM_MM(x6,x7); } \
+} while (0)
+
+#define LM_DEF_UP(K) \
+TTSORT_NOINLINE static void LM_FN(3stage_##K##_up)(LM_TY *x, long long p, long long n) { \
+    for (long long i = 0; i < n; i += LM_LANES) { \
+        LM_VEC x0=LM_LOAD(x+i), x1=LM_LOAD(x+p+i), x2=LM_LOAD(x+2*p+i), x3=LM_LOAD(x+3*p+i); \
+        LM_VEC x4=(K>4)?LM_LOAD(x+4*p+i):x0, x5=(K>5)?LM_LOAD(x+5*p+i):x0; \
+        LM_VEC x6=(K>6)?LM_LOAD(x+6*p+i):x0, x7=(K>7)?LM_LOAD(x+7*p+i):x0; \
+        LM_3STAGE_CORE(K, x0, x1, x2, x3, x4, x5, x6, x7); \
+        LM_STORE(x+i,x0); LM_STORE(x+p+i,x1); LM_STORE(x+2*p+i,x2); LM_STORE(x+3*p+i,x3); \
+        if (K>4) { LM_STORE(x+4*p+i,x4); } \
+        if (K>5) { LM_STORE(x+5*p+i,x5); } \
+        if (K>6) { LM_STORE(x+6*p+i,x6); } \
+        if (K>7) { LM_STORE(x+7*p+i,x7); } \
+    } \
+}
+LM_DEF_UP(4)
+LM_DEF_UP(5)
+LM_DEF_UP(6)
+LM_DEF_UP(7)
+LM_DEF_UP(8)
+#undef LM_DEF_UP
+
+/* Single straddling vector at offset b: streams 0..K-2 are full vectors, stream K-1 pads rem..LM_LANES with +inf. */
+#define LM_DEF_BDY(K) \
+static inline void LM_FN(3stage_bdy_##K)(LM_TY *x, long long p, long long b, long long rem) { \
+    LM_VEC x0=LM_LOAD(x+b), x1=LM_LOAD(x+p+b), x2=LM_LOAD(x+2*p+b), x3=LM_LOAD(x+3*p+b); \
+    LM_VEC x4=(K==5)?LM_TAIL_LOAD(x+4*p+b,rem):LM_LOAD(x+4*p+b); \
+    LM_VEC x5=(K==6)?LM_TAIL_LOAD(x+5*p+b,rem):((K>6)?LM_LOAD(x+5*p+b):x0); \
+    LM_VEC x6=(K==7)?LM_TAIL_LOAD(x+6*p+b,rem):((K>7)?LM_LOAD(x+6*p+b):x0); \
+    LM_VEC x7=(K==8)?LM_TAIL_LOAD(x+7*p+b,rem):x0; \
+    LM_3STAGE_CORE(K, x0, x1, x2, x3, x4, x5, x6, x7); \
+    LM_STORE(x+b,x0); LM_STORE(x+p+b,x1); LM_STORE(x+2*p+b,x2); LM_STORE(x+3*p+b,x3); \
+    if (K>5) { LM_STORE(x+4*p+b,x4); } \
+    if (K>6) { LM_STORE(x+5*p+b,x5); } \
+    if (K>7) { LM_STORE(x+6*p+b,x6); } \
+    if (K==5)      { LM_TAIL_STORE(x+4*p+b, rem, x4); } \
+    else if (K==6) { LM_TAIL_STORE(x+5*p+b, rem, x5); } \
+    else if (K==7) { LM_TAIL_STORE(x+6*p+b, rem, x6); } \
+    else           { LM_TAIL_STORE(x+7*p+b, rem, x7); } \
+}
+LM_DEF_BDY(5)
+LM_DEF_BDY(6)
+LM_DEF_BDY(7)
+LM_DEF_BDY(8)
+#undef LM_DEF_BDY
+#undef LM_3STAGE_CORE
+
+TTSORT_NOINLINE static void LM_FN(3stage_8_down)(LM_TY *x, long long p) {
+    for (long long i = 0; i < p; i += LM_LANES) {
+        LM_VEC x0=LM_LOAD(x+i), x1=LM_LOAD(x+p+i), x2=LM_LOAD(x+2*p+i), x3=LM_LOAD(x+3*p+i);
+        LM_VEC x4=LM_LOAD(x+4*p+i), x5=LM_LOAD(x+5*p+i), x6=LM_LOAD(x+6*p+i), x7=LM_LOAD(x+7*p+i);
+        LM_MM(x4,x0); LM_MM(x5,x1); LM_MM(x6,x2); LM_MM(x7,x3);
+        LM_MM(x2,x0); LM_MM(x3,x1); LM_MM(x6,x4); LM_MM(x7,x5);
+        LM_MM(x1,x0); LM_MM(x3,x2); LM_MM(x5,x4); LM_MM(x7,x6);
+        LM_STORE(x+i,x0); LM_STORE(x+p+i,x1); LM_STORE(x+2*p+i,x2); LM_STORE(x+3*p+i,x3);
+        LM_STORE(x+4*p+i,x4); LM_STORE(x+5*p+i,x5); LM_STORE(x+6*p+i,x6); LM_STORE(x+7*p+i,x7);
+    }
+}
+
+TTSORT_NOINLINE static void LM_FN(3stage_6_down)(LM_TY *x, long long p) {
+    for (long long i = 0; i < p; i += LM_LANES) {
+        LM_VEC x0=LM_LOAD(x+i), x1=LM_LOAD(x+p+i), x2=LM_LOAD(x+2*p+i);
+        LM_VEC x3=LM_LOAD(x+3*p+i), x4=LM_LOAD(x+4*p+i), x5=LM_LOAD(x+5*p+i);
+        LM_MM(x4,x0); LM_MM(x5,x1);
+        LM_MM(x2,x0); LM_MM(x3,x1);
+        LM_MM(x1,x0); LM_MM(x3,x2); LM_MM(x5,x4);
+        LM_STORE(x+i,x0); LM_STORE(x+p+i,x1); LM_STORE(x+2*p+i,x2);
+        LM_STORE(x+3*p+i,x3); LM_STORE(x+4*p+i,x4); LM_STORE(x+5*p+i,x5);
+    }
+}
+
+TTSORT_NOINLINE static void LM_FN(2stage_4)(LM_TY *x, long long p, int down) {
+    if (!down) {
+        for (long long i = 0; i < p; i += LM_LANES) {
+            LM_VEC x0=LM_LOAD(x+i), x1=LM_LOAD(x+p+i), x2=LM_LOAD(x+2*p+i), x3=LM_LOAD(x+3*p+i);
+            LM_MM(x0,x2); LM_MM(x1,x3); LM_MM(x0,x1); LM_MM(x2,x3);
+            LM_STORE(x+i,x0); LM_STORE(x+p+i,x1); LM_STORE(x+2*p+i,x2); LM_STORE(x+3*p+i,x3);
+        }
+    } else {
+        for (long long i = 0; i < p; i += LM_LANES) {
+            LM_VEC x0=LM_LOAD(x+i), x1=LM_LOAD(x+p+i), x2=LM_LOAD(x+2*p+i), x3=LM_LOAD(x+3*p+i);
+            LM_MM(x2,x0); LM_MM(x3,x1); LM_MM(x1,x0); LM_MM(x3,x2);
+            LM_STORE(x+i,x0); LM_STORE(x+p+i,x1); LM_STORE(x+2*p+i,x2); LM_STORE(x+3*p+i,x3);
+        }
+    }
+}
+
+#ifdef LM_EMIT_1STAGE_2
+TTSORT_NOINLINE static void LM_FN(1stage_2)(LM_TY *x, long long p, int down) {
+    if (!down) {
+        for (long long i = 0; i < p; i += LM_LANES) {
+            LM_VEC x0=LM_LOAD(x+i), x1=LM_LOAD(x+p+i);
+            LM_MM(x0,x1);
+            LM_STORE(x+i,x0); LM_STORE(x+p+i,x1);
+        }
+    } else {
+        for (long long i = 0; i < p; i += LM_LANES) {
+            LM_VEC x0=LM_LOAD(x+i), x1=LM_LOAD(x+p+i);
+            LM_MM(x1,x0);
+            LM_STORE(x+i,x0); LM_STORE(x+p+i,x1);
+        }
+    }
+}
+#endif
+
+static void LM_FN(V_pow2)(LM_TY *x, long long n, int down);
+#ifdef LM_SMALL_V_DECLS
+LM_SMALL_V_DECLS
+#endif
+
+static void LM_FN(V_sort)(LM_TY *x, long long q, long long n) {
+    while (n > 1) {
+        if (n == (q << 1)) { LM_FN(V_pow2)(x, n, 0); return; }
+#ifdef LM_SMALL_V_HOOK
+        LM_SMALL_V_HOOK
+#endif
+        if (q >= LM_MIN_Q) {
+            long long p = q >> 2;
+            #define LM_STEP(K, KM1, r_expr) do { \
+                long long tt_r = (r_expr); \
+                long long tt_b = tt_r & ~((long long)(LM_LANES - 1)); \
+                long long tt_rem = tt_r - tt_b; \
+                long long tt_hi = tt_b + (tt_rem ? LM_LANES : 0); \
+                if (tt_b > 0)  LM_FN(3stage_##K##_up)(x, p, tt_b); \
+                if (tt_hi < p) LM_FN(3stage_##KM1##_up)(x + tt_hi, p, p - tt_hi); \
+                if (tt_rem)    LM_FN(3stage_bdy_##K)(x, p, tt_b, tt_rem); \
+            } while (0)
+            if (7*p < n)      { LM_STEP(8, 7, n - 7*p); }
+            else if (6*p < n) { LM_STEP(7, 6, n - 6*p); }
+            else if (5*p < n) { LM_STEP(6, 5, n - 5*p); }
+            else              { LM_STEP(5, 4, n - 4*p); }
+            #undef LM_STEP
+            while (n >= p) {
+                LM_FN(V_pow2)(x, p, 0);
+                x += p;
+                n -= p;
+            }
+            if (n <= 1) return;
+            while (q >= n) q >>= 1;
+            continue;
+        }
+        long long d = n - q, i = 0;
+        for (; i + LM_LANES <= d; i += LM_LANES) {
+            LM_VEC a = LM_LOAD(x + i), b = LM_LOAD(x + q + i);
+            LM_MM(a, b);
+            LM_STORE(x + i, a); LM_STORE(x + q + i, b);
+        }
+        for (; i < d; i++) {
+#ifdef LM_GUARD_SCALAR_TAIL
+            __asm__ volatile("" : "+r"(i));
+#endif
+            LM_SCALAR_MM(&x[i], &x[q + i]);
+        }
+        LM_FN(V_pow2)(x, q, 0);
+        x += q;
+        n = d;
+        while (q >= n && q > 1) q >>= 1;
+    }
+}
+
+#undef LM_CAT2
+#undef LM_CAT
+#undef LM_FN
+#undef LM_PFX
+#undef LM_TY
+#undef LM_VEC
+#undef LM_LOAD
+#undef LM_STORE
+#undef LM_MM
+#undef LM_SCALAR_MM
+#undef LM_TAIL_LOAD
+#undef LM_TAIL_STORE
+#undef LM_LANES
+#undef LM_MIN_Q
+#undef LM_EMIT_1STAGE_2
+#undef LM_GUARD_SCALAR_TAIL
+#undef LM_SMALL_V_DECLS
+#undef LM_SMALL_V_HOOK
+"#
+    .to_string()
+}
+
+/// Emit a `#include "ttsort_merge.inc"` instantiation block.
 pub(crate) fn emit_lang_merge(out: &mut String, spec: &LangMergeSpec<'_>) {
     let LangMergeSpec {
         pfx,
@@ -587,181 +794,39 @@ pub(crate) fn emit_lang_merge(out: &mut String, spec: &LangMergeSpec<'_>) {
         store_mac,
         mm_mac,
         scalar_mm_fn,
+        tail_load_fn,
+        tail_store_fn,
         lanes,
         min_q_3stage,
         guard_scalar_tail,
         emit_1stage_2,
         small_v_hook,
     } = *spec;
-    let (v_decls, v_hook) = small_v_hook.unwrap_or(("", ""));
-    let rem_mask = lanes - 1;
-    let tail_barrier = if guard_scalar_tail {
-        "        __asm__ volatile(\"\" : \"+r\"(tt_j)); \\\n"
-    } else {
-        ""
-    };
-    let tail_vsort_barrier = if guard_scalar_tail {
-        "{ __asm__ volatile(\"\" : \"+r\"(i)); "
-    } else {
-        "{ "
-    };
-    let macro_name = format!("DEF_THREESTAGES_{}", pfx.to_ascii_uppercase());
 
-    let _ = write!(
-        out,
-        r#"#define {macro_name}(K) \
-TTSORT_NOINLINE static void {pfx}_3stage_##K##_up({elem_ty} *x, long long p, long long n) {{ \
-    long long i = 0; \
-    for (; i + {lanes} <= n; i += {lanes}) {{ \
-        {vec_ty} x0={load_mac}(x+i), x1={load_mac}(x+p+i), x2={load_mac}(x+2*p+i), x3={load_mac}(x+3*p+i); \
-        {vec_ty} x4=(K>4)?{load_mac}(x+4*p+i):x0, x5=(K>5)?{load_mac}(x+5*p+i):x0; \
-        {vec_ty} x6=(K>6)?{load_mac}(x+6*p+i):x0, x7=(K>7)?{load_mac}(x+7*p+i):x0; \
-        if (K>4) {{ {mm_mac}(x0,x4); }} \
-        if (K>5) {{ {mm_mac}(x1,x5); }} \
-        if (K>6) {{ {mm_mac}(x2,x6); }} \
-        if (K>7) {{ {mm_mac}(x3,x7); }} \
-        {mm_mac}(x0,x2); {mm_mac}(x1,x3); \
-        if (K>6) {{ {mm_mac}(x4,x6); }} \
-        if (K>7) {{ {mm_mac}(x5,x7); }} \
-        {mm_mac}(x0,x1); {mm_mac}(x2,x3); \
-        if (K>5) {{ {mm_mac}(x4,x5); }} \
-        if (K>7) {{ {mm_mac}(x6,x7); }} \
-        {store_mac}(x+i,x0); {store_mac}(x+p+i,x1); {store_mac}(x+2*p+i,x2); {store_mac}(x+3*p+i,x3); \
-        if (K>4) {{ {store_mac}(x+4*p+i,x4); }} \
-        if (K>5) {{ {store_mac}(x+5*p+i,x5); }} \
-        if (K>6) {{ {store_mac}(x+6*p+i,x6); }} \
-        if (K>7) {{ {store_mac}(x+7*p+i,x7); }} \
-    }} \
-    long long tt_rem = (n - i) & {rem_mask}; \
-    for (long long tt_j = 0; tt_j < tt_rem; tt_j++, i++) {{ \
-{tail_barrier}        {elem_ty} x0=x[i], x1=x[p+i], x2=x[2*p+i], x3=x[3*p+i]; \
-        {elem_ty} x4=(K>4)?x[4*p+i]:0, x5=(K>5)?x[5*p+i]:0, x6=(K>6)?x[6*p+i]:0, x7=(K>7)?x[7*p+i]:0; \
-        if (K>4) {{ {scalar_mm_fn}(&x0,&x4); }} \
-        if (K>5) {{ {scalar_mm_fn}(&x1,&x5); }} \
-        if (K>6) {{ {scalar_mm_fn}(&x2,&x6); }} \
-        if (K>7) {{ {scalar_mm_fn}(&x3,&x7); }} \
-        {scalar_mm_fn}(&x0,&x2); {scalar_mm_fn}(&x1,&x3); \
-        if (K>6) {{ {scalar_mm_fn}(&x4,&x6); }} \
-        if (K>7) {{ {scalar_mm_fn}(&x5,&x7); }} \
-        {scalar_mm_fn}(&x0,&x1); {scalar_mm_fn}(&x2,&x3); \
-        if (K>5) {{ {scalar_mm_fn}(&x4,&x5); }} \
-        if (K>7) {{ {scalar_mm_fn}(&x6,&x7); }} \
-        x[i]=x0; x[p+i]=x1; x[2*p+i]=x2; x[3*p+i]=x3; \
-        if (K>4) {{ x[4*p+i]=x4; }} \
-        if (K>5) {{ x[5*p+i]=x5; }} \
-        if (K>6) {{ x[6*p+i]=x6; }} \
-        if (K>7) {{ x[7*p+i]=x7; }} \
-    }} \
-}}
-{macro_name}(4)
-{macro_name}(5)
-{macro_name}(6)
-{macro_name}(7)
-{macro_name}(8)
-#undef {macro_name}
-
-TTSORT_NOINLINE static void {pfx}_3stage_8_down({elem_ty} *x, long long p) {{
-    for (long long i = 0; i < p; i += {lanes}) {{
-        {vec_ty} x0={load_mac}(x+i), x1={load_mac}(x+p+i), x2={load_mac}(x+2*p+i), x3={load_mac}(x+3*p+i);
-        {vec_ty} x4={load_mac}(x+4*p+i), x5={load_mac}(x+5*p+i), x6={load_mac}(x+6*p+i), x7={load_mac}(x+7*p+i);
-        {mm_mac}(x4,x0); {mm_mac}(x5,x1); {mm_mac}(x6,x2); {mm_mac}(x7,x3);
-        {mm_mac}(x2,x0); {mm_mac}(x3,x1); {mm_mac}(x6,x4); {mm_mac}(x7,x5);
-        {mm_mac}(x1,x0); {mm_mac}(x3,x2); {mm_mac}(x5,x4); {mm_mac}(x7,x6);
-        {store_mac}(x+i,x0); {store_mac}(x+p+i,x1); {store_mac}(x+2*p+i,x2); {store_mac}(x+3*p+i,x3);
-        {store_mac}(x+4*p+i,x4); {store_mac}(x+5*p+i,x5); {store_mac}(x+6*p+i,x6); {store_mac}(x+7*p+i,x7);
-    }}
-}}
-
-TTSORT_NOINLINE static void {pfx}_3stage_6_down({elem_ty} *x, long long p) {{
-    for (long long i = 0; i < p; i += {lanes}) {{
-        {vec_ty} x0={load_mac}(x+i), x1={load_mac}(x+p+i), x2={load_mac}(x+2*p+i);
-        {vec_ty} x3={load_mac}(x+3*p+i), x4={load_mac}(x+4*p+i), x5={load_mac}(x+5*p+i);
-        {mm_mac}(x4,x0); {mm_mac}(x5,x1);
-        {mm_mac}(x2,x0); {mm_mac}(x3,x1);
-        {mm_mac}(x1,x0); {mm_mac}(x3,x2); {mm_mac}(x5,x4);
-        {store_mac}(x+i,x0); {store_mac}(x+p+i,x1); {store_mac}(x+2*p+i,x2);
-        {store_mac}(x+3*p+i,x3); {store_mac}(x+4*p+i,x4); {store_mac}(x+5*p+i,x5);
-    }}
-}}
-
-TTSORT_NOINLINE static void {pfx}_2stage_4({elem_ty} *x, long long p, int down) {{
-    if (!down) {{
-        for (long long i = 0; i < p; i += {lanes}) {{
-            {vec_ty} x0={load_mac}(x+i), x1={load_mac}(x+p+i), x2={load_mac}(x+2*p+i), x3={load_mac}(x+3*p+i);
-            {mm_mac}(x0,x2); {mm_mac}(x1,x3); {mm_mac}(x0,x1); {mm_mac}(x2,x3);
-            {store_mac}(x+i,x0); {store_mac}(x+p+i,x1); {store_mac}(x+2*p+i,x2); {store_mac}(x+3*p+i,x3);
-        }}
-    }} else {{
-        for (long long i = 0; i < p; i += {lanes}) {{
-            {vec_ty} x0={load_mac}(x+i), x1={load_mac}(x+p+i), x2={load_mac}(x+2*p+i), x3={load_mac}(x+3*p+i);
-            {mm_mac}(x2,x0); {mm_mac}(x3,x1); {mm_mac}(x1,x0); {mm_mac}(x3,x2);
-            {store_mac}(x+i,x0); {store_mac}(x+p+i,x1); {store_mac}(x+2*p+i,x2); {store_mac}(x+3*p+i,x3);
-        }}
-    }}
-}}
-
-"#
-    );
+    let _ = writeln!(out, "#define LM_PFX        {pfx}");
+    let _ = writeln!(out, "#define LM_TY         {elem_ty}");
+    let _ = writeln!(out, "#define LM_VEC        {vec_ty}");
+    let _ = writeln!(out, "#define LM_LOAD       {load_mac}");
+    let _ = writeln!(out, "#define LM_STORE      {store_mac}");
+    let _ = writeln!(out, "#define LM_MM         {mm_mac}");
+    let _ = writeln!(out, "#define LM_SCALAR_MM  {scalar_mm_fn}");
+    let _ = writeln!(out, "#define LM_TAIL_LOAD  {tail_load_fn}");
+    let _ = writeln!(out, "#define LM_TAIL_STORE {tail_store_fn}");
+    let _ = writeln!(out, "#define LM_LANES      {lanes}");
+    let _ = writeln!(out, "#define LM_MIN_Q      {min_q_3stage}");
     if emit_1stage_2 {
-        let _ = write!(
-            out,
-            r#"TTSORT_NOINLINE static void {pfx}_1stage_2({elem_ty} *x, long long p, int down) {{
-    if (!down) {{
-        for (long long i = 0; i < p; i += {lanes}) {{
-            {vec_ty} x0={load_mac}(x+i), x1={load_mac}(x+p+i);
-            {mm_mac}(x0,x1);
-            {store_mac}(x+i,x0); {store_mac}(x+p+i,x1);
-        }}
-    }} else {{
-        for (long long i = 0; i < p; i += {lanes}) {{
-            {vec_ty} x0={load_mac}(x+i), x1={load_mac}(x+p+i);
-            {mm_mac}(x1,x0);
-            {store_mac}(x+i,x0); {store_mac}(x+p+i,x1);
-        }}
-    }}
-}}
-
-"#
-        );
+        out.push_str("#define LM_EMIT_1STAGE_2 1\n");
     }
-    let _ = write!(
-        out,
-        r#"static void {pfx}_V_pow2({elem_ty} *x, long long n, int down);
-{v_decls}
-static void {pfx}_V_sort({elem_ty} *x, long long q, long long n) {{
-    while (n > 1) {{
-        if (n == (q << 1)) {{ {pfx}_V_pow2(x, n, 0); return; }}
-{v_hook}        if (q >= {min_q_3stage}) {{
-            long long p = q >> 2;
-            if (7*p < n)      {{ {pfx}_3stage_8_up(x, p, n - 7*p); {pfx}_3stage_7_up(x + n - 7*p, p, 8*p - n); }}
-            else if (6*p < n) {{ {pfx}_3stage_7_up(x, p, n - 6*p); {pfx}_3stage_6_up(x + n - 6*p, p, 7*p - n); }}
-            else if (5*p < n) {{ {pfx}_3stage_6_up(x, p, n - 5*p); {pfx}_3stage_5_up(x + n - 5*p, p, 6*p - n); }}
-            else              {{ {pfx}_3stage_5_up(x, p, n - 4*p); {pfx}_3stage_4_up(x + n - 4*p, p, 5*p - n); }}
-            while (n >= p) {{
-                {pfx}_V_pow2(x, p, 0);
-                x += p;
-                n -= p;
-            }}
-            if (n <= 1) return;
-            while (q >= n) q >>= 1;
-            continue;
-        }}
-        long long d = n - q, i = 0;
-        for (; i + {lanes} <= d; i += {lanes}) {{
-            {vec_ty} a = {load_mac}(x + i), b = {load_mac}(x + q + i);
-            {mm_mac}(a, b);
-            {store_mac}(x + i, a); {store_mac}(x + q + i, b);
-        }}
-        for (; i < d; i++) {tail_vsort_barrier}{scalar_mm_fn}(&x[i], &x[q + i]); }}
-        {pfx}_V_pow2(x, q, 0);
-        x += q;
-        n = d;
-        while (q >= n && q > 1) q >>= 1;
-    }}
-}}
-
-"#
-    );
+    if guard_scalar_tail {
+        out.push_str("#define LM_GUARD_SCALAR_TAIL 1\n");
+    }
+    if let Some((decls, hook)) = small_v_hook {
+        let d = decls.trim().replace('\n', " \\\n    ");
+        let h = hook.trim().replace('\n', " \\\n    ");
+        let _ = writeln!(out, "#define LM_SMALL_V_DECLS {d}");
+        let _ = writeln!(out, "#define LM_SMALL_V_HOOK  {h}");
+    }
+    out.push_str("#include \"ttsort_merge.inc\"\n\n");
 }
 
 /// Emit a `#include "ttsort_topk.inc"` instantiation block.
