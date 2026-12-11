@@ -1,0 +1,139 @@
+<svg width="960" height="296" viewBox="0 0 960 296" xmlns="http://www.w3.org/2000/svg">
+<rect x="0" y="0" width="960" height="296" opacity="1" fill="#0D1117" stroke="none"/>
+<text x="6" y="12" dy="0.76em" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="12.903225806451614" opacity="1" fill="#E6EDF3" font-weight="600">
+General Sorting Lower Bound
+</text>
+<text x="6" y="33" dy="0.76em" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="9.67741935483871" opacity="1" fill="#8B949E">
+Leading constant in S(N) ≥ c · N log₂ N  (higher is stronger)
+</text>
+<line opacity="1" stroke="#1C2128" stroke-width="1" x1="184" y1="243" x2="184" y2="66"/>
+<line opacity="1" stroke="#1C2128" stroke-width="1" x1="256" y1="243" x2="256" y2="66"/>
+<line opacity="1" stroke="#1C2128" stroke-width="1" x1="328" y1="243" x2="328" y2="66"/>
+<line opacity="1" stroke="#1C2128" stroke-width="1" x1="401" y1="243" x2="401" y2="66"/>
+<polyline fill="none" opacity="1" stroke="#30363D" stroke-width="1" points="148,244 401,244 "/>
+<text x="184" y="254" dy="0.76em" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="9.274193548387096" opacity="1" fill="#8B949E">
+1.00
+</text>
+<polyline fill="none" opacity="1" stroke="#30363D" stroke-width="1" points="184,244 184,249 "/>
+<text x="256" y="254" dy="0.76em" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="9.274193548387096" opacity="1" fill="#8B949E">
+1.10
+</text>
+<polyline fill="none" opacity="1" stroke="#30363D" stroke-width="1" points="256,244 256,249 "/>
+<text x="328" y="254" dy="0.76em" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="9.274193548387096" opacity="1" fill="#8B949E">
+1.20
+</text>
+<polyline fill="none" opacity="1" stroke="#30363D" stroke-width="1" points="328,244 328,249 "/>
+<text x="401" y="254" dy="0.76em" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="9.274193548387096" opacity="1" fill="#8B949E">
+1.30
+</text>
+<polyline fill="none" opacity="1" stroke="#30363D" stroke-width="1" points="401,244 401,249 "/>
+<rect x="148" y="209" width="253" height="25" opacity="1" fill="#161B22" stroke="none"/>
+<rect x="148" y="209" width="231" height="25" opacity="1" fill="#2EA043" stroke="none"/>
+<text x="138" y="221" dy="0.5ex" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="10.483870967741936" opacity="1" fill="#E6EDF3" font-weight="600">
+sortforge (2026)
+</text>
+<text x="411" y="221" dy="0.5ex" text-anchor="start" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.080645161290322" opacity="1" fill="#3FB950" font-weight="600">
+1.2709
+</text>
+<rect x="148" y="165" width="253" height="25" opacity="1" fill="#161B22" stroke="none"/>
+<rect x="148" y="165" width="213" height="25" opacity="1" fill="#14B8A6" stroke="none"/>
+<text x="138" y="177" dy="0.5ex" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="10.483870967741936" opacity="1" fill="#C9D1D9">
+Elementary (6 pp.)
+</text>
+<text x="411" y="177" dy="0.5ex" text-anchor="start" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.080645161290322" opacity="1" fill="#C9D1D9">
+1.2451
+</text>
+<rect x="148" y="120" width="253" height="25" opacity="1" fill="#161B22" stroke="none"/>
+<rect x="148" y="120" width="122" height="25" opacity="1" fill="#3F4A5C" stroke="none"/>
+<text x="138" y="133" dy="0.5ex" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="10.483870967741936" opacity="1" fill="#C9D1D9">
+Kahalé et al. (1995)
+</text>
+<text x="411" y="133" dy="0.5ex" text-anchor="start" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.080645161290322" opacity="1" fill="#C9D1D9">
+1.1200
+</text>
+<rect x="148" y="76" width="253" height="25" opacity="1" fill="#161B22" stroke="none"/>
+<rect x="148" y="76" width="36" height="25" opacity="1" fill="#3F4A5C" stroke="none"/>
+<text x="138" y="89" dy="0.5ex" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="10.483870967741936" opacity="1" fill="#C9D1D9">
+Info-theoretic
+</text>
+<text x="411" y="89" dy="0.5ex" text-anchor="start" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.080645161290322" opacity="1" fill="#C9D1D9">
+1.0000
+</text>
+<polyline fill="none" opacity="1" stroke="#6E7681" stroke-width="1" points="376,66 376,71 "/>
+<polyline fill="none" opacity="1" stroke="#6E7681" stroke-width="1" points="376,75 376,80 "/>
+<polyline fill="none" opacity="1" stroke="#6E7681" stroke-width="1" points="376,84 376,89 "/>
+<polyline fill="none" opacity="1" stroke="#6E7681" stroke-width="1" points="376,93 376,98 "/>
+<polyline fill="none" opacity="1" stroke="#6E7681" stroke-width="1" points="376,102 376,107 "/>
+<polyline fill="none" opacity="1" stroke="#6E7681" stroke-width="1" points="376,111 376,116 "/>
+<polyline fill="none" opacity="1" stroke="#6E7681" stroke-width="1" points="376,120 376,125 "/>
+<polyline fill="none" opacity="1" stroke="#6E7681" stroke-width="1" points="376,129 376,134 "/>
+<polyline fill="none" opacity="1" stroke="#6E7681" stroke-width="1" points="376,138 376,143 "/>
+<polyline fill="none" opacity="1" stroke="#6E7681" stroke-width="1" points="376,147 376,152 "/>
+<polyline fill="none" opacity="1" stroke="#6E7681" stroke-width="1" points="376,156 376,161 "/>
+<polyline fill="none" opacity="1" stroke="#6E7681" stroke-width="1" points="376,165 376,170 "/>
+<polyline fill="none" opacity="1" stroke="#6E7681" stroke-width="1" points="376,174 376,179 "/>
+<polyline fill="none" opacity="1" stroke="#6E7681" stroke-width="1" points="376,183 376,188 "/>
+<polyline fill="none" opacity="1" stroke="#6E7681" stroke-width="1" points="376,192 376,197 "/>
+<polyline fill="none" opacity="1" stroke="#6E7681" stroke-width="1" points="376,201 376,206 "/>
+<polyline fill="none" opacity="1" stroke="#6E7681" stroke-width="1" points="376,210 376,215 "/>
+<polyline fill="none" opacity="1" stroke="#6E7681" stroke-width="1" points="376,219 376,224 "/>
+<polyline fill="none" opacity="1" stroke="#6E7681" stroke-width="1" points="376,228 376,233 "/>
+<polyline fill="none" opacity="1" stroke="#6E7681" stroke-width="1" points="376,237 376,242 "/>
+<text x="376" y="60" dy="-0.5ex" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="8.870967741935484" opacity="1" fill="#8B949E">
+1.2664 i.i.d. barrier
+</text>
+<text x="486" y="12" dy="0.76em" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="12.903225806451614" opacity="1" fill="#E6EDF3" font-weight="600">
+Divide-Sort-Merge Secondary Constant
+</text>
+<text x="486" y="33" dy="0.76em" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="9.67741935483871" opacity="1" fill="#8B949E">
+Constant c in (1/4) N (log₂ N)² + c N log₂ N  (more negative is smaller)
+</text>
+<line opacity="1" stroke="#1C2128" stroke-width="1" x1="638" y1="243" x2="638" y2="66"/>
+<line opacity="1" stroke="#1C2128" stroke-width="1" x1="744" y1="243" x2="744" y2="66"/>
+<line opacity="1" stroke="#1C2128" stroke-width="1" x1="851" y1="243" x2="851" y2="66"/>
+<polyline fill="none" opacity="1" stroke="#30363D" stroke-width="1" points="638,244 883,244 "/>
+<text x="638" y="254" dy="0.76em" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="9.274193548387096" opacity="1" fill="#8B949E">
+-0.20
+</text>
+<polyline fill="none" opacity="1" stroke="#30363D" stroke-width="1" points="638,244 638,249 "/>
+<text x="744" y="254" dy="0.76em" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="9.274193548387096" opacity="1" fill="#8B949E">
+-0.30
+</text>
+<polyline fill="none" opacity="1" stroke="#30363D" stroke-width="1" points="744,244 744,249 "/>
+<text x="851" y="254" dy="0.76em" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="9.274193548387096" opacity="1" fill="#8B949E">
+-0.40
+</text>
+<polyline fill="none" opacity="1" stroke="#30363D" stroke-width="1" points="851,244 851,249 "/>
+<rect x="638" y="209" width="245" height="25" opacity="1" fill="#161B22" stroke="none"/>
+<rect x="638" y="209" width="220" height="25" opacity="1" fill="#2EA043" stroke="none"/>
+<text x="628" y="221" dy="0.5ex" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="10.483870967741936" opacity="1" fill="#E6EDF3" font-weight="600">
+sortforge (2026)
+</text>
+<text x="893" y="221" dy="0.5ex" text-anchor="start" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.080645161290322" opacity="1" fill="#3FB950" font-weight="600">
+-0.4071
+</text>
+<rect x="638" y="165" width="245" height="25" opacity="1" fill="#161B22" stroke="none"/>
+<rect x="638" y="165" width="208" height="25" opacity="1" fill="#3F4A5C" stroke="none"/>
+<text x="628" y="177" dy="0.5ex" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="10.483870967741936" opacity="1" fill="#C9D1D9">
+Van Voorhis (1974)
+</text>
+<text x="893" y="177" dy="0.5ex" text-anchor="start" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.080645161290322" opacity="1" fill="#C9D1D9">
+-0.3954
+</text>
+<rect x="638" y="120" width="245" height="25" opacity="1" fill="#161B22" stroke="none"/>
+<rect x="638" y="120" width="198" height="25" opacity="1" fill="#3F4A5C" stroke="none"/>
+<text x="628" y="133" dy="0.5ex" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="10.483870967741936" opacity="1" fill="#C9D1D9">
+Drysdale–Young (1975)
+</text>
+<text x="893" y="133" dy="0.5ex" text-anchor="start" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.080645161290322" opacity="1" fill="#C9D1D9">
+-0.3860
+</text>
+<rect x="638" y="76" width="245" height="25" opacity="1" fill="#161B22" stroke="none"/>
+<rect x="638" y="76" width="53" height="25" opacity="1" fill="#3F4A5C" stroke="none"/>
+<text x="628" y="89" dy="0.5ex" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="10.483870967741936" opacity="1" fill="#C9D1D9">
+Batcher (1968)
+</text>
+<text x="893" y="89" dy="0.5ex" text-anchor="start" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.080645161290322" opacity="1" fill="#C9D1D9">
+-0.2500
+</text>
+</svg>
