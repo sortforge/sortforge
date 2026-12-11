@@ -189,10 +189,10 @@ Measured inside `djbsort-20260621`'s `sortbench` harness across 313 geometric si
 
 | Architecture | Backend | Type | Geomean vs `djbsort` | Geomean `N >= 1024` | Peak | Wins |
 |---|---|---|---:|---:|---:|---:|
-| x86-64 | AVX2 | `int32` | 1.04x | 1.08x | 1.51x | 253 / 313 |
-| x86-64 | AVX2 | `int64` | 1.23x | 1.38x | 1.66x | 277 / 313 |
-| x86-64 | AVX-512 | `int32` | 1.53x | 1.65x | 3.43x | 311 / 313 |
-| x86-64 | AVX-512 | `int64` | 2.25x | 2.58x | 3.87x | 310 / 313 |
+| x86-64 | AVX2 | `int32` | 1.05x | 1.07x | 1.63x | 265 / 313 |
+| x86-64 | AVX2 | `int64` | 1.21x | 1.30x | 1.68x | 271 / 313 |
+| x86-64 | AVX-512 | `int32` | 1.11x | 1.23x | 2.09x | 231 / 313 |
+| x86-64 | AVX-512 | `int64` | 2.26x | 2.52x | 3.99x | 313 / 313 |
 | ARM64 | NEON | `int32` | 1.10x | 1.14x | 1.30x | 215 / 265 |
 | ARM64 | NEON | `int64` | 1.12x | 1.13x | 1.31x | 244 / 265 |
 
