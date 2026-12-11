@@ -1,0 +1,14 @@
+{
+  "challenge_module": "ButterflyBarrierLB.Challenge",
+  "solution_module": "ButterflyBarrierLB",
+  "theorem_names": [
+    "ButterflyBarrierLB.sort_lower_bound_all_n",
+    "ButterflyBarrierLB.sort_lower_bound_pow2"
+  ],
+  "definition_names": [],
+  "permitted_axioms": [
+    "propext",
+    "Quot.sound",
+    "Classical.choice"
+  ]
+}

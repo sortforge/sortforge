@@ -56,6 +56,7 @@ name = "PalomarChallenges"
 srcDir = "proofs/palomar"
 roots = [
   "AntipodalModK.Challenge",
+  "ButterflyBarrierLB.Challenge",
   "CayleyTopL.Challenge",
   "CkksSingerMapB.Challenge",
   "CornerstoneSort.Challenge",

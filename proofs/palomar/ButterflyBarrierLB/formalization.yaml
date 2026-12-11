@@ -1,0 +1,163 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathlib-initiative/formalization.yaml/main/schema/formalization.schema.json
+version: "v0.4"
+
+project:
+  name: "ButterflyBarrierLB: Unconditional 1.270894 n log2 n Sorting-Network Size Lower Bound"
+  description: >-
+    Pure core Lean 4.35.0 formalization (zero external dependencies, zero sorry, zero
+    native_decide, zero logarithms, standard axioms only) establishing an unconditional
+    comparator-count lower bound for Boolean sorting networks via chronological first-move
+    pairing, block-product FKG positive correlation, a 68-piece concave rational cubic spline
+    potential (V_fresh = 635447 / 500000 = 1.270894), two-copy coupling with an AM-GM output
+    potential bound, and multi-level red-blue splitting induction. Every comparator network
+    on n wires is formalized as a finite list of directed compare-exchange gates (lo, hi) in
+    Fin n x Fin n acting on Boolean wire vectors (Fin n -> Bool) by placing min on lo and max
+    on hi (arbitrary pairs lo, hi in Fin n are allowed, including lo > hi and no-op gates
+    lo = hi, so every standard sorting network with lo < hi is a special case of Net n), and
+    Sorts n net requires sorted output on all 2^n Boolean inputs. Establishes two pure-Nat
+    headline theorems:
+    (1) All-n lower bound (sort_lower_bound_all_n): for every n, m : Nat with 2^m <= n and
+    every n-wire sorting network net, 635447 * m * n <= 500000 * net.length + 8364500 * n
+    (equivalently |net| >= 1.270894 * n * m - 16.729 * n; taking m = floor(log2 n) > log2 n - 1
+    for n >= 1 implies |net| >= 1.270894 * n * log2 n - 18 * n in external real arithmetic,
+    since 1.270894 + 16.729 = 17.999894 < 18); and
+    (2) Power-of-two specialization (sort_lower_bound_pow2): for every m : Nat and every
+    (2^m)-wire sorting network net, 635447 * m * 2^m <= 500000 * net.length + 8364500 * 2^m
+    (equivalently |net| >= 1.270894 * N * log2 N - 16.729 * N for N = 2^m).
+    By Knuth's zero-one principle (external literature context), sorting networks over any
+    totally ordered domain satisfy Sorts n net and inherit the same size lower bound.
+    Literature context: improves upon the (1.12 - o(1)) n log2 n sorting-network lower bound
+    and surpasses the ~1.266435 n log2 n independent-wire butterfly barrier of
+    Kahale-Leighton-Ma-Plaxton-Suel-Szemeredi (STOC 1995).
+  authors:
+    - name: "Anton Totomanov"
+      github: "totomanov"
+      orcid: "0009-0006-9055-602X"
+  license: "MIT"
+  responsible_maintainers:
+    - name: "Anton Totomanov"
+      github: "totomanov"
+      orcid: "0009-0006-9055-602X"
+
+classification:
+  arxiv:
+    - "cs.CC"
+    - "cs.DS"
+    - "math.CO"
+  msc2020:
+    - "68Q17"
+    - "68P10"
+    - "05C99"
+
+sources:
+  - title: "A 1.2709 n log2 n Lower Bound for Sorting Networks"
+    authors:
+      - "Anton Totomanov"
+    type: "original-proof"
+    location: "https://github.com/totomanov/sortforge"
+    relationship: "other"
+    license: "MIT"
+    note: >-
+      Original chronological first-move pairing FKG distribution, 68-piece rational cubic
+      spline potential certificate, and pure core Lean 4.35.0 formalization in
+      proofs/ButterflyBarrierLB.lean, proofs/SplinePotential.lean, proofs/SplineCertData.lean,
+      and manuscript paper/sorting_lb.tex in the SortForge repository.
+  - title: "Lower bounds for sorting networks"
+    authors:
+      - "Nabil Kahale"
+      - "F. Thomson Leighton"
+      - "Yuan Ma"
+      - "C. Greg Plaxton"
+      - "Torsten Suel"
+      - "Endre Szemeredi"
+    id: "https://doi.org/10.1145/225058.225178"
+    type: "paper"
+    relationship: "background"
+    note: >-
+      Proceedings of the 27th Annual ACM Symposium on Theory of Computing (STOC 1995),
+      pp. 437-446; (1.12 - o(1)) n log2 n sorting-network lower bound and the ~1.266435
+      independent-wire potential barrier.
+  - title: "Correlation inequalities on some partially ordered sets"
+    authors:
+      - "C. M. Fortuin"
+      - "P. W. Kasteleyn"
+      - "J. Ginibre"
+    id: "https://doi.org/10.1007/BF01651330"
+    type: "paper"
+    relationship: "background"
+    note: >-
+      Communications in Mathematical Physics 22(2) (1971), pp. 89-103; FKG positive
+      correlation inequality (proved self-contained in finite block-product form inside
+      ButterflyBarrierLB.lean).
+  - title: "The Art of Computer Programming, Volume 3: Sorting and Searching"
+    authors:
+      - "Donald E. Knuth"
+    type: "book"
+    relationship: "background"
+    note: "2nd edition, Section 5.3.4 (Networks for Sorting); zero-one principle and comparator networks."
+
+related_formalizations: []
+
+status:
+  scope: >-
+    Complete zero-sorry, zero-external-dependency formalization of both headline theorems in
+    proofs/ButterflyBarrierLB.lean (importing proofs/SplinePotential.lean and
+    proofs/SplineCertData.lean), matched against the zero-import trusted statement surface
+    proofs/palomar/ButterflyBarrierLB/Challenge.lean via
+    proofs/palomar/ButterflyBarrierLB/comparator.json under leanprover/lean4:v4.35.0 with
+    standard axioms only (propext, Quot.sound, Classical.choice).
+  sorry_count: 0
+  sorry_in_definitions: 0
+  axioms:
+    - "propext"
+    - "Quot.sound"
+    - "Classical.choice"
+
+automation:
+  methods:
+    - method: "agent"
+      framework: "Antigravity"
+      tool_setup: >-
+        Human-directed mathematical discovery and Lean 4 formalization using AI agents,
+        offline numerical/rational optimization (to construct the 68-piece rational cubic
+        spline knot table certified in-kernel in SplineCertData.lean), and Lean 4.35.0
+        compiler verification (pure core Lean, zero external dependencies).
+      prompting_notes: >-
+        The human author directed the chronological first-move pairing FKG distribution,
+        rational cubic spline potential search, and pure-core-Lean formalization architecture.
+        All spline concavity, monotonicity, and gate-drop inequalities are verified inside
+        the Lean 4 kernel with zero trust in floating-point arithmetic or external solvers.
+        AI agents assisted with proving and organizing the Lean modules, Challenge.lean,
+        and metadata.
+
+review:
+  status: "self-assessed"
+  reviewers:
+    - "Anton Totomanov"
+  notes: >-
+    The author reviewed all 6 trusted definitions (CE, Net, CE.applyBool, applyNet, IsSorted,
+    Sorts) and both theorem statements in proofs/palomar/ButterflyBarrierLB/Challenge.lean,
+    verified verbatim correspondence with proofs/ButterflyBarrierLB.lean, built cleanly under
+    Lean 4.35.0, and audited #print axioms output (propext, Classical.choice, Quot.sound only).
+    No independent external human peer review has been conducted yet.
+
+alignment:
+  namespace: "ButterflyBarrierLB"
+  statements:
+    - source: "Unconditional All-n Sorting-Network Lower Bound (635447/500000 n floor(log2 n) - 8364500/500000 n)"
+      lean: "ButterflyBarrierLB.sort_lower_bound_all_n"
+      module: "ButterflyBarrierLB"
+      status: "proved"
+      note: >-
+        For every n, m : Nat with 2^m <= n and every n-wire Boolean sorting network net : Net n
+        satisfying Sorts n net, proves 635447 * m * n <= 500000 * net.length + 8364500 * n
+        (i.e. |net| >= 1.270894 * n * m - 16.729 * n, implying |net| >= 1.270894 * n * log2 n - 18 * n
+        for all n >= 1 via m = floor(log2 n)).
+    - source: "Unconditional Power-of-Two Sorting-Network Lower Bound (635447/500000 N log2 N - 8364500/500000 N)"
+      lean: "ButterflyBarrierLB.sort_lower_bound_pow2"
+      module: "ButterflyBarrierLB"
+      status: "proved"
+      note: >-
+        For every m : Nat and every (2^m)-wire Boolean sorting network net : Net (2^m)
+        satisfying Sorts (2^m) net, proves 635447 * m * 2^m <= 500000 * net.length + 8364500 * 2^m
+        (i.e. |net| >= 1.270894 * N * log2 N - 16.729 * N for N = 2^m).
