@@ -5,6 +5,8 @@ pub mod dpx;
 pub mod emit;
 pub mod periodic;
 pub mod periodic_kernels;
+#[cfg(feature = "sat")]
+pub mod periodic_synth;
 pub mod pqc;
 #[cfg(feature = "sat")]
 pub mod stream;

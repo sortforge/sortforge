@@ -21,7 +21,12 @@ use crate::forge::periodic::{
     batcher_oe_sort_depth, batcher_oe_sort_size, batcher_oe_sort_sizes, build_promoted_f,
     build_universal_sort_mode, compute_depth_pairs, sigma, universal_sort_dp_sizes,
     universal_sort_pareto_frontier, universal_sort_pareto_frontier_with_sizes,
-    verify_periodic_exhaustive, ConstructMode,
+    verify_periodic_exhaustive, ConstructMode, M4_Q2_4_25, SORT_16_60,
+};
+#[cfg(feature = "sat")]
+use crate::forge::periodic_synth::{
+    optimize_streaming_schedule, pareto_skyline, schedule_pebble, synthesize_periodic_sa,
+    synthesize_periodic_sat, PebbleOp, PeriodicSaConfig, PeriodicSatConfig, SwarProfiles,
 };
 use crate::forge::pqc::{build_pqc_sort, export_all_pqc_records, pqc_metadata, save_pqc_json};
 #[cfg(feature = "sat")]
@@ -713,6 +718,160 @@ sat_cmd!(cmd_crossbar_forge, "crossbar-forge", args, {
             );
         }
         other => panic!("unknown crossbar-forge mode: {other}"),
+    }
+});
+
+sat_cmd!(cmd_periodic_forge, "periodic-forge", args, {
+    const USAGE: &str = "Usage: sortforge periodic-forge <analyze g d | sat g d D [--max-gates C] [--max-delta M] [--max-sols K] [--timeout S] | sa g d [--max-delta M] [--target-live R] [--timeout S] [--seed S] | pebble <vm4_4|vs16> <regs> [--trials T]>";
+    if args.len() >= 3 && matches!(args[2].as_str(), "-h" | "--help" | "help") {
+        println!("{USAGE}");
+        return;
+    }
+    require_args(args, 3, USAGE);
+    let mut cur = ArgCursor::new(args, 2);
+    match cur.next_str() {
+        "analyze" => {
+            require_args(args, 5, "Usage: sortforge periodic-forge analyze <g> <d>");
+            let g: usize = cur.next_parse();
+            let d: usize = cur.next_parse();
+            let net = build_promoted_f(g, d);
+            let swar = SwarProfiles::build(g, d);
+            let fails = swar.count_fails(&net);
+            let sched = optimize_streaming_schedule(g, &net);
+            println!("F({g},{d}) [fails={fails}/{}]: {sched}", swar.total);
+        }
+        "sat" => {
+            require_args(
+                args,
+                6,
+                "Usage: sortforge periodic-forge sat <g> <d> <D> [--max-gates C] [--max-delta M] [--max-sols K] [--timeout S]",
+            );
+            let g: usize = cur.next_parse();
+            let d: usize = cur.next_parse();
+            let depth: usize = cur.next_parse();
+            let mut max_gates: Option<usize> = None;
+            let mut max_delta: usize = d;
+            let mut max_solutions: usize = 32;
+            let mut timeout_sec: u64 = 60;
+            while let Some(flag) = cur.next_flag() {
+                match flag {
+                    "--max-gates" => max_gates = Some(cur.next_parse()),
+                    "--max-delta" => max_delta = cur.next_parse(),
+                    "--max-sols" => max_solutions = cur.next_parse(),
+                    "--timeout" => timeout_sec = cur.next_parse(),
+                    _ => {
+                        eprintln!("error: unknown periodic-forge sat flag: {flag}\n{USAGE}");
+                        std::process::exit(2);
+                    }
+                }
+            }
+            let sols = synthesize_periodic_sat(&PeriodicSatConfig {
+                g,
+                d,
+                depth,
+                max_gates,
+                max_delta,
+                max_solutions,
+                timeout_sec,
+            });
+            let skyline = pareto_skyline(sols);
+            println!("PARETO SKYLINE F({g}, {d}) D<={depth} ({} points):", skyline.len());
+            for (i, s) in skyline.iter().enumerate() {
+                println!("  #{i}: {s}");
+            }
+        }
+        "sa" => {
+            require_args(
+                args,
+                5,
+                "Usage: sortforge periodic-forge sa <g> <d> [--max-delta M] [--target-live R] [--timeout S] [--seed S]",
+            );
+            let g: usize = cur.next_parse();
+            let d: usize = cur.next_parse();
+            let mut max_delta: usize = d.saturating_sub(1).max(1);
+            let mut target_peak: usize = 28;
+            let mut timeout_sec: u64 = 30;
+            let mut seed: u64 = 0x1234_5678_9abc_def0;
+            while let Some(flag) = cur.next_flag() {
+                match flag {
+                    "--max-delta" => max_delta = cur.next_parse(),
+                    "--target-live" => target_peak = cur.next_parse(),
+                    "--timeout" => timeout_sec = cur.next_parse(),
+                    "--seed" => seed = cur.next_parse(),
+                    _ => {
+                        eprintln!("error: unknown periodic-forge sa flag: {flag}\n{USAGE}");
+                        std::process::exit(2);
+                    }
+                }
+            }
+            let base = build_promoted_f(g, d);
+            let base_s = optimize_streaming_schedule(g, &base);
+            println!("BASE F({g},{d}): {base_s}");
+            let cfg = PeriodicSaConfig {
+                g,
+                d,
+                max_delta,
+                target_peak,
+                timeout_sec,
+                seed,
+            };
+            if let Some(s) = synthesize_periodic_sa(&cfg, &base) {
+                println!("BEST SA F({g},{d}): {s}");
+            } else {
+                println!("NO VALID SA SOLUTION FOUND for F({g},{d}) max_delta={max_delta}");
+            }
+        }
+        "pebble" => {
+            require_args(
+                args,
+                5,
+                "Usage: sortforge periodic-forge pebble <vm4_4|vs16> <regs> [--trials T]",
+            );
+            let kind = cur.next_str();
+            let regs: usize = cur.next_parse();
+            let mut trials: usize = 2000;
+            while let Some(flag) = cur.next_flag() {
+                match flag {
+                    "--trials" => trials = cur.next_parse(),
+                    _ => {
+                        eprintln!("error: unknown periodic-forge pebble flag: {flag}\n{USAGE}");
+                        std::process::exit(2);
+                    }
+                }
+            }
+            let nw: Vec<(usize, usize)> = match kind {
+                "vm4_4" => {
+                    let mut v = vec![
+                        (0, 1), (2, 3), (0, 2), (1, 3),
+                        (4, 5), (6, 7), (4, 6), (5, 7),
+                        (8, 9), (10, 11), (8, 10), (9, 11),
+                        (12, 13), (14, 15), (12, 14), (13, 15),
+                    ];
+                    v.extend_from_slice(M4_Q2_4_25);
+                    v
+                }
+                "vs16" => SORT_16_60.to_vec(),
+                other => {
+                    eprintln!("error: unknown pebble kernel: {other} (use vm4_4 | vs16)");
+                    std::process::exit(2);
+                }
+            };
+            let plan = schedule_pebble(16, &nw, regs, trials);
+            println!("PEBBLE {kind}: {plan}");
+            for op in &plan.ops {
+                match *op {
+                    PebbleOp::Load { reg, wire } => println!("  LOAD  r{reg} <- w{wire}"),
+                    PebbleOp::Store { reg, wire } => println!("  STORE w{wire} <- r{reg}"),
+                    PebbleOp::MinMax { ra, rb, wa, wb } => {
+                        println!("  MM    r{ra}, r{rb}  /* ({wa},{wb}) */")
+                    }
+                }
+            }
+        }
+        other => {
+            eprintln!("error: unknown periodic-forge mode: {other}\n{USAGE}");
+            std::process::exit(2);
+        }
     }
 });
 
