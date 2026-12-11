@@ -836,23 +836,3 @@ pub fn cmd_emit(args: &[String]) {
         print!("{code}");
     }
 }
-
-/// Generate the complete `ttsort` v0.0.1 constant-time VPM-Sort library package (C99 + Rust `no_std`).
-pub fn cmd_ttsort(args: &[String]) {
-    let mut out_dir = PathBuf::from("ttsort");
-    let mut cur = ArgCursor::new(args, 2);
-    while let Some(flag) = cur.next_flag() {
-        match flag {
-            "--out" => out_dir = cur.next_path(),
-            other => {
-                eprintln!("unknown ttsort flag: {other}");
-                std::process::exit(1);
-            }
-        }
-    }
-    crate::forge::ttsort::write_ttsort_package(&out_dir).expect("write ttsort package");
-    println!(
-        "Generated ttsort v0.0.1 (VPM-Sort: AVX-512 + AVX2 + NEON + Portable + Rust no_std) in {}",
-        out_dir.display()
-    );
-}

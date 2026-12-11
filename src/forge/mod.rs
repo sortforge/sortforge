@@ -1,7 +1,6 @@
 pub mod common;
 #[cfg(feature = "sat")]
 pub mod crossbar;
-pub mod ttsort;
 pub mod dpx;
 pub mod emit;
 pub mod periodic;

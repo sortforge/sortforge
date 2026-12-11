@@ -5,7 +5,7 @@ mod search;
 
 pub use forge::{
     cmd_construct, cmd_crossbar_forge, cmd_dpx_build, cmd_dpx_forge, cmd_emit, cmd_pqc_build,
-    cmd_stream_forge, cmd_stride_forge, cmd_tier_forge, cmd_ttsort, cmd_window_forge,
+    cmd_stream_forge, cmd_stride_forge, cmd_tier_forge, cmd_window_forge,
     cmd_xor_forge,
 };
 pub use search::{
