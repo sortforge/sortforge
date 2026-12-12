@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 256 256" role="img" aria-labelledby="signal-title">
+  <title id="signal-title">SortForge · Signal</title>
+  <rect width="256" height="256" fill="#13162B"/>
+  <path fill="#FF633E" d="M96 38H158V90H96a6 6 0 0 0 0 12h64a58 58 0 0 1 0 116H98v-52h62a6 6 0 0 0 0-12H96a58 58 0 0 1 0-116Z"/>
+  <g fill="#FFDB55">
+    <circle cx="196" cy="64" r="26"/>
+    <circle cx="60" cy="192" r="26"/>
+  </g>
+</svg>
