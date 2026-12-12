@@ -2,35 +2,34 @@
 version: "v0.4"
 
 project:
-  name: "SubQuadraticSort: All-2^m O(N log2 N) Sorting Network Upper Bounds (64.65 Unconditional, 3499/21 Balanced Ramanujan)"
+  name: "Sorting Networks of Size 64.65 N log₂ N Unconditionally and (3499/21) N log₂ N from Ramanujan Halvers"
   description: >-
-    Pure core Lean 4.35.0 formalization (zero external dependencies, zero sorry, zero
-    native_decide, standard axioms only) establishing explicit all-2^m O(N log2 N)
-    comparator-count upper bounds for Boolean sorting networks via Period-R Zig-Zag-Zoom
-    recursion, asymmetric Chernoff-Pinsker AttRec_2 cores, and exact division-free Tanner
-    spectral certificates. Every sorting network is formalized as a finite list of standard
-    compare-exchange gates (a, b) with 0 <= a < b < N acting on Boolean wire arrays
-    (Nat -> Bool), guaranteeing sorted output on all 2^N Boolean inputs (IsSortingNet).
-    Establishes three headline theorems:
-    (1) Unconditional all-m sorting-network bound <= 64.65 N log2 N on N = 2^m wires
-    (exists_unconditional_nlogn_sort: for every m : Nat, there exists a standard sorting
-    network on 2^m wires with 2000 * |net| <= 129300 * m * 2^m, with zero additive constant
-    and zero unproven halver hypotheses), proved using the 5-stage asymmetric CHmix5-R5-ZZ
-    AttRec_2 core and Period-5 Zig-Zag-Zoom recursion backed by pure-Nat finite bijection
-    counting for matching-first Chernoff-Pinsker halver existence;
-    (2) Unconditional strict < 0.25 N (log2 N)^2 crossover for every m >= 256
-    (exists_unconditional_beats_quarter_nlog2sq: 4 * |net| < m^2 * 2^m on N = 2^m wires); and
-    (3) Conditional balanced even-degree Ramanujan bound <= (3499 / 21) N log2 N
-    (approximately 166.62 N log2 N; exists_ramanujan_nlogn_sort: assuming
-    HasBalancedRamanujanHalvers — that for all m > 0 and even d >= 2 there exists a
-    matching-first bipartite halver on 2*m wires of size <= d*m satisfying the division-free
-    Tanner bound IsTannerHalver m (4 * (d - 1)) (d * d) — proves for every m : Nat existence
-    of a standard sorting network on 2^m wires with 21 * |net| <= 3499 * m * 2^m) via the
-    Period-3 RamEvS-R3-4SW schedule and exact integer spectral certificates.
-    All formal statements are over Boolean wire arrays (Nat -> Bool); lifting to arbitrary
+    We prove explicit all-2^m O(N log N) comparator-count upper bounds for sorting networks
+    using Period-R Zig-Zag-Zoom recursion, asymmetric Chernoff-Pinsker AttRec_2 cores, and
+    exact division-free Tanner spectral certificates. Networks are modeled as finite lists of
+    standard compare-exchange gates (a, b) with 0 ≤ a < b < N acting on Boolean wire arrays
+    (Nat → Bool), with IsSortingNet requiring sorted output on all 2^N Boolean inputs.
+    Three theorems are proved for all powers of two N = 2^m:
+    (1) unconditionally, for every m : Nat there exists a standard sorting network on 2^m
+    wires with 2000 * |net| ≤ 129300 * m * 2^m (at most 64.65 N log₂ N comparators, with
+    zero additive constant and no unproven halver hypotheses), established via the 5-stage
+    asymmetric CHmix5-R5-ZZ core, Period-5 Zig-Zag-Zoom recursion, and pure-Nat finite
+    bijection counting for matching-first Chernoff-Pinsker halver existence
+    (exists_unconditional_nlogn_sort);
+    (2) unconditionally, for every m ≥ 256 there exists a standard sorting network on 2^m
+    wires with 4 * |net| < m^2 * 2^m, strictly below 0.25 N (log₂ N)^2
+    (exists_unconditional_beats_quarter_nlog2sq); and
+    (3) conditionally on HasBalancedRamanujanHalvers (that for all m > 0 and even d ≥ 2
+    there exists a matching-first bipartite halver on 2*m wires of size at most d*m
+    satisfying the division-free Tanner bound IsTannerHalver m (4 * (d - 1)) (d * d)), for
+    every m : Nat there exists a standard sorting network on 2^m wires with
+    21 * |net| ≤ 3499 * m * 2^m (approximately 166.62 N log₂ N) via the Period-3
+    RamEvS-R3-4SW schedule and exact integer spectral certificates
+    (exists_ramanujan_nlogn_sort).
+    All formal statements are over Boolean wire arrays (Nat → Bool); lifting to arbitrary
     totally ordered domains via Knuth's zero-one principle and literature context from
-    Ajtai-Komlos-Szemeredi (1983), Paterson (1990), Seiferas (2009), and Goodrich (2014) are
-    external literature context.
+    Ajtai-Komlós-Szemerédi (1983), Paterson (1990), Seiferas (2009), and Goodrich (2014)
+    are external mathematical context.
   authors:
     - name: "Anton Totomanov"
       github: "totomanov"
@@ -52,7 +51,7 @@ classification:
     - "05C48"
 
 sources:
-  - title: "SortForge: All-2^m O(N log2 N) Sorting Networks in Pure Core Lean 4"
+  - title: "Sorting Networks of Size 64.65 N log2 N Unconditionally and (3499/21) N log2 N from Ramanujan Halvers"
     authors:
       - "Anton Totomanov"
     type: "original-proof"
@@ -150,17 +149,17 @@ review:
 alignment:
   namespace: "SubQuadraticSort"
   statements:
-    - source: "Unconditional All-2^m O(N log2 N) Sorting Network (<= 64.65 N log2 N)"
+    - source: "Unconditional 64.65 N log₂ N sorting network for all N = 2^m"
       lean: "SubQuadraticSort.exists_unconditional_nlogn_sort"
       module: "SubQuadraticSort"
       status: "proved"
       note: "Unconditional existence for every m : Nat of a standard sorting network on 2^m Boolean wires satisfying 2000 * net.length <= 129300 * m * 2^m (<= 64.65 * m * 2^m, zero additive constant, zero unproven halver hypotheses)."
-    - source: "Unconditional Strict < 0.25 N (log2 N)^2 Crossover (m >= 256)"
+    - source: "Unconditional < 0.25 N (log₂ N)^2 crossover for m ≥ 256"
       lean: "SubQuadraticSort.exists_unconditional_beats_quarter_nlog2sq"
       module: "SubQuadraticSort"
       status: "proved"
       note: "Unconditional existence for every m >= 256 of a standard sorting network on 2^m Boolean wires satisfying 4 * net.length < m * m * 2^m."
-    - source: "Conditional Balanced Even-Degree Ramanujan O(N log2 N) Sorting Network (<= 3499/21 N log2 N)"
+    - source: "Conditional (3499/21) N log₂ N sorting network from balanced Ramanujan halvers"
       lean: "SubQuadraticSort.exists_ramanujan_nlogn_sort"
       module: "SubQuadraticSort"
       status: "proved"
