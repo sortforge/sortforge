@@ -21,11 +21,6 @@
    - $S(N) \le (1/4) N (\log_2 N)^2 - 0.407086 N \log_2 N + O(N)$ on $N = 4^{2^k}$ (improving Van Voorhis's $-0.395367$).
    - $S(256) \le 3{,}639$ (down from $3{,}651$), plus full proofs of Van Voorhis's previously unpublished Constructions 1–6.
 
-   <picture>
-     <source media="(prefers-color-scheme: dark)" srcset="assets/bounds-dark.svg">
-     <img alt="Sorting network lower and upper bound comparison" src="assets/bounds-light.svg" width="100%">
-   </picture>
-
 3. **Explicit $O(N \log N)$ sorting network** ([proofs/SubQuadraticSort.lean](proofs/SubQuadraticSort.lean))
    - $S(2^m) \le 64.65 N \log_2 N$ for all $m$, beating $(1/4) N (\log_2 N)^2$ for $m \ge 256$.
 
