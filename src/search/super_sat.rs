@@ -89,7 +89,7 @@ fn optimize_window_size(n: usize, outputs: &[u64], sym: bool, seed: u64) -> Vec<
     }
 
     let mut perm = vec![0usize; n];
-    if sym && n % 2 == 0 {
+    if sym && n.is_multiple_of(2) {
         let mut pairs: Vec<(usize, usize, usize)> = (0..n / 2)
             .map(|i| {
                 let j = n - 1 - i;
@@ -129,7 +129,7 @@ fn optimize_window_size(n: usize, outputs: &[u64], sym: bool, seed: u64) -> Vec<
                     continue;
                 }
                 let mirror =
-                    (sym && n % 2 == 0 && si + sj != n - 1).then_some((n - 1 - si, n - 1 - sj));
+                    (sym && n.is_multiple_of(2) && si + sj != n - 1).then_some((n - 1 - si, n - 1 - sj));
                 let mut new_sum = 0usize;
                 for &x in &cur {
                     let (b, e) = state_window(n, swap_slots(x, si, sj, mirror));
@@ -253,7 +253,7 @@ mod inner {
 
     pub(super) fn solve_tail(cfg: &SuperSatConfig, states: &[(u64, u8)]) -> SolveOutcome {
         let t0 = Instant::now();
-        let (n, d, sym) = (cfg.n, cfg.d_layers, cfg.sym && cfg.n % 2 == 0);
+        let (n, d, sym) = (cfg.n, cfg.d_layers, cfg.sym && cfg.n.is_multiple_of(2));
         // Never use one-shot Kissat when incremental solving (`--min-size` or `--cegis`) is active.
         let incremental = cfg.minimize_size || (cfg.use_cegis && states.len() > 64);
         let mut sat = if incremental {
@@ -747,7 +747,7 @@ pub fn synthesize_from_prefix(
     raw_primary: &[u64],
     raw_secondary: &[u64],
 ) -> Option<Vec<CE>> {
-    let sym = cfg.sym && cfg.n % 2 == 0;
+    let sym = cfg.sym && cfg.n.is_multiple_of(2);
     let (p1, p2, perm, w_before, w_after) = if cfg.mode == Mode::Sort {
         // Re-include sorted vectors `0^k 1^{n-k}` (and mirrors when `sym`) BEFORE channel permutation:
         // a vector that was sorted before `perm` may become unsorted after `perm` and MUST be sorted!

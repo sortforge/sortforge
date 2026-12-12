@@ -1985,7 +1985,7 @@ pub fn run_prove_median_depth(cfg: ProveMedianConfig) {
                                     let _ = writeln!(f, "{idx}");
                                 }
                             }
-                            if dp == shard_total || dp % 10 == 0 || !item.cube_id.is_empty() || tp.elapsed().as_secs_f64() > 3.0 {
+                            if dp == shard_total || dp.is_multiple_of(10) || !item.cube_id.is_empty() || tp.elapsed().as_secs_f64() > 3.0 {
                                 println!(
                                     "  [T{:02} P{:04}] *** PREFIX CLOSED UNSAT *** ({dp}/{shard_total} prefixes done, {u}/{tot} cubes, {:.1}s elapsed)",
                                     tid,
@@ -1993,7 +1993,7 @@ pub fn run_prove_median_depth(cfg: ProveMedianConfig) {
                                     t0.elapsed().as_secs_f64()
                                 );
                             }
-                        } else if u == tot || u % 25 == 0 || tp.elapsed().as_secs_f64() > 5.0 {
+                        } else if u == tot || u.is_multiple_of(25) || tp.elapsed().as_secs_f64() > 5.0 {
                             println!(
                                 "  [T{:02} P{:04}{}] UNSAT (|O|={}+{}, {:.2}s) | cubes: {}/{} UNSAT ({:.1}s elapsed)",
                                 tid,

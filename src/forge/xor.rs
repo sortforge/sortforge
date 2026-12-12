@@ -998,7 +998,7 @@ fn solve_xor_once(
                         added += 1;
                     }
                 }
-                if !quiet && (round % 10 == 0 || t0.elapsed().as_secs_f64() > 5.0) {
+                if !quiet && (round.is_multiple_of(10) || t0.elapsed().as_secs_f64() > 5.0) {
                     let mask_seq: Vec<usize> = layers.iter().map(|l| l.mask).collect();
                     println!(
                         "  [R{round:03}] +{added} CEs (total={} vecs, masks={mask_seq:?}, {:.1}s)",

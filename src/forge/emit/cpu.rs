@@ -210,7 +210,7 @@ fn emit_avx512_perm16(out: &mut String, dst: &str, src: &str, perm: &[usize]) {
     {
         let imm8 = (perm[0] & 3) | ((perm[1] & 3) << 2) | ((perm[2] & 3) << 4) | ((perm[3] & 3) << 6);
         let _ = writeln!(out, "        __m512i {dst} = _mm512_shuffle_epi32({src}, (_MM_PERM_ENUM)0x{imm8:02x}); // 1-cyc vpshufd");
-    } else if (0..4).all(|q| perm[4 * q] % 4 == 0 && (0..4).all(|i| perm[4 * q + i] == perm[4 * q] + i)) {
+    } else if (0..4).all(|q| perm[4 * q].is_multiple_of(4) && (0..4).all(|i| perm[4 * q + i] == perm[4 * q] + i)) {
         let imm8 = (perm[0] / 4) | ((perm[4] / 4) << 2) | ((perm[8] / 4) << 4) | ((perm[12] / 4) << 6);
         let _ = writeln!(out, "        __m512i {dst} = _mm512_shuffle_i32x4({src}, {src}, 0x{imm8:02x}); // vshufi32x4");
     } else {

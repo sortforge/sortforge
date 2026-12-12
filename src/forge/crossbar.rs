@@ -50,7 +50,7 @@ fn task_live_outputs(n: usize, task: CrossbarTask) -> Vec<bool> {
         CrossbarTask::Median => {
             let m = n / 2;
             live[m] = true;
-            if n % 2 == 0 {
+            if n.is_multiple_of(2) {
                 live[m - 1] = true;
             }
         }

@@ -21,8 +21,10 @@ use crate::forge::periodic::{
     batcher_oe_sort_depth, batcher_oe_sort_size, batcher_oe_sort_sizes, build_promoted_f,
     build_universal_sort_mode, compute_depth_pairs, sigma, universal_sort_dp_sizes,
     universal_sort_pareto_frontier, universal_sort_pareto_frontier_with_sizes,
-    verify_periodic_exhaustive, ConstructMode, M4_Q2_4_25, SORT_16_60,
+    verify_periodic_exhaustive, ConstructMode,
 };
+#[cfg(feature = "sat")]
+use crate::forge::periodic::{M4_Q2_4_25, SORT_16_60};
 #[cfg(feature = "sat")]
 use crate::forge::periodic_synth::{
     optimize_streaming_schedule, pareto_skyline, schedule_pebble, synthesize_periodic_sa,

@@ -311,7 +311,7 @@ pub fn build_promoted_f(g: usize, d: usize) -> Vec<PGate> {
         let mut cur = Vec::new();
         let mut rem = d;
         while rem > 1 {
-            assert!(rem % 3 == 0, "for g = 3, d must be a power of 3 (or 8, 16)");
+            assert!(rem.is_multiple_of(3), "for g = 3, d must be a power of 3 (or 8, 16)");
             cur = lift_row_stride(3, &cur, 3);
             cur.extend_from_slice(F3_3);
             rem /= 3;
