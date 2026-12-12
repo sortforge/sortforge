@@ -24,8 +24,10 @@ project:
     (2) Power-of-two specialization (sort_lower_bound_pow2): for every m : Nat and every
     (2^m)-wire sorting network net, 635447 * m * 2^m <= 500000 * net.length + 8364500 * 2^m
     (equivalently |net| >= 1.270894 * N * log2 N - 16.729 * N for N = 2^m).
-    By Knuth's zero-one principle (external literature context), sorting networks over any
-    totally ordered domain satisfy Sorts n net and inherit the same size lower bound.
+    As an external mathematical consequence of these formalized Boolean bounds (via order
+    embedding from Bool; cf. Knuth's zero-one principle), any comparator network that sorts
+    every input over a totally ordered domain with at least two distinct elements also
+    satisfies Sorts n net and therefore inherits the same size lower bound.
     Literature context: improves upon the (1.12 - o(1)) n log2 n sorting-network lower bound
     and surpasses the ~1.266435 n log2 n independent-wire butterfly barrier of
     Kahale-Leighton-Ma-Plaxton-Suel-Szemeredi (STOC 1995).
