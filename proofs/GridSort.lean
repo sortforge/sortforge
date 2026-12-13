@@ -1,9 +1,10 @@
+module
+
 /-
   GridSort.lean — 2D monotone-layout Young diagrams, grid sorting composition
   (`gridSort_sorts`), `rectYoungMerger` (`k` interleaved `d × d` Young mergers +
   `k`-way monotone-profile cleanup), and `IsGridBijection` for `cell r` and row-major layouts.
 -/
-module
 
 public import NetAlgebra
 public import PeriodicMerge

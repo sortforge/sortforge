@@ -1,0 +1,23 @@
+{
+  "challenge_module": "TwoValue.Challenge",
+  "solution_module": "TwoValueExport",
+  "theorem_names": [
+    "TwoValueExport.two93_counterexample",
+    "TwoValueExport.two_value_theorem1",
+    "TwoValueExport.sort_48_ge_sort_20_add_171",
+    "TwoValueExport.sort_63_ge_sort_19_add_282",
+    "TwoValueExport.sort_64_ge_sort_20_add_283",
+    "TwoValueExport.sort_48_ge_244_unconditional",
+    "TwoValueExport.sort_63_ge_352_unconditional",
+    "TwoValueExport.sort_64_ge_356_unconditional",
+    "TwoValueExport.sort_48_ge_252",
+    "TwoValueExport.sort_63_ge_358",
+    "TwoValueExport.sort_64_ge_364"
+  ],
+  "definition_names": [],
+  "permitted_axioms": [
+    "propext",
+    "Quot.sound",
+    "Classical.choice"
+  ]
+}

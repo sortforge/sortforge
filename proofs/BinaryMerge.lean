@@ -1,9 +1,10 @@
+module
+
 /-
   BinaryMerge.lean — General `F(2, 2^p)` binary merger (`binaryNet`),
   recursive `cleanupNet` for `2^a` sorted columns with skew `2^p`,
   and `smallSort` for `n ∈ {1, 2, 4}`.
 -/
-module
 
 public import NetAlgebra
 public import PeriodicMerge

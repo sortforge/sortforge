@@ -1,0 +1,118 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathlib-initiative/formalization.yaml/main/schema/formalization.schema.json
+version: "v0.4"
+
+project:
+  name: "A Depth-18 Counterexample to Conjecture 1 of Kahalé et al. (1995)"
+  description: >-
+    We disprove the finite-depth family of Conjecture 1 from Kahalé, Leighton, Ma, Plaxton,
+    Suel, and Szemerédi (STOC 1995) by exhibiting an explicit rational counterexample at
+    depth 18. Define the Bernoulli variance v(x) = x(1 - x), the butterfly averaging operator
+    step(h)(x) = (h(x²) + h(2x - x²)) / 2, the cumulative d-step butterfly potential
+    f(0, x) = 0, f(d + 1, x) = v(x) + step(f(d))(x), and its midpoint-normalized rescaling
+    g(d, p) = f(d, p) / (4 (f(d, 1/2) - f(d, 1/4))), which normalizes the drop at p = 1/2
+    to 1/2. A potential u : ℚ → ℚ is called Good if for all p, q, r ∈ ℚ with 0 ≤ p, q ≤ 1
+    and p q ≤ r ≤ min(p, q), it satisfies the gate-drop inequality
+    u(p) + u(q) - u(r) - u(p + q - r) ≤ p + q - 2 r. Using exact dyadic Lipschitz enclosures
+    of the residual R(d) = step^d(v) on a 2^34 grid, we verify over exact rationals that at
+    depth d = 18 and p = 253/512, 2 p (1 - p) < 2 g(18, p) - g(18, p²) - g(18, 2p - p²)
+    (depth18_violation), and consequently ¬ Good (g 18) (not_good_18).
+  authors:
+    - name: "Anton Totomanov"
+      github: "totomanov"
+      orcid: "0009-0006-9055-602X"
+  license: "MIT"
+  responsible_maintainers:
+    - name: "Anton Totomanov"
+      github: "totomanov"
+      orcid: "0009-0006-9055-602X"
+
+classification:
+  arxiv:
+    - "cs.CC"
+    - "cs.DS"
+    - "math.CO"
+  msc2020:
+    - "68Q17"
+    - "68P10"
+    - "05C99"
+
+sources:
+  - title: "A Depth-18 Counterexample to Conjecture 1 of Kahalé et al. (1995)"
+    authors:
+      - "Anton Totomanov"
+    type: "original-proof"
+    location: "https://github.com/sortforge/sortforge"
+    relationship: "other"
+    license: "MIT"
+    note: >-
+      Exact rational Lipschitz enclosure proof and depth-18 counterexample in
+      proofs/ButterflyResidual.lean and proofs/ButterflyResidualCert.lean in the SortForge
+      repository.
+  - title: "Lower bounds for sorting networks"
+    authors:
+      - "Nabil Kahale"
+      - "F. Thomson Leighton"
+      - "Yuan Ma"
+      - "C. Greg Plaxton"
+      - "Torsten Suel"
+      - "Endre Szemeredi"
+    id: "https://doi.org/10.1145/225058.225178"
+    type: "paper"
+    relationship: "background"
+    note: >-
+      Proceedings of the 27th Annual ACM Symposium on Theory of Computing (STOC 1995),
+      pp. 437-446; source of Conjecture 1 on the butterfly-iterated potential functions g(d).
+
+related_formalizations: []
+
+status:
+  scope: >-
+    Complete zero-sorry, zero-external-dependency exact rational formalization of
+    depth18_violation and not_good_18 in proofs/ButterflyResidual.lean (importing
+    proofs/ButterflyResidualCert.lean), matched against proofs/palomar/ButterflyResidual/Challenge.lean
+    via proofs/palomar/ButterflyResidual/comparator.json under leanprover/lean4:v4.35.0 with
+    standard axioms only (propext, Quot.sound, Classical.choice).
+  sorry_count: 0
+  sorry_in_definitions: 0
+  axioms:
+    - "propext"
+    - "Quot.sound"
+    - "Classical.choice"
+
+automation:
+  methods:
+    - method: "agent"
+      framework: "Antigravity"
+      tool_setup: >-
+        Human-directed mathematical discovery and Lean 4 formalization using AI agents,
+        exact integer dyadic grid evaluation (certified in-kernel in ButterflyResidualCert.lean),
+        and Lean 4.35.0 compiler verification (pure core Lean, zero external dependencies).
+      prompting_notes: >-
+        The human author directed the depth-18 counterexample search and exact dyadic
+        Lipschitz enclosure proof. All rational bounds are verified inside the Lean 4 kernel
+        with zero trust in floating-point arithmetic. AI agents assisted with writing the Lean
+        modules, Challenge.lean, and metadata.
+
+review:
+  status: "self-assessed"
+  reviewers:
+    - "Anton Totomanov"
+  notes: >-
+    The author reviewed all 6 trusted definitions (v, step, f, denom, g, Good) and both
+    theorem statements in proofs/palomar/ButterflyResidual/Challenge.lean, verified verbatim
+    correspondence with proofs/ButterflyResidual.lean, built cleanly under Lean 4.35.0, and
+    audited #print axioms output. No independent external human peer review has been conducted yet.
+
+alignment:
+  namespace: "ButterflyResidual"
+  statements:
+    - source: "Strict gate-drop violation at depth 18 and p = 253/512"
+      lean: "ButterflyResidual.depth18_violation"
+      module: "ButterflyResidual"
+      status: "proved"
+      note: "Exact rational inequality 2 * p * (1 - p) < 2 * g 18 p - g 18 (p * p) - g 18 (2 * p - p * p) at p = 253/512."
+    - source: "Refutation of Good (g 18)"
+      lean: "ButterflyResidual.not_good_18"
+      module: "ButterflyResidual"
+      status: "proved"
+      note: "Direct refutation ¬ Good (g 18) showing that the midpoint-normalized depth-18 butterfly potential fails the KLMPSS Conjecture 1 gate-drop condition."

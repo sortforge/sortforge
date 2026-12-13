@@ -1,3 +1,5 @@
+module
+
 /-
   TerminalCapsCert.lean — Pure-kernel `decide +kernel` certificates for `TerminalCaps`:
   * `rect2` (`H_2 = 4,445`, `end = 0` & `end = 1` on all valid `(A,B,C,D,z1)`, `hi = 64`)
@@ -5,7 +7,6 @@
   * `outer8` (`H_8 = 25,909`), `outer16` (`H_16 = 59,987`), `outer32` (`H_32 = 136,347`)
     on all 17 single-row diagrams at both ends (`hi = 256, 512, 1024`).
 -/
-module
 
 public import BinaryMerge
 public import BitSim

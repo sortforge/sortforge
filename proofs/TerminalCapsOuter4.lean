@@ -1,8 +1,9 @@
+module
+
 /-
   TerminalCapsOuter4.lean — Generic 4-way reflected half-outer swap (`outer4_reflect_base`)
   and double-cap step (`outer4_double_sorts`) used for both `outer16_sorts` and `outer32_sorts`.
 -/
-module
 
 public import BinaryMerge
 public import CornerLiftCore

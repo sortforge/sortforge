@@ -1,8 +1,9 @@
+module
+
 /-
   TerminalCapsFoldCore.lean — Lemma 4 (excluded pair `(1, 1)` and `(4L-1, 4L-1)`)
   and `fold1` (shortened binary fold omitting end `(1, 2)` gates).
 -/
-module
 
 public import B2Pair
 public import CornerLiftCore

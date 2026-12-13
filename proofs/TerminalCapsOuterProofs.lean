@@ -1,8 +1,9 @@
+module
+
 /-
   TerminalCapsOuterProofs.lean — Complete unconditional proofs of `outer16_sorts` (`59,987`)
   and `outer32_sorts` (`136,347`) via `outer4_double_sorts`.
 -/
-module
 
 public import BinaryMerge
 public import CornerLiftCore

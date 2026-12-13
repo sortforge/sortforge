@@ -1,10 +1,11 @@
+module
+
 /-
   TerminalCapsRectBase.lean — Rectangular `16k × 16` layout `rectCell`, reflection
   duality (`reflectNet_rectYoungMerger`), Young-diagram row-class count bounds
   (`z_0 ≥ z_1 ≥ ... ≥ z_{k-1} ≥ B + D`, `z_0 ≤ z_{k-1} + 16`), and soundness of
   `checkEqOnTree` / `packTuple2Word` / `packTuple4Word`.
 -/
-module
 
 public import BitSim
 public import CornerLiftCore

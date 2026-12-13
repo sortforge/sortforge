@@ -1,8 +1,9 @@
+module
+
 /-
   TerminalCapsRect4.lean — Second half of Theorem 3 (`k = 4`):
   `rect4_sorts : IsYoungMerger 64 16 (rectCell 4) rect4Net ∧ rect4Net.length = 10915 ∧ ∀ g ∈ rect4Net, 0 < g.1 ∧ g.2 < 1023`.
 -/
-module
 
 public import CornerLiftCert
 public import GridSort

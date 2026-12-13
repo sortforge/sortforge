@@ -1,8 +1,9 @@
+module
+
 /-
   PackMonoSound.lean — Soundness of recursive SWAR monotone-profile packers
   (`packMonoCols` for `ValidPeriodic 8 8 f8_8_59`, and `packYoung8` for `Y8`/`Y128`).
 -/
-module
 
 public import BitSim
 public import CornerLiftCert

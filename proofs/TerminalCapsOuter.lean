@@ -1,8 +1,9 @@
+module
+
 /-
   TerminalCapsOuter.lean — Exact filter/count lemmas for `binaryNet` and `promotedF4_16`,
   and generic `combine2_sorts` / `combine4_sorts` rectangular Young-merger compositions.
 -/
-module
 
 public import BinaryMerge
 public import CornerLiftCore

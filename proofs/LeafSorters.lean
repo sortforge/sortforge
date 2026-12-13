@@ -1,8 +1,9 @@
+module
+
 /-
   LeafSorters.lean — Kernel-verified leaf sorting networks `S8` (19 gates) and
   `S32` (185 gates), plus reusable SWAR encoding helpers (`encodeBits`, `testBit_packList`).
 -/
-module
 
 public import BitSim
 public import CornerLiftSpliceBits

@@ -1,9 +1,10 @@
+module
+
 /-
   TerminalCapsRect4Half.lean — First half of Theorem 3 (`k = 4`):
   `halfRect4_sorts : IsYoungMerger 64 16 (rectCell 4) halfRect4` and the shared
   `rect4_cert_step` bridging `quads4Lit` (plus the unique `z1 = 16` tuple) to `checkMaskedEq`.
 -/
-module
 
 public import CornerLiftCert
 public import CornerLiftYoung

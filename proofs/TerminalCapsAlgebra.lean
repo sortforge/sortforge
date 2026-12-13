@@ -1,10 +1,11 @@
+module
+
 /-
   TerminalCapsAlgebra.lean — Core pure-core network theorems for `TerminalCaps`:
   * `applyCEs_dropHigh`: drop gates with `g.2 ≥ hi` when all wires `≥ hi` are `true`
   * Lemma 1 (`cutNet_sound`, `terminal_cap_replace`): terminal restriction across merges
   * Lemma 2 (`lemma2_second_row_min`): wire-1 cap replacement reduces to single-row diagrams
 -/
-module
 
 public import GridSort
 public import NetAlgebra

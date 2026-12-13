@@ -1,3 +1,5 @@
+module
+
 /-
   TerminalCaps.lean — Complete unconditional headline theorems for `terminal_caps`:
   * Lemma 1 (`cutNet_sound`, `terminal_cap_replace` in `TerminalCapsAlgebra`)
@@ -17,7 +19,6 @@
     - `S(131072) ≤ 8,769,427`
   * Unconditional all-power-of-two asymptotic bounds (`c < -0.414194365339` and `-0.414194`).
 -/
-module
 
 public import AsymptoticBound
 public import BinaryMerge

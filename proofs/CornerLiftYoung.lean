@@ -1,9 +1,10 @@
+module
+
 /-
   CornerLiftYoung.lean — Complete unconditional recursive `2^r × 2^r` Young-diagram
   merger `cornerLiftYoung r` (`r ≥ 3`) via `CornerLift` scale transfer (`Theorem 3`),
   `splice_sorts_inQ` / `splice_nearSorted_exc`, and `PeriodicMerge.youngQuarterSplit_parityCorner`.
 -/
-module
 
 public import CornerLiftBand
 public import CornerLiftJoin

@@ -1,8 +1,9 @@
+module
+
 /-
   LeafSort64.lean — Kernel-verified 64-wire sorting network `S64` (521 gates =
   64 diamond + 4 * 60 Sort16 + 217 suffix) from `TerminalCapsLeavesCert.s64_suf_cert`.
 -/
-module
 
 public import BitSim
 public import LeafSorters

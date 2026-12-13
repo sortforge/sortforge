@@ -1,8 +1,9 @@
+module
+
 /-
   TerminalCapsFold.lean — Theorem 5 (single-pair `fold1_sorts_pair` and iterated
   shortened binary fold chain `foldChain_sorts` / `foldChain_length`).
 -/
-module
 
 public import B2Pair
 public import CornerLiftJoin

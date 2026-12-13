@@ -1,0 +1,177 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathlib-initiative/formalization.yaml/main/schema/formalization.schema.json
+version: "v0.4"
+
+project:
+  name: "A 93-Wire Counterexample to Van Voorhis's Two-Value Pruning Formula and Sorting-Network Lower Bounds"
+  description: >-
+    We refute Van Voorhis's (1972) two-value pruning formula P(2, n) = ⌈log₂ F(n)⌉ at n = 93,
+    prove that n = 93 is the unique counterexample for all 2 ≤ n ≤ 512, and derive concrete
+    sorting-network size lower bounds via iterated two-value pruning. For a non-degenerate
+    comparator network routing the maximum and second-maximum of every distinct two-value
+    probe (2 on wire x, 1 on wire y, 0 elsewhere) to two fixed output wires (o1, o2), let
+    P(2, n) denote the minimum over all such networks of the maximum number of comparators
+    touching a non-zero wire on any probe (x, y), and let F(n) = min_B ∑_v 2^(d_v + 1 + l_v + r_v)
+    over n-leaf full binary trees B. We prove:
+    (1) there exists a 183-comparator standard 93-wire top-2 network on which every distinct
+    probe (x, y) touches 14 or 15 comparators, establishing P(2, 93) = 15 < 16 = ⌈log₂ F(93)⌉
+    with F(93) = 32832 (two93_counterexample);
+    (2) for every 2 ≤ n ≤ 512, P(2, n) = ⌈log₂ F(n)⌉ for all n ≠ 93 and P(2, 93) = 15
+    (two_value_theorem1);
+    (3) unconditional two-value pruning reductions S(48) ≥ S(20) + 171, S(63) ≥ S(19) + 282,
+    and S(64) ≥ S(20) + 283 for arbitrary Boolean sorting networks (allowing any wire pairs
+    lo, hi in Fin n, so standard networks with lo < hi are a special case), together with
+    zero-hypothesis bounds S(48) ≥ 244, S(63) ≥ 352, S(64) ≥ 356 and conditional bounds
+    S(48) ≥ 252, S(63) ≥ 358, S(64) ≥ 364 given explicit hypotheses S(19) ≥ 76 or S(20) ≥ 81.
+    As an external mathematical consequence via order embedding from Bool (cf. Knuth's
+    zero-one principle), any comparator network sorting all inputs over a totally ordered
+    domain with at least two distinct elements also satisfies Sorts n net and inherits these
+    lower bounds.
+  authors:
+    - name: "Anton Totomanov"
+      github: "totomanov"
+      orcid: "0009-0006-9055-602X"
+  license: "MIT"
+  responsible_maintainers:
+    - name: "Anton Totomanov"
+      github: "totomanov"
+      orcid: "0009-0006-9055-602X"
+
+classification:
+  arxiv:
+    - "cs.CC"
+    - "cs.DS"
+    - "math.CO"
+  msc2020:
+    - "68Q17"
+    - "68P10"
+    - "05C05"
+
+sources:
+  - title: "A 93-Wire Counterexample to Van Voorhis's Two-Value Pruning Formula and Sorting-Network Lower Bounds"
+    authors:
+      - "Anton Totomanov"
+    type: "original-proof"
+    location: "https://github.com/sortforge/sortforge"
+    relationship: "other"
+    license: "MIT"
+    note: >-
+      Explicit 183-gate 93-wire counterexample, certified stopping-option DP table through
+      n = 512, and pure core Lean 4.35.0 formalization in proofs/TwoValue*.lean (20 modules)
+      and proofs/TwoValueExport.lean in the SortForge repository.
+  - title: "An Improved Lower Bound for Sorting Networks"
+    authors:
+      - "David C. Van Voorhis"
+    id: "https://doi.org/10.1109/TC.1972.5009021"
+    type: "paper"
+    relationship: "background"
+    note: >-
+      IEEE Transactions on Computers C-21(6) (1972), pp. 612-613; introduces the two-value
+      pruning lower-bound method and tree-weight function F(n).
+  - title: "The Art of Computer Programming, Volume 3: Sorting and Searching"
+    authors:
+      - "Donald E. Knuth"
+    type: "book"
+    relationship: "background"
+    note: "2nd edition, Section 5.3.4 (Networks for Sorting); zero-one principle and sorting-network lower bounds."
+
+related_formalizations: []
+
+status:
+  scope: >-
+    Complete zero-sorry, zero-external-dependency formalization of all 11 headline theorems in
+    proofs/TwoValueExport.lean (privately importing proofs/TwoValue.lean and its 19 supporting
+    TwoValue* modules), matched against proofs/palomar/TwoValue/Challenge.lean via
+    proofs/palomar/TwoValue/comparator.json under leanprover/lean4:v4.35.0 with standard axioms
+    only (propext, Quot.sound, Classical.choice).
+  sorry_count: 0
+  sorry_in_definitions: 0
+  axioms:
+    - "propext"
+    - "Quot.sound"
+    - "Classical.choice"
+
+automation:
+  methods:
+    - method: "agent"
+      framework: "Antigravity"
+      tool_setup: >-
+        Human-directed mathematical discovery and Lean 4 formalization using AI agents,
+        offline stopping-option DP and network search (to discover the 183-gate 93-wire
+        network and DP certificates verified in-kernel in TwoValue93.lean and TwoValueCert.lean),
+        and Lean 4.35.0 compiler verification (pure core Lean, zero external dependencies).
+      prompting_notes: >-
+        The human author directed the counterexample search, stopping-option DP certificate
+        scheme, and iterated two-value pruning reduction. All DP tables, tree-weight bounds,
+        and exhaustive pair evaluations on the 93-wire network are verified inside the Lean 4
+        kernel. AI agents assisted with proving and modularizing the Lean files, Challenge.lean,
+        and metadata.
+
+review:
+  status: "self-assessed"
+  reviewers:
+    - "Anton Totomanov"
+  notes: >-
+    The author reviewed all definitions and all 11 theorem statements in
+    proofs/palomar/TwoValue/Challenge.lean, verified verbatim correspondence with
+    proofs/TwoValueExport.lean, built cleanly under Lean 4.35.0, and audited #print axioms
+    output (propext, Classical.choice, Quot.sound only). No independent external human peer
+    review has been conducted yet.
+
+alignment:
+  namespace: "TwoValueExport"
+  statements:
+    - source: "93-wire counterexample showing P(2, 93) = 15 < 16 = ⌈log₂ F(93)⌉"
+      lean: "TwoValueExport.two93_counterexample"
+      module: "TwoValueExport"
+      status: "proved"
+      note: "Existence of a 183-gate standard 93-wire top-2 network with every distinct pair touching 14 or 15 comparators, together with P2Exact 93 15 and IsVVMin 93 32832."
+    - source: "Uniqueness of the n = 93 counterexample for 2 ≤ n ≤ 512"
+      lean: "TwoValueExport.two_value_theorem1"
+      module: "TwoValueExport"
+      status: "proved"
+      note: "For all 2 <= n <= 512, P(2, n) = ceilLog2 F(n) for every n != 93 and P(2, 93) = 15 < 16 = ceilLog2 F(93)."
+    - source: "Unconditional pruning reduction S(48) ≥ S(20) + 171"
+      lean: "TwoValueExport.sort_48_ge_sort_20_add_171"
+      module: "TwoValueExport"
+      status: "proved"
+      note: "Iterated two-value pruning from 48 wires down to 20 wires removes at least 171 comparators."
+    - source: "Unconditional pruning reduction S(63) ≥ S(19) + 282"
+      lean: "TwoValueExport.sort_63_ge_sort_19_add_282"
+      module: "TwoValueExport"
+      status: "proved"
+      note: "Iterated two-value pruning from 63 wires down to 19 wires removes at least 282 comparators."
+    - source: "Unconditional pruning reduction S(64) ≥ S(20) + 283"
+      lean: "TwoValueExport.sort_64_ge_sort_20_add_283"
+      module: "TwoValueExport"
+      status: "proved"
+      note: "Iterated two-value pruning from 64 wires down to 20 wires removes at least 283 comparators."
+    - source: "Unconditional lower bound S(48) ≥ 244"
+      lean: "TwoValueExport.sort_48_ge_244_unconditional"
+      module: "TwoValueExport"
+      status: "proved"
+      note: "Zero-hypothesis lower bound from S(2) >= 1 and two-value pruning."
+    - source: "Unconditional lower bound S(63) ≥ 352"
+      lean: "TwoValueExport.sort_63_ge_352_unconditional"
+      module: "TwoValueExport"
+      status: "proved"
+      note: "Zero-hypothesis lower bound from S(3) >= 3 and two-value pruning."
+    - source: "Unconditional lower bound S(64) ≥ 356"
+      lean: "TwoValueExport.sort_64_ge_356_unconditional"
+      module: "TwoValueExport"
+      status: "proved"
+      note: "Zero-hypothesis lower bound from S(2) >= 1 and two-value pruning."
+    - source: "Conditional lower bound S(48) ≥ 252 from S(20) ≥ 81"
+      lean: "TwoValueExport.sort_48_ge_252"
+      module: "TwoValueExport"
+      status: "proved"
+      note: "Follows directly from sort_48_ge_sort_20_add_171 under explicit hypothesis S(20) >= 81."
+    - source: "Conditional lower bound S(63) ≥ 358 from S(19) ≥ 76"
+      lean: "TwoValueExport.sort_63_ge_358"
+      module: "TwoValueExport"
+      status: "proved"
+      note: "Follows directly from sort_63_ge_sort_19_add_282 under explicit hypothesis S(19) >= 76."
+    - source: "Conditional lower bound S(64) ≥ 364 from S(20) ≥ 81"
+      lean: "TwoValueExport.sort_64_ge_364"
+      module: "TwoValueExport"
+      status: "proved"
+      note: "Follows directly from sort_64_ge_sort_20_add_283 under explicit hypothesis S(20) >= 81."

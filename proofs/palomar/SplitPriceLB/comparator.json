@@ -1,0 +1,15 @@
+{
+  "challenge_module": "SplitPriceLB.Challenge",
+  "solution_module": "SplitPriceSort",
+  "theorem_names": [
+    "SplitPriceSort.single_pass_1400",
+    "SplitPriceSort.split_price_lower_bound_all_n",
+    "SplitPriceSort.split_price_lower_bound_pow2"
+  ],
+  "definition_names": [],
+  "permitted_axioms": [
+    "propext",
+    "Quot.sound",
+    "Classical.choice"
+  ]
+}

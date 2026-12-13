@@ -1,8 +1,9 @@
+module
+
 /-
   TerminalCapsRect.lean — Shared reflection, commutation, and `rect2` certificate-step
   lemmas for Theorem 3 (`rect2Net`, `rect4Net`).
 -/
-module
 
 public import BinaryMerge
 public import CornerLiftBand

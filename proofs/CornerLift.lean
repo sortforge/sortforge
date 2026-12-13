@@ -1,3 +1,5 @@
+module
+
 /-
   CornerLift.lean — Headline formalization of the `CornerLift` paper:
   - Re-exports Lemma 1 (`tri_scale_identity`, `proj_dual`, `lemma1_round`),
@@ -13,7 +15,6 @@
   - Proves unconditionally for EVERY `m ≥ 1`:
     `S(2^m) ≤ (1/4) m^2 2^m - 0.413600975269 m 2^m + 65 * 2^m` (exact integer form).
 -/
-module
 
 public import AsymptoticBound
 public import CornerLiftCore

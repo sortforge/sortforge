@@ -1,3 +1,5 @@
+module
+
 /-
   TerminalCapsYoung.lean — Complete unconditional `TerminalCaps` recursive
   `2^r × 2^r` Young-diagram merger `tcYoung r` (`r ≥ 3`) with exact Theorem 5
@@ -5,7 +7,6 @@
   `f_r = 4 f_{r-1} + (4r-2) 4^{r-1} - (66 * 2^{r-4} - 5)` (`r ≥ 4`),
   giving `f_4 = 1719, f_5 = 11357, f_6 = 67697, f_7 = 376761, f_8 = 1997513`.
 -/
-module
 
 public import B2Pair
 public import CornerLiftBand

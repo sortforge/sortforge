@@ -1,0 +1,14 @@
+{
+  "challenge_module": "ButterflyResidual.Challenge",
+  "solution_module": "ButterflyResidual",
+  "theorem_names": [
+    "ButterflyResidual.depth18_violation",
+    "ButterflyResidual.not_good_18"
+  ],
+  "definition_names": [],
+  "permitted_axioms": [
+    "propext",
+    "Quot.sound",
+    "Classical.choice"
+  ]
+}

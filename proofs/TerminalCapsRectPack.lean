@@ -1,9 +1,10 @@
+module
+
 /-
   TerminalCapsRectPack.lean — Bitwise soundness for `rect2InitFn`, `rect4InitFn`,
   `packQuadsValid2`, `packQuadsValid4`, `chunkList`, `quads2Lit`, `quads4Lit`,
   and `row0InitWord`.
 -/
-module
 
 public import BinaryMerge
 public import CornerLiftCore

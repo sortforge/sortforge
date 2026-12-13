@@ -1,8 +1,9 @@
+module
+
 /-
   LeafYoungBits.lean — Bit-vector and monotone-profile helpers for `Y8` and `Y128`
   kernel certificates (`countZeroBits64`, `interleaveBits64`, `evalNet64`, `col0Diagram`, `col7Diagram`).
 -/
-module
 
 public import PeriodicMerge
 public import TerminalCapsLeavesCert

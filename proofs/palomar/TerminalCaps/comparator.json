@@ -1,0 +1,22 @@
+{
+  "challenge_module": "TerminalCaps.Challenge",
+  "solution_module": "TerminalCapsExport",
+  "theorem_names": [
+    "TerminalCapsExport.exists_sort512_9325",
+    "TerminalCapsExport.exists_sort1024_23091",
+    "TerminalCapsExport.exists_sort2048_56133",
+    "TerminalCapsExport.exists_sort4096_133571",
+    "TerminalCapsExport.exists_sort8192_316267",
+    "TerminalCapsExport.exists_sort65536_3860681",
+    "TerminalCapsExport.exists_sort131072_8769427",
+    "TerminalCapsExport.exists_sort262144_19725605",
+    "TerminalCapsExport.exists_sort524288_44096051",
+    "TerminalCapsExport.terminalCaps_asymptotic_sharp"
+  ],
+  "definition_names": [],
+  "permitted_axioms": [
+    "propext",
+    "Quot.sound",
+    "Classical.choice"
+  ]
+}

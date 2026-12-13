@@ -1,9 +1,10 @@
+module
+
 /-
   F8Valid.lean — Kernel-verified `ValidPeriodic 8 4 promotedF8_4` and `ValidPeriodic 8 256`
   (`liftRowStride 8 4 (promotedF8Pow8 2) ++ promotedF8_4`, 96 gates/row, `sigma = 2,149`),
   plus `countZeros_profileInit` bridge.
 -/
-module
 
 public import LeafYoungBits
 public import PackMonoSound

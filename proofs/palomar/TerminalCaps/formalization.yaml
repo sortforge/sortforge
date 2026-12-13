@@ -1,0 +1,167 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathlib-initiative/formalization.yaml/main/schema/formalization.schema.json
+version: "v0.4"
+
+project:
+  name: "Constructive Sorting Networks of Size (1/4) N (log₂ N)² − 0.414194 N log₂ N + 65 N and Finite Bounds through N = 524,288"
+  description: >-
+    We construct explicit standard comparator sorting networks for all powers of two N = 2^m
+    achieving S(2^m) ≤ (1/4) m² 2^m - 0.414194365339 m 2^m + 65 · 2^m, together with nine
+    concrete power-of-two sorting-network upper bounds from N = 512 through N = 524,288:
+    S(512) ≤ 9,325, S(1024) ≤ 23,091, S(2048) ≤ 56,133, S(4096) ≤ 133,571, S(8192) ≤ 316,267,
+    S(65,536) ≤ 3,860,681, S(131,072) ≤ 8,769,427, S(262,144) ≤ 19,725,605, and
+    S(524,288) ≤ 44,096,051. The constructions combine rectangular 16k × 16 terminal-cap
+    mergers, corner-lifted Young-diagram folding chains, and periodic cleanup schedules
+    (improving upon Van Voorhis's 1974 quadratic-regime linear coefficient -0.395367).
+    Networks are formalized as finite lists of standard compare-exchange gates (a, b) with
+    0 ≤ a < b < N acting on Boolean wire arrays (Nat → Bool), with IsSortingNet requiring
+    sorted output on all 2^N Boolean inputs. Lifting from Boolean wire arrays to arbitrary
+    totally ordered domains via Knuth's zero-one principle is external mathematical context.
+  authors:
+    - name: "Anton Totomanov"
+      github: "totomanov"
+      orcid: "0009-0006-9055-602X"
+  license: "MIT"
+  responsible_maintainers:
+    - name: "Anton Totomanov"
+      github: "totomanov"
+      orcid: "0009-0006-9055-602X"
+
+classification:
+  arxiv:
+    - "cs.DS"
+    - "math.CO"
+    - "cs.DM"
+  msc2020:
+    - "68P10"
+    - "68Q06"
+    - "05A17"
+
+sources:
+  - title: "Terminal-Cap and Corner-Lift Constructions for Sorting Networks"
+    authors:
+      - "Anton Totomanov"
+    type: "original-proof"
+    location: "https://github.com/sortforge/sortforge"
+    relationship: "other"
+    license: "MIT"
+    note: >-
+      Original terminal-cap and corner-lift Young-merger constructions and pure core Lean 4.35.0
+      formalization in proofs/TerminalCaps*.lean, proofs/CornerLift*.lean, proofs/AsymptoticBound.lean,
+      and proofs/TerminalCapsExport.lean in the SortForge repository.
+  - title: "An Economical Construction for Sorting Networks"
+    authors:
+      - "David C. Van Voorhis"
+    id: "https://doi.org/10.1145/1500175.1500347"
+    type: "paper"
+    relationship: "background"
+    note: "AFIPS National Computer Conference (1974), pp. 921-927; classical (1/4) N (log₂ N)² - 0.395367 N log₂ N construction."
+  - title: "Sorting Networks and Their Applications"
+    authors:
+      - "Kenneth E. Batcher"
+    id: "https://doi.org/10.1145/1468075.1468121"
+    type: "paper"
+    relationship: "background"
+    note: "AFIPS Spring Joint Computer Conference (1968), pp. 307-314; odd-even and bitonic merge sorting networks."
+  - title: "The Art of Computer Programming, Volume 3: Sorting and Searching"
+    authors:
+      - "Donald E. Knuth"
+    type: "book"
+    relationship: "background"
+    note: "2nd edition, Section 5.3.4 (Networks for Sorting); zero-one principle and sorting-network bounds."
+
+related_formalizations: []
+
+status:
+  scope: >-
+    Complete zero-sorry, zero-external-dependency formalization of all 10 headline theorems in
+    proofs/TerminalCapsExport.lean (privately importing proofs/TerminalCaps.lean and
+    proofs/CornerLift.lean along with their supporting modules), matched against
+    proofs/palomar/TerminalCaps/Challenge.lean via proofs/palomar/TerminalCaps/comparator.json
+    under leanprover/lean4:v4.35.0 with standard axioms only (propext, Quot.sound, Classical.choice).
+  sorry_count: 0
+  sorry_in_definitions: 0
+  axioms:
+    - "propext"
+    - "Quot.sound"
+    - "Classical.choice"
+
+automation:
+  methods:
+    - method: "agent"
+      framework: "Antigravity"
+      tool_setup: >-
+        Human-directed mathematical discovery and Lean 4 formalization using AI agents,
+        offline merger synthesis (to discover finite terminal-cap and corner-lift gate lists
+        certified in-kernel in TerminalCapsCert.lean and CornerLiftCert.lean), and Lean 4.35.0
+        compiler verification (pure core Lean, zero external dependencies).
+      prompting_notes: >-
+        The human author directed the terminal-cap replacement, corner-lift scale transfer,
+        and Young-diagram folding constructions. All gate lists, periodic cleanup schedules,
+        and asymptotic inequalities are verified inside the Lean 4 kernel with zero external
+        SAT solvers in the trusted computing base. AI agents assisted with proving and
+        modularizing the Lean modules, Challenge.lean, and metadata.
+
+review:
+  status: "self-assessed"
+  reviewers:
+    - "Anton Totomanov"
+  notes: >-
+    The author reviewed all 4 trusted definitions (applyCE, applyCEs, IsSorted, IsSortingNet)
+    and all 10 theorem statements in proofs/palomar/TerminalCaps/Challenge.lean, verified
+    verbatim correspondence with proofs/TerminalCapsExport.lean, built cleanly under Lean 4.35.0,
+    and audited #print axioms output (propext, Classical.choice, Quot.sound only). No independent
+    external human peer review has been conducted yet.
+
+alignment:
+  namespace: "TerminalCapsExport"
+  statements:
+    - source: "Constructive sorting network S(512) ≤ 9,325"
+      lean: "TerminalCapsExport.exists_sort512_9325"
+      module: "TerminalCapsExport"
+      status: "proved"
+      note: "Explicit 9,325-comparator standard sorting network on 512 Boolean wires."
+    - source: "Constructive sorting network S(1024) ≤ 23,091"
+      lean: "TerminalCapsExport.exists_sort1024_23091"
+      module: "TerminalCapsExport"
+      status: "proved"
+      note: "Explicit 23,091-comparator standard sorting network on 1,024 Boolean wires."
+    - source: "Constructive sorting network S(2048) ≤ 56,133"
+      lean: "TerminalCapsExport.exists_sort2048_56133"
+      module: "TerminalCapsExport"
+      status: "proved"
+      note: "Explicit 56,133-comparator standard sorting network on 2,048 Boolean wires."
+    - source: "Constructive sorting network S(4096) ≤ 133,571"
+      lean: "TerminalCapsExport.exists_sort4096_133571"
+      module: "TerminalCapsExport"
+      status: "proved"
+      note: "Explicit 133,571-comparator standard sorting network on 4,096 Boolean wires."
+    - source: "Constructive sorting network S(8192) ≤ 316,267"
+      lean: "TerminalCapsExport.exists_sort8192_316267"
+      module: "TerminalCapsExport"
+      status: "proved"
+      note: "Explicit 316,267-comparator standard sorting network on 8,192 Boolean wires."
+    - source: "Constructive sorting network S(65,536) ≤ 3,860,681"
+      lean: "TerminalCapsExport.exists_sort65536_3860681"
+      module: "TerminalCapsExport"
+      status: "proved"
+      note: "Explicit 3,860,681-comparator standard sorting network on 65,536 Boolean wires."
+    - source: "Constructive sorting network S(131,072) ≤ 8,769,427"
+      lean: "TerminalCapsExport.exists_sort131072_8769427"
+      module: "TerminalCapsExport"
+      status: "proved"
+      note: "Explicit 8,769,427-comparator standard sorting network on 131,072 Boolean wires."
+    - source: "Constructive sorting network S(262,144) ≤ 19,725,605"
+      lean: "TerminalCapsExport.exists_sort262144_19725605"
+      module: "TerminalCapsExport"
+      status: "proved"
+      note: "Explicit 19,725,605-comparator standard sorting network on 262,144 Boolean wires."
+    - source: "Constructive sorting network S(524,288) ≤ 44,096,051"
+      lean: "TerminalCapsExport.exists_sort524288_44096051"
+      module: "TerminalCapsExport"
+      status: "proved"
+      note: "Explicit 44,096,051-comparator standard sorting network on 524,288 Boolean wires."
+    - source: "All-power-of-two asymptotic bound S(2^m) ≤ (1/4) m² 2^m − 0.414194365339 m 2^m + 65 · 2^m"
+      lean: "TerminalCapsExport.terminalCaps_asymptotic_sharp"
+      module: "TerminalCapsExport"
+      status: "proved"
+      note: "Unconditional division-free inequality for all m >= 1: 4 * 10^12 * |net| + 4 * 414194365339 * m * 2^m <= 10^12 * m^2 * 2^m + 260 * 10^12 * 2^m."

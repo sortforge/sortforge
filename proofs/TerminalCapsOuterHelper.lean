@@ -1,9 +1,10 @@
+module
+
 /-
   TerminalCapsOuterHelper.lean — Generic filter-distribution lemmas and the
   reusable single-shot Lemma 2 outer-cap theorem `outerStep_sorts`, powering
   all six ends of `outer8` (`25,909`), `outer16` (`59,987`), and `outer32` (`136,347`).
 -/
-module
 
 public import BinaryMerge
 public import CornerLiftCore

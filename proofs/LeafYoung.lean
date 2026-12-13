@@ -1,8 +1,9 @@
+module
+
 /-
   LeafYoung.lean — Kernel-verified Young-diagram base mergers `Y8` (221 gates) and
   `Y128` (625 gates), yielding `exists_sort128_1409` (`S(128) ≤ 1,409`).
 -/
-module
 
 public import BitSim
 public import GridSort

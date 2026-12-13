@@ -1,8 +1,9 @@
+module
+
 /-
   TerminalCapsRect2.lean — Complete unconditional proof of `rect2Net` (`H_2 = 4,445`):
   `rect2_sorts : IsYoungMerger 32 16 (rectCell 2) rect2Net ∧ rect2Net.length = 4445`.
 -/
-module
 
 public import BinaryMerge
 public import CornerLiftCert

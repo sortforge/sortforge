@@ -1,8 +1,9 @@
+module
+
 /-
   TerminalCapsOuter8.lean — Reusable reflection/filter helpers and complete unconditional
   proof of `outer8_sorts` (`128 × 16` Young merger, length `25,909`, no wire `0`/`2047`).
 -/
-module
 
 public import BinaryMerge
 public import CornerLiftCore

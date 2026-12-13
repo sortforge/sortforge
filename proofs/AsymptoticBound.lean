@@ -1,3 +1,5 @@
+module
+
 /-
   AsymptoticBound.lean — Unconditional all-power-of-two sorting-network upper bound
   from any `2^r × 2^r` Young-merger family `Y r` (`r ≥ 3`).
@@ -7,7 +9,6 @@
      there exists an explicit sorting network on `2^m` wires with
      `4 * den * net.length + 4 * num * m * 2^m ≤ den * m^2 * 2^m + 260 * den * 2^m`.
 -/
-module
 
 public import BinaryMerge
 public import GridSort
