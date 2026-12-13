@@ -1,0 +1,763 @@
+\pdfoutput=1
+\documentclass[11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage{mathpazo,microtype,amsmath,amssymb,amsthm,booktabs}
+\usepackage[a4paper,textwidth=6.5in,vmargin=0.95in]{geometry}
+\usepackage[colorlinks=true,urlcolor=blue,linkcolor=blue]{hyperref}
+\newtheorem{theorem}{Theorem}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{lemma}[theorem]{Lemma}
+\newcommand{\E}{\mathbb E}
+\newcommand{\Prb}{\mathbb P}
+\newcommand{\Var}{\operatorname{Var}}
+\newcommand{\Cov}{\operatorname{Cov}}
+\newcommand{\tr}{\operatorname{tr}}
+\newcommand{\one}{\mathbf 1}
+\newcommand{\rank}{\operatorname{rank}}
+\newcommand{\eps}{\varepsilon}
+\newcommand{\vol}{\mathcal V}
+\title{Covariance geometry of comparator networks\\
+\large Components, rank fluctuations and the spectrum of sorting}
+\author{SortForge research draft \quad$\cdot$\quad For review}
+\date{}
+\begin{document}
+\maketitle
+\begin{abstract}
+We associate a stochastic matrix to every cut of a comparator network.
+Its unit eigenspace identifies the physical components. Its remaining
+spectrum is bounded from below, in sums of smallest eigenvalues, by
+an explicit spectrum attained by sorting. The proof separates variation
+in the sampled ranks from variation in their routing. The trace
+gives a strict progress measure, a sharp gap for one missed input,
+and a complete family of experiments for recovering the input to a
+continuation. The negative log determinant is additive on independent
+networks and reaches $n\log_2 n-O(n)$ at a sorter. We give an obstruction
+to using its worst single-gate increment as a sharp size bound.
+Finally we prove a duality between local prices on joint laws and the
+cost of producing specified output blocks. A finite obstruction to
+pricing compiles into an ordinary comparator network.
+\end{abstract}
+
+\section{The object at a cut}
+
+Let $N$ be any finite network of min--max gates on $n$ wires. We
+allow fixed wire permutations, or equivalently relabeling at cuts.
+A cut after any prefix is another such network. Feed independent
+Bernoulli$(p)$ bits $X$ and write $Y=N(X)$. Define
+\[
+ K_p(N)=\frac{\Cov_p(Y)}{p(1-p)},\qquad
+ M(N)=\int_0^1 K_p(N)\,dp .
+\]
+All entries extend polynomially to the endpoints. Covariances between
+different wires are nonnegative by association of increasing functions
+of independent bits. For $f_i(p)=\E_pY_i$, conservation of the count
+and differentiation of the product measure give
+\[
+ (K_p\one)_i=\frac{\Cov_p(Y_i,\sum X_j)}{p(1-p)}
+ = f_i'(p),\qquad M\one=\one .
+\]
+In particular $M$ is symmetric, positive semidefinite and stochastic.
+Juxtaposition of independent networks gives a block direct sum.
+We will see that $M$ is always positive definite.
+
+The same object has two descriptions. The first uses perturbations
+of individual input bits. The second uses a uniformly random chain
+from the bottom to the top of the Boolean cube. The first identifies
+independence, the second identifies sorting. The two endpoints of the
+theory are therefore accessible at every cut.
+
+\section{When a cut really splits}
+
+For $0<p<1$ expand $Y$ in the orthonormal product basis of
+$\chi_j=(X_j-p)/\sqrt{p(1-p)}$, with vector coefficients $v_S$.
+Let $D_p$ be diagonal with entries $f_i'(p)$.
+
+\begin{theorem}[A Laplacian identity]\label{lap}
+\[
+ D_p-K_p=\frac{1}{p(1-p)}
+ \sum_{|S|\ge 2}(|S|-1)v_Sv_S^\top .
+\]
+The nullspace consists exactly of vectors constant on each physical
+component, with outputs labeled by their component. In particular
+the eigenspace $M a=a$ gives the same partition.
+\end{theorem}
+\begin{proof}
+Write $\partial_jY$ for the change on raising input $j$ from zero
+to one with the others held fixed. This is a unit coordinate vector:
+the map is monotone and preserves the count. Hence
+$\sum_j\E[(\partial_jY)(\partial_jY)^\top]=D_p$ by differentiating
+the means. In the product basis each derivative deletes $j$ and
+divides by $\sqrt{p(1-p)}$ on terms containing $j$. Subtract the
+covariance expansion to obtain the identity.
+
+If $a$ is in the nullspace, $a^\top Y$ is affine in $X$, say
+$b^\top X$, with zero constant by the all-zero input. Each gate
+cannot increase Hamming distance. More directly, apply the entire
+network to the $n+1$ successive inputs of any maximal chain. Each
+step adds one distinct output, so its ordered list of $a$ values
+is the ordered list of the corresponding input $b$ values. Thus
+$a$ and $b$ have the same multiset.
+
+To see that no comparison can join different values, assign input
+ones to a strict upper level set of $b$. The scalar product with
+$a$ is then the maximum possible at that weight. Thus the output is
+exactly the same upper level set of $a$. The complementary input
+likewise gives the complementary output by minimization. These two
+runs begin and end at distance $n$. Comparing a one with a zero in
+one run while the vectors are complementary would lose two units
+of distance permanently. Consequently none of the gates crosses
+this level set. Apply the argument at every gap between values.
+The converse follows from count conservation on each component.
+Integration gives the assertion for $M$ since the summands are
+positive semidefinite.
+\end{proof}
+
+Here a physical component is a connected component of the undirected
+circuit, counting fixed routings only as wire relabelings.
+Equivalently it is recovered by the positive off-diagonal entries of
+the covariance matrix and transitive closure. Even a comparison made
+on an exceptionally rare event cannot hide a connection.
+
+\begin{corollary}[No borrowing for exact blocks]\label{borrow}
+Take any disjoint output blocks. Suppose each block of size $b$ has
+count with mean $bp$ and variance $bp(1-p)$ for every $p$.
+Each block is an isolated union of physical components, irrespective
+of the law of the unused outputs. If the blocks are also sorted, the
+size is at least $\sum_b S(b)$, summing over the blocks with multiplicity.
+For isolation it even suffices to know the variance and derivative of
+the mean at one interior bias.
+\end{corollary}
+\begin{proof}
+The indicator of the block has zero quadratic form in Theorem~\ref{lap}.
+Restriction to each isolated subnetwork and the zero--one principle
+give the cost statement. Sorting at a full-support product law almost
+surely is enough.
+\end{proof}
+
+This conclusion also applies to a protocol which repeatedly splits a
+joint law into its marginals and treats those marginals as independent
+supplies. For any finite protocol on independent raw inputs, make many
+copies. To split the current inventory into $r$ independent parts
+(including any retained registers in the partition), group $r$ independent replicas
+and cyclically permute the copies for each part by distinct offsets.
+Each new replica then has the proposed product law, though the new
+replicas can be dependent. At successive split operations use fresh
+replica coordinates in a Cartesian product of the replica sets. Thus
+each individual final replica has its claimed law and the comparator
+count per replica is unchanged. Corollary~\ref{borrow} applies to all
+the output blocks simultaneously. Even a fixed stock of intermediate
+laws prepared once and returned for reuse cannot reduce the cost per
+exact block: unroll arbitrarily many uses before copying, and divide
+the fixed preparation cost by the number of uses.
+
+\begin{proposition}[Stability at one bias]\label{stability}
+For an output set $B$, put $F=\sum_{i\in B}Y_i$ and
+$\delta=\Cov_p(F,\sum_{i\notin B}Y_i)$. There is an input set $A$
+and an integer $c$ with
+\[
+ \Var_p(F-\textstyle\sum_{j\in A}X_j)\le3\delta,\qquad
+ \Prb_p(F\ne c+\textstyle\sum_{j\in A}X_j)\le6\delta.
+\]
+\end{proposition}
+\begin{proof}
+Let $a_j=\E\partial_j F\in[0,1]$ and $v=p(1-p)$.
+The total Fourier mass of degrees at least two is at most $\delta$
+by Theorem~\ref{lap}. Its degree-weighted mass is at most $2\delta$.
+This last mass is $v\sum_j(a_j-a_j^2)$ since $\partial_j F$ is a bit.
+Rounding each $a_j$ to the nearest integer therefore costs at most
+$2\delta$ in squared linear error. This gives the variance bound.
+Two independent copies of an integer variable differ with probability
+at most twice its variance. Some fixed value is at least as good a
+predictor as an independent copy.
+\end{proof}
+
+\section{Rank routing and a matrix lower bound}
+
+Reveal inputs in uniform random order, turning each bit on once.
+Let $P$ be the permutation matrix whose $j$th column is the output
+which turns on at the $j$th step, and let $R=\E P$. For independent
+$J\sim\mathrm{Bin}(n,p)$ and $u_j=\sum_{i\le j}e_i$,
+\[
+ Y\ \stackrel{\rm law}{=}\ P u_J.
+\]
+This follows from uniformity on each weight slice. Use the convention
+that the reference sorter places ones first. Write $M_*$ for its matrix,
+$r(p)=\E u_J$, and
+\[
+ B_*=\int_0^1
+ \frac{(r(p)-p\one)(r(p)-p\one)^\top}{p(1-p)}\,dp .
+\]
+
+\begin{theorem}[Rank decomposition]\label{ranklaw}
+\[
+ \boxed{\quad M(N)=\E[P M_* P^\top]
+           +\E[(P-R)B_*(P-R)^\top].\quad}
+\]
+For each $k$ the sum of the $k$ smallest eigenvalues of $M(N)$
+is at least the corresponding sum for $M_*$. In particular
+$\det M(N)\ge\det M_*$. Equality for the trace or the determinant
+holds precisely for sorters up to a fixed output permutation.
+\end{theorem}
+\begin{proof}
+Condition on $P$ in total covariance, using $(P-R)\one=0$.
+Minimize the trace on $k$-dimensional orthogonal projections to
+obtain the eigenvalue inequalities. The reference covariance is
+positive definite since the $n+1$ possible vectors $u_j$ affinely
+span the space. Log determinant is increasing in positive semidefinite
+order on positive definite matrices, strictly so for a nonzero
+increment, and concave along segments by differentiating twice.
+These facts give the determinant assertion.
+
+If the second term vanishes, $P r(p)$ is the same for all supported
+permutations at every interior $p$, by continuity. The entries of
+$r(p)$ are strictly decreasing. Thus $P$ is deterministic. Every
+binary input belongs to a maximal chain, so the output is determined
+by its weight. Conversely a sorter has a fixed $P$.
+\end{proof}
+
+The formula and the extremum argument work even at one interior
+bias before integration. They require only a monotone count-preserving
+map. For a comparator, the trace has an additional local identity.
+If the incoming success probabilities are $a,b$ and joint success
+probability is $c$, the drop in $\tr M$ is
+\[
+ 2\int_0^1 \frac{(a-c)(b-c)}{p(1-p)}\,dp .
+\]
+Indeed the outgoing marginals are $c,a+b-c$. The drop is strictly
+positive exactly when both strict input orders occur on the Boolean
+cube. Otherwise the gate can be replaced by a fixed routing.
+
+\section{The complete spectrum at the sorted endpoint}
+
+Let $L$ be the path Laplacian with conductance $j(n-j)$ on the edge
+from $j$ to $j+1$. Let $\mathcal P_\ell$ be the restrictions to
+$1,\ldots,n$ of polynomials of degree at most $\ell$. Orthogonalize
+the monomials in counting measure to obtain unit vectors $q_\ell$.
+
+\begin{theorem}\label{spectrum}
+The $q_\ell$ diagonalize $M_*$. Its constant eigenvalue is one and
+the other eigenvalues are
+\[
+ \lambda_\ell=\frac{n}{\ell(\ell+1)}
+ \left(1-\prod_{j=1}^{\ell}\frac{n-j}{n+j}\right),
+ \qquad 1\le\ell<n .
+\]
+With natural logarithms,
+\begin{align*}
+ \tr M_* &\sim\sqrt{\pi n},\\
+ -\log\det M_* &= 2\log(n!)-n\log n+
+       \tfrac{\sqrt\pi}2\zeta(3/2)\sqrt n+o(\sqrt n).
+\end{align*}
+\end{theorem}
+\begin{proof}
+Set $A=\int_0^1 r'(p)r'(p)^\top\,dp$. We first show
+\[
+ M_* L=nI-A.
+\]
+On $\one^\perp$ the raw second moment before subtracting the mean
+has form
+\[
+ \sum_{j=1}^{n-1}\frac{n}{j(n-j)}(a^\top u_j)(b^\top u_j),
+\]
+by integrating the binomial probabilities divided by $p(1-p)$.
+For $b=Lc$, $b^\top u_j=j(n-j)(c_j-c_{j+1})$, giving
+$n a^\top c$ for $a\perp\one$ by telescoping. For the mean term
+use $r_i'=n\binom{n-1}{i-1}p^{i-1}(1-p)^{n-i}$. Substitution gives
+$Lr=-p(1-p)r''$. Hence the mean term paired with $a,Lc$ is
+$-\int (a^\top r)(c^\top r'')\,dp=a^\top A c$, the boundary terms
+vanishing because $a\perp\one$. Both sides of the claimed matrix
+identity have zero constant row projection since $M_*\one=\one$
+and $A\one=n\one$.
+
+The symmetric matrix $L$ preserves $\mathcal P_\ell$ with leading
+multiplier $\ell(\ell+1)$ by expanding the two differences.
+The Markov matrix $A/n$ sends a test function at $i$ to its mean
+at $1+\mathrm{Bin}(n-1,p)$ averaged over the density $r_i'(p)$.
+For the falling factorial $(j-1)_{\underline\ell}$ this mean equals
+\[
+ (n-1)_{\underline\ell}\,
+ \frac{i(i+1)\cdots(i+\ell-1)}{(n+1)(n+2)\cdots(n+\ell)} .
+\]
+Thus $A/n$ preserves the same flag, with leading multiplier
+$\rho_\ell=\prod_{j=1}^\ell(n-j)/(n+j)$. Symmetry makes each
+one-dimensional orthogonal increment an eigenspace for both matrices.
+The matrix identity gives the formula.
+
+For $\ell/\sqrt n\to x>0$, $\rho_\ell\to e^{-x^2}$ by taking logs.
+Also $\rho_\ell\le e^{-\ell(\ell+1)/n}$. The trace sum divided by
+$\sqrt n$ tends to $\int_0^\infty(1-e^{-x^2})x^{-2}\,dx=\sqrt\pi$
+by the bound $\lambda_\ell\le\min(1,n/(\ell(\ell+1)))$.
+The product of the rational prefactors is $n^n/(n!)^2$.
+The remaining sum $\sum-\log(1-\rho_\ell)$ divided by $\sqrt n$
+tends to $\int_0^\infty-\log(1-e^{-x^2})\,dx$, using the decreasing
+integrable integrand as a majorant for the right-endpoint step functions.
+Expand the logarithm and integrate the nonnegative terms to obtain
+the stated constant.
+\end{proof}
+
+\section{The smallest detectable defect}
+
+Write $\Delta(N)=\tr M(N)-\tr M_*$ and $c_j=\binom nj$.
+Set $b_j(p)=\Prb(J=j)$ and
+\[
+ \beta_j=\int_0^1\frac{b_j(p)^2}{p(1-p)}\,dp
+ = c_j^2\frac{(2j-1)!(2n-2j-1)!}{(2n-1)!}.
+\]
+Let $a_j=\E[P u_j]$ be the mean output at weight $j$.
+
+\begin{theorem}[Sharp trace gap]\label{gap}
+If $n\ge2$ and $N$ is not a sorter up to relabeling, then, with
+$m=\lfloor n/2\rfloor$,
+\[
+ \Delta(N)\ge 2\beta_m\frac{c_m-1}{c_m^2}
+ \ \sim\ \frac{4\sqrt2}{n\,2^n}.
+\]
+Equality is attainable. More generally
+$\Delta(N)\ge\sum_{j=1}^{n-1}\beta_j(j-\|a_j\|^2)$.
+\end{theorem}
+\begin{proof}
+Take an independent copy $P'$. By Theorem~\ref{ranklaw},
+\[
+ \Delta(N)=\frac12\int_0^1
+ \frac{\|\sum_{j=1}^{n-1} b_j(p)(P-P')u_j\|^2}{p(1-p)}\,dp .
+\]
+All cross terms are nonnegative: for $i\le j$ the two same-chain
+overlaps equal $i$ and each cross-chain overlap is at most $i$.
+Keeping the diagonal gives the general bound. At a nonconstant slice,
+two independent outputs differ with probability at least
+$2(c_j-1)/c_j^2$, by integrality of the histogram. Distinct outputs
+at that weight differ in at least two positions. A non-sorter has
+such a slice since the images of one maximal chain are nested.
+Both $\beta_j$ and $(c_j-1)/c_j^2$ are minimized at the center.
+For the first assertion the successive ratio of the $\beta_j$ is
+$g(j)/g(n-j-1)$ for $g(t)=t(2t+1)/(t+1)^2$, which is increasing.
+Stirling's formula gives the asymptotic.
+
+Here is a tester $T_S$ for any particular $j$-set $S$ of input ones.
+On the wires of $S$ isolate their AND as $l$, and on the complement
+isolate their OR as $u$, retaining all other wires. Sort those other
+$n-2$ bits with ones first. Give the first $j-1$ of them and $u$
+to the upper block of size $j$, the remainder and $l$ to the lower
+block. Sort each block separately. If $(l,u)=(1,0)$ the input is
+exactly $S$ and the middle two outputs are transposed. For $(0,1)$
+the split is correct, for $(0,0)$ there are at most $j-1$ ones and
+for $(1,1)$ at least $j+1$. Hence every other input is sorted.
+At $j=m$ this gives equality in the bound.
+\end{proof}
+
+\section{What can any continuation learn?}
+
+Let $\mu_N(S)$ be the fraction of inputs at weight $|S|$ whose output
+is $S$. This collection of slice histograms composes by ordinary
+pushforward under a continuation. A scalar experiment suffices to
+recover it.
+
+\begin{theorem}[Completeness of the trace experiments]\label{complete}
+Two width-$n$ prefixes have the same slice histograms if and only if
+all continuations give equal traces, allowing one extra independent
+wire bypassing the prefix. If only success or failure of exact sorting
+in a prescribed order is observed, equality for all continuations is
+equivalent to equality of the supports, without an extra wire.
+\end{theorem}
+\begin{proof}
+Equal histograms give identical laws on every product bias, even
+after adjoining an independent bit and applying any continuation.
+Conversely, append $T_S$ for an interior $j$-set $S$. Its only
+random output slice is at $j$, with transposition probability
+$q=\mu_N(S)$. The trace excess over the reference sorter on $n$
+wires, divided by $2\beta_j$, is exactly $d=q(1-q)$ by the
+two-copy formula. Now adjoin one independent wire and use the same
+exceptional set, excluding the new wire. The transposition probability
+is $a q$ with $a=(n+1-j)/(n+1)$. Normalizing with the new width gives
+$e=aq(1-aq)$. Thus
+\[
+ q=\frac{e-a^2d}{a(1-a)} .
+\]
+The two endpoint histograms are fixed. For the support statement,
+the tester fails precisely if $S$ occurs. Sufficiency follows because
+the same set of words must be sorted by the continuation.
+\end{proof}
+
+Without the bypass, all prefixes that sort up to relabeling give
+minimal trace under every continuation: a fixed chain stays a chain.
+If a fixed input preprocessing is also allowed, the scalar experiments
+recover the whole Boolean map. Pre-sort into a chain passing through
+any desired input $S$ at its weight, then apply Theorem~\ref{complete}.
+Thresholding recovers behavior on every totally ordered alphabet.
+
+\begin{corollary}[Size of a linear description]
+Any real vector encoding of prefixes from which all histogram entries
+are read by linear functionals needs at least $2^n-n$ coordinates.
+This many suffice, including a constant coordinate.
+\end{corollary}
+\begin{proof}
+Each of the $n+1$ slices sums to one. The affine dimension is exactly
+$2^n-n-1$: arbitrary output permutations of a sorter realize all
+maximal chains, and exchanging adjacent steps of such a chain changes
+just one slice. Differences of neighboring $j$-sets span the zero-sum
+space on that slice by connectivity under single exchanges. This
+proves the dimension claim and the bound after adjoining a constant.
+For sufficiency omit one probability per slice and recover it from
+the sum. In particular every gate acts linearly in this encoding.
+\end{proof}
+
+\section{A volume law and an obstruction}
+
+Define $\vol(N)=-\log_2\det M(N)$. This is additive for independent
+networks, zero on a permutation, and maximized by sorting. In contrast
+to the trace, its total change has exactly the order of the number of
+comparators in an asymptotically efficient sorter. The endpoint is
+\[
+ \vol_* = n\log_2 n-2(\log_2 e)n+O(\sqrt n).
+\]
+There is an exact local rule. Use the Hilbert space of centered random
+variables on the Bernoulli inputs with squared norm
+$\int_0^1\Var_p(Z)\,dp/[p(1-p)]$, identifying functions differing
+by constants at fixed $p$. At a gate on wires $A,B$ let $U$ be the
+span of all other wires and $A+B$, with the same coefficients at
+every $p$. Then
+\begin{equation}\label{update}
+ \vol_{\rm after}-\vol_{\rm before}
+ =\log_2\frac{\operatorname{dist}(A-B,U)^2}
+                   {\operatorname{dist}(|A-B|,U)^2}.
+\end{equation}
+Indeed $M$ is the Gram matrix. Changing the pair to its orthonormal
+sum and difference leaves the determinant unchanged. The sum survives
+and only the contrast changes, so the common Gram determinant cancels.
+
+The one-gate value on untouched wires is $\log_2(3/2)$.
+The behavior after a prefix differs dramatically.
+
+\begin{proposition}\label{clamp}
+The single-gate increment of $\vol$ is unbounded in both directions.
+\end{proposition}
+\begin{proof}
+\emph{Large gain.} Use a sorted block of odd size $m$ with median $L$
+and $k$ separate fresh bits. Compute their AND $Z$ by a tournament
+and compare $Z,L$, taking $A=Z\lor L$. Keep all spare outputs.
+Independently duplicate this entire block for $B$, then compare $A,B$.
+Fix $k$ and let $m$ tend to infinity. Write $q_m(p)=\Prb_p(A=1)$.
+It tends to $p^k$ below $1/2$ and to one above it.
+
+In the numerator of \eqref{update}, let $c$ be the coefficient of
+$A+B$ in an arbitrary predictor. The residual splits into independent
+blocks at each $p$. In the first block condition on all inputs except
+one of the $k$ bits. If the other $k-1$ bits are one and $L=0$, the
+unseen bit passes to $A$ and all other outputs are fixed. Its residual
+coefficient is $1-c$. The second block gives $-1-c$. Their squared
+sum is at least two, so the numerator is at least
+\[
+ 2\int_0^1 p^{k-1}\Prb_p(L=0)\,dp\longrightarrow 2^{1-k}/k.
+\]
+For the denominator use $A+B$ as predictor. The error is $-2AB$,
+giving the upper bound
+\[
+ 4\int_0^1\frac{q_m^2(1-q_m^2)}{p(1-p)}\,dp
+ \longrightarrow
+ 4\int_0^{1/2}\frac{p^{2k}(1-p^{2k})}{p(1-p)}\,dp
+ \le 4\cdot 2^{-2k}/k .
+\]
+Dominated convergence follows from $q_m\le p^k+2p$ near zero and
+$1-q_m\le 2(1-p)$ near one, by the median count bound.
+Thus the limiting lower bound on the increment is $k-1$ bits.
+
+\emph{Large loss.} Compare the median $A$ of $m=2j+1$ sorted bits
+with a fresh bit $B$. Let $H$ be the neighboring threshold at count
+$j$. Predict $A-B$ by $2H-(A+B)$. The squared residual is at most
+$4m/[j(m-j)]$ by integrating the probability of count $j$ divided
+by $p(1-p)$. For the denominator condition on the sorted block.
+With coefficient $c$ on $A+B$, the coefficient of $B$ in the error
+is $1-2A-c$. The squared distance is therefore at least
+$\int_0^1\E_p(1-2A-c)^2\,dp=1+c^2$ for the minimizing predictor,
+since $\int_0^1\E_p A\,dp=1/2$. The ratio tends to zero.
+\end{proof}
+
+\section{A finite variational problem}
+
+Let $\Gamma=\sup_{N:s(N)>0}\vol(N)/s(N)$ over all finite prefixes,
+with $s(N)$ their number of gates. A bound on $\Gamma$ is a statement
+about the cost of preparing a contrast as well as resolving it.
+
+\begin{theorem}\label{entropy}
+For any network using $m$ nonisolated wires,
+\[
+ \vol(N)\le 2s(N)+m\log_2(2\pi/e).
+\]
+In particular $\log_2(3/2)\le\Gamma\le2+2\log_2(2\pi/e)$ and
+$S(n)\ge\Gamma^{-1}n\log_2 n-O(n)$.
+\end{theorem}
+\begin{proof}
+Remove isolated wires. Take independent uniform $[0,1]$ keys $U_i$.
+Let $Z=N(U)$, with the larger key sent to the same output as the bit
+one. Thresholds $\one_{\{Z_i>1-p\}}$ therefore have covariance
+$p(1-p)K_p$. For any absolutely continuous increasing $g$,
+\[
+ \Cov(g(Z))\preceq
+ \left(\int_0^1t(1-t)g'(t)^2\,dt\right) M(N).
+\]
+Indeed write each coordinate as an integral of thresholds, subtract
+its mean and apply weighted Cauchy--Schwarz to every linear combination.
+Choose $g(t)=2\arcsin\sqrt t$. The factor is one and
+$\int_0^1\log g'(t)\,dt=1$. This choice maximizes that integral
+at unit factor by Jensen's inequality.
+
+In nats, the differential entropy of $g(U)$ is $m$ by change of
+variables. Comparators commute with $g$. Specifying the output
+and the $s$ swap bits recovers the input by permutations of Jacobian
+one, hence the differential entropy of $g(Z)$ is at least $m-s\log 2$.
+Gaussian maximal entropy, equivalently nonnegativity of relative
+entropy to the Gaussian with matched moments, now gives
+\[
+ m-s\log 2 \le \tfrac m2\log(2\pi e)
+       +\tfrac12\log\det M(N).
+\]
+Use $m\le2s$, the single comparator, and Theorem~\ref{spectrum}.
+\end{proof}
+
+\paragraph{A resolution into scalar observables.}
+Let $P_j$ be the shifted Legendre polynomials orthonormal on $[0,1]$.
+The same threshold representation gives the identity
+\[
+ M(N)=\sum_{j\ge1}\frac{\Cov(P_j(Z))}{j(j+1)}.
+\]
+In fact $P_j'$ are orthogonal with squared norms $j(j+1)$ under
+weight $t(1-t)$, by the Legendre differential equation and integration
+by parts. They span all polynomials and so are complete in this
+weighted space. Apply Parseval to each linear combination of centered
+thresholds divided by $t(1-t)$. The inner products with $P_j'$ are
+the corresponding centered linear combinations of $P_j(Z)$.
+The expected squared norm is finite by the definition of $M$.
+This identifies what the one-observable entropy proof discards.
+
+\paragraph{The open problem.}
+The threshold $\Gamma<5/7$ would improve the $1.4$ leading
+coefficient of the deferred-output argument in \texttt{split\_price.tex}.
+We do not prove this inequality or
+even assert that it is true. Proposition~\ref{clamp} explains why
+discarding the preparation cost would be fatal. A useful test is to
+seek a prefix with large \emph{average} gain, without imposing any
+sorting condition.
+
+\section{A duality between lower bounds and constructions}\label{dual}
+
+Volume is only one possible measure of a cut. We now characterize
+which rewards for producing blocks of outputs can be paid for locally.
+There is a converse: failure to find consistent prices, in the precise
+sense below, implies a construction violating the proposed bound.
+
+A \emph{type} is a joint law $\mu=(\mu_p)_{0<p<1}$ of a nonempty
+ordered subset of wires of a finite network fed independent
+Bernoulli$(p)$ inputs. Equality means equality for all $p$. There
+are countably many types and each is described by finitely many
+polynomials with integer coefficients. Let $U$ be the single raw bit,
+$\mu\otimes\nu$ the product at each fixed $p$, and $g\mu$ the law
+after a single comparator on two coordinates. Wire relabelings are
+free. For a partition of the coordinates, $\mu|_j$ denotes the
+marginal on part $j$. Parts need not be independent.
+
+\begin{theorem}[Complete local pricing]\label{price}
+For any nonnegative finite reward function $w$ on types and constant
+$c\ge0$, the following statements are equivalent.
+\begin{enumerate}
+\item In every ordinary network, any disjoint family of output blocks
+of types $\mu_1,\ldots,\mu_r$ satisfies $\sum_j w(\mu_j)\le c\,s(N)$.
+Unused outputs are unrestricted.
+\item There is a nonnegative real function $\Phi$ on types, invariant
+under relabeling, with $\Phi(U)=0$, $\Phi\ge w$, and
+\begin{align*}
+ \Phi(\mu\otimes\nu)&=\Phi(\mu)+\Phi(\nu),\\
+ \Phi(\mu)&\ge\sum_j\Phi(\mu|_j),\\
+ \Phi(g\mu)&\le\Phi(\mu)+c .
+\end{align*}
+\end{enumerate}
+\end{theorem}
+\begin{proof}
+To prove the first statement from the second, start with the whole
+independent input, apply the last inequality gate by gate, then
+partition the output and drop unused terms.
+
+Conversely regard types as a formal inventory. A move consumes a
+finite multiset and produces another. Permit the following moves:
+free raw input, free disposal, free relabeling, free assembly of
+independent products, free splitting into marginal parts, and a
+comparator at cost $c$. Finally permit cashing a type $\mu$ for
+reward $w(\mu)$, removing it. Write $a_e$ for the integer inventory
+change and $b_e$ for cost minus reward in move $e$. The inequalities
+$a_e\cdot\Phi\le b_e$ are exactly the stated conditions. Product
+equality follows from assembly and splitting.
+
+If there is no solution, a finite subsystem already fails. Indeed each
+type has a fixed finite preparation from raw inputs, including disposal
+of unused coordinates. Summing its move inequalities gives an upper
+bound $c$ times that preparation's size. Together with nonnegativity
+these bounds put every coordinate in a compact interval. Any finite
+collection of bounds is implied by finitely many of the original
+inequalities. The finite intersection property on the product of the
+intervals now gives the assertion.
+
+Finite linear separation (Farkas' lemma) gives nonnegative multipliers
+with $\sum_e m_e a_e=0$ and $\sum_e m_e b_e<0$. These can be
+chosen integral: on the positive support the kernel of the integer
+matrix has a rational basis, so approximate within the strict
+inequalities and clear denominators. This argument allows real rewards.
+
+Order this finite multiset of moves arbitrarily. Prepare an initial
+stock covering the largest deficit of each type in any prefix of this
+order. It is finite and obtainable at finite cost. All available
+blocks are treated as independent, and splitting explicitly requests
+the product of the marginals. One pass returns the initial inventory
+and has strictly positive net reward. Repeat enough times to cover
+the preparation cost strictly. Retain all cashed blocks as separately
+marked outputs. Disposed wires can also be retained without using them.
+
+To compile the formal calculation, use the replica construction after
+Corollary~\ref{borrow}. At every split use a new replica coordinate
+with as many values as the number of parts. Before that step, the
+replicas varying on the new coordinate have disjoint input dependencies.
+After cyclic routing, each replica separately has the required product
+law on its live inventory. Dependencies across replicas are harmless
+because the next split uses a fresh coordinate. All routings are fixed,
+and no physical wire is copied. The same schedule works for every
+$p$. The total gate cost and total marked reward are multiplied by
+the same replica count. This contradicts the first statement.
+\end{proof}
+
+\paragraph{Exact circuits and open outputs.}
+Call a type \emph{closed} if its count has mean $bp$ and variance
+$bp(1-p)$ for its width $b$ at every bias. By Corollary~\ref{borrow}
+it is produced on exactly $b$ raw wires without assistance. Let
+$d(\mu)$ be the minimum cost of doing so, measured in gates. There
+exists a \emph{single} price function with $c=1$ such that
+\[
+ \Phi(\mu)=d(\mu)\quad\text{for every closed type},\qquad
+ \Phi(\nu)\ge\vol(\nu)/\Gamma\quad\text{for every type}.
+\]
+Here $M(\nu)$ is the corresponding principal submatrix of $M$,
+so $0\prec M(\nu)\preceq I$. To see this, reward closed types by
+$d$ and the others by $\vol/\Gamma$. Closed blocks isolate their
+circuits. On the remaining circuit the sum of the volumes of disjoint
+blocks is at most the whole volume by the block determinant inequality
+(take Schur complements). Thus the first statement of
+Theorem~\ref{price} holds. Preparation gives the matching upper bound
+on each closed price. In particular the price of the sorted law at
+every width is precisely $S(b)$, by full support and thresholding.
+This is an existence result, not a way to evaluate those prices cheaply.
+
+For a finite list of target types $\mathcal T$, let $d_r$ be the
+fewest gates producing $r$ copies of the list on disjoint blocks,
+allowing unused wires and arbitrary dependence \emph{between} blocks.
+The same proof gives the operational formula
+\[
+ \lim_{r\to\infty} d_r/r
+ =\max_{\Phi}\sum_{\mu\in\mathcal T}\Phi(\mu),
+\]
+where multiplicities count and the maximum uses the three price
+rules with $c=1$ and zero raw price. Indeed $d_r$ is subadditive
+by parallel composition. Replace all cashing moves by a single move
+consuming the list for $\inf_r d_r/r$. A profitable cycle would
+contradict that infimum after replication. The converse follows by
+telescoping. The ability to price all closed types sharply at once
+fails for open types: producing either the AND or the OR law of two
+bits costs one gate per copy even in the limit, whereas the two
+together cost one. Indeed every such output has a last gate. If two
+targets of the same type share a last gate they are ordered and
+equally distributed, hence identical on every input. Two wires cannot
+be identical since they turn on at different steps of a maximal chain.
+
+\paragraph{A local formulation of the volume question.}
+For a proposed constant $c$, the inequality $\Gamma\le c$ holds
+exactly when there exists a price with the three rules and
+$\Phi\ge\vol$. Necessity uses the block determinant inequality again.
+Thus the large increments of Proposition~\ref{clamp} must be paid by
+the nonnegative difference $\Phi-\vol$ accumulated before the gate.
+The theorem specifies the full class of corrections to search over.
+Failure of a chosen formula for $\Phi$ alone says nothing about
+$\Gamma$. Infeasibility of even one finite system of the actual price
+constraints, however, yields a finite network beating $c$.
+
+\section{The same duality with the direction reversed}
+
+One can charge for information produced or for uncertainty removed.
+The distinction changes the sign of the splitting inequality. It
+also changes whether correlations are themselves part of the target.
+
+For production, consider independent uniform continuous keys as in
+\texttt{kernel\_information.tex}. The one-wire CDF of a type is
+determined by its mean response on bits, by thresholding (reflect the
+key if needed). Let $I_i$ be the relative entropy in bits of that
+one-wire law against uniform measure. These quantities are finite
+since the CDFs are polynomials. Take the additive reward
+$w(\mu)=\sum_i I_i$. The least $c$ allowed by Theorem~\ref{price}
+is precisely $\sup_N \sum_i I_i/s(N)$ on nonempty networks, the
+reciprocal of the information price in that note. Thus one may
+equivalently optimize over local joint-law prices. Forgetting the
+dependence between wires can lower the price of a block.
+
+For removal, fix a finite ordered alphabet of size $k$ and a source
+law $P$. Now types are joint laws of output subsets under independent
+$P$ inputs. Let $L(P)$ be the limit, as $\eps$ decreases to zero, of
+the infimum expected unequal comparisons per input for networks with
+mean individual output entropy at most $\eps$. Width is unrestricted.
+For a one-wire law $Q$ define
+\[
+ W(Q)=4\sum_{j=1}^{k-1}\sqrt{p_j(1-p_j)},\qquad
+ p_j=Q(\{1,\ldots,j\}).
+\]
+Extend $W$ by summing over the individual marginals of a block.
+
+\begin{theorem}[Complete prices for purification]\label{purify}
+$L(P)$ is the maximum of $\Psi(P)$ over real prices on reachable
+types, invariant under relabeling, with
+\begin{align*}
+ \Psi(\mu)&\le W(\mu),&
+ \Psi(\mu\otimes\nu)&=\Psi(\mu)+\Psi(\nu),\\
+ \Psi(\mu)&\le\sum_j\Psi(\mu|_j),&
+ \Psi(\mu)&\le\Prb_\mu(X_a\ne X_b)+\Psi(g_{ab}\mu).
+\end{align*}
+No nonnegativity constraint is needed.
+\end{theorem}
+\begin{proof}
+First, $L(P)$ equals the infimum of expected cost \emph{plus} terminal
+$W$ per input over finite networks. Vanishing mean entropy implies
+vanishing mean $W$ by compactness, since both are continuous and vanish
+on the same one-wire laws. Conversely each terminal wire can be
+purified in parallel across independent copies of the network at
+additional cost at most its $W$. Compare two independent copies
+of each law, then repeat on like outputs along fresh dimensions of a
+binary array. At a threshold $p$ the two new probabilities are
+$p^2,2p-p^2$. Writing $f(p)=\sqrt{p(1-p)}$, direct squaring gives
+\[
+ \tfrac12\big(f(p^2)+f(2p-p^2)\big)\le\tfrac{\sqrt3}2 f(p).
+\]
+The cost per wire is bounded by the sum of $p(1-p)$ over thresholds,
+each at most $f(p)/2$. The drop in $W$ pays this cost and its mean
+tends to zero geometrically. Compactness gives vanishing mean entropy.
+
+Telescoping therefore proves $\Psi(P)\le L(P)$. For equality repeat
+the inventory proof with price $-\Psi$. A raw input now costs
+$-L(P)$, a gate costs its probability of inequality, and retirement
+of a block costs $W$ of that block. Retirement is the only way to
+remove wires. The resulting move inequalities are precisely the
+ones stated together with $\Psi(P)\ge L(P)$. The retirement bounds
+and finite preparation bounds again give compact intervals. A
+profitable cycle can be compiled exactly as before. At the end
+retire the fixed initial inventory as well, whose charge is bounded
+independently of the number of cycles. Each retired wire is physically
+retained as an output. After enough cycles the compiled finite network
+has expected cost plus terminal $W$ per input strictly below $L(P)$,
+a contradiction.
+\end{proof}
+
+The binary experiment in \texttt{butterfly\_price.tex} takes $P$
+to be a fair coin. The stronger adversarial
+result in \texttt{split\_price.tex} changes the source itself
+according to the network. Theorem~\ref{purify} makes no assertion
+that a fixed independent source attains that adversarial price.
+
+\paragraph{Reproduction.}
+The accompanying \texttt{anc/covariance\_geometry.py} checks the
+matrix identities, the sharp gap and scalar reconstruction in exact
+rational arithmetic on small networks. These finite checks are
+diagnostic. The theorems above use no computer verification.
+\end{document}

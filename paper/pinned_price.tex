@@ -1,0 +1,447 @@
+\pdfoutput=1
+\documentclass[11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage{mathpazo,microtype,amsmath,amssymb,amsthm,booktabs}
+\usepackage[a4paper,textwidth=6.5in,vmargin=0.96in]{geometry}
+\usepackage[colorlinks=true,urlcolor=blue,linkcolor=blue]{hyperref}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}{Lemma}
+\newcommand{\E}{\mathbb E}
+\newcommand{\Var}{\operatorname{Var}}
+\newcommand{\eps}{\varepsilon}
+\title{Pinning a monotone adversary gives a $1.38\,n\log_2 n$\\ lower bound for sorting networks}
+\author{SortForge research note \quad$\cdot$\quad Draft for review}
+\date{}
+\begin{document}
+\maketitle
+\begin{abstract}
+We give a computer-assisted lower bound for the size of arbitrary sorting
+networks. The adversary can choose an input bit by copying an intermediate
+wire with positive probability. This preserves association but can make
+the number of ones fluctuate on the scale of the entire network.
+We show that every such monotone experiment admits a small change of
+product law and a sparse set of fixed random choices that restore
+concentration. This lets us defer the choice of several inputs until their
+first contact with the rest of the computation. A finite integer check
+closes the argument with 96 directed trees on at most 17 vertices.
+We also bound the best possible constant for this release rule by
+$1.381417$ using a balanced tournament of minima.
+The proof has not been formalized in a proof assistant.
+\end{abstract}
+
+\begin{theorem}\label{main}
+If $S(n)$ is the least number of binary comparators in a fixed network
+sorting all $n$-tuples, then
+\[
+ S(n)\ \ge\ 1.38\, n\log_2 n-O(n).
+\]
+There is no depth, layering, or uniformity restriction.
+\end{theorem}
+
+\section{A reduction to one hard binary input}
+
+Write $C(N,x)$ for the number of comparisons of unequal bits in a run
+of a network $N$ on $x$. We will show that every sufficiently wide
+sorter has some binary input with $C(N,x)\ge 1.38\,n$. The threshold
+on the width is uniform over all networks. No balance condition is needed
+on that input.
+
+We use the collision method of
+\href{https://research.engineering.nyu.edu/~suel/papers/size.pdf}{Kahal\'e,
+Leighton, Ma, Plaxton, Suel and Szemer\'edi} and the prefix reduction
+in the SortForge note
+\texttt{sorting\_lb.tex}. Start with $n$ empty labels and assign their
+bits from most to least significant, for $m=\lfloor\log_2 n\rfloor$
+rounds. For fixed preceding prefixes, comparisons between different
+prefixes are fixed routings. Comparisons within one prefix form a sorter
+on its group after contraction of the routings and relabeling of outputs.
+Indeed, truncation commutes with min and max, and the original network
+must sort every choice of the next bits. Choose a hard input in each
+group of width at least the threshold $n_0$. At round $j+1$ at most
+$2^j n_0$ inputs are lost to smaller groups. A comparison is charged
+only at the first differing bit, so the total is at least
+\[
+ 1.38\sum_{j=0}^{m-1}(n-2^j n_0)
+ \ \ge\ 1.38\,n\log_2 n-1.38(1+n_0)n.
+\]
+This explains why an arbitrarily small \emph{strict} surplus in the
+finite certificate suffices. The resulting linear correction is large.
+
+\section{Pinning restores concentration}
+
+We prove the probabilistic tool separately. A seed is a random variable
+on a finite totally ordered set. All seeds below are independent.
+Their alphabets and laws may differ. The following argument uses the
+low-degree Fourier method behind the Kahn--Kalai--Linial inequality.
+We give all estimates needed here.
+
+\begin{lemma}\label{pin}
+Let $f$ be any increasing $[0,1]$-valued function of at most $n$
+seeds, all atom probabilities at least a fixed $\gamma>0$.
+One can move the same amount $t=o(1)$ of probability from the smallest
+to the largest atom of each seed, then fix at most $\sqrt n$ seeds at
+their largest values, so that $\Var f=o(1)$. Both estimates are uniform
+in $f$.
+\end{lemma}
+\begin{proof}
+Discard singleton alphabets. Take $\eps=(\log n)^{-1/3}<\gamma/2$
+for large $n$. For a subset $A$ write $f_A$ for the restriction fixing
+its coordinates at their largest values. With the common mass shift
+$t\in[0,\eps]$, consider
+\[
+ F(t)=\max_A\left(\E_t f_A-|A|/\sqrt n\right).
+\]
+This is an increasing maximum of finitely many polynomials with values
+in $[0,1]$. At some interior differentiability point $F'(t)\le 1/\eps$.
+Fix any maximizing $A$ there. Its size is at most $\sqrt n$, and
+its polynomial has the same derivative as $F$. Put $g=f_A$.
+For each remaining coordinate let $I_i$ be the expected difference
+between $g$ with that coordinate at its largest and smallest values.
+Product differentiation and optimality against $A\cup\{i\}$ give
+\[
+ \sum_i I_i=F'(t)\le 1/\eps,\qquad
+ (\gamma/2)I_i\le \E_t f_{A\cup\{i\}}-\E_t f_A\le n^{-1/2}.
+\]
+The first inequality on the right uses the mass at the smallest atom
+and monotonicity. The set $A$ is chosen before sampling.
+
+For completeness let $E_i$ average out coordinate $i$, $D_i=1-E_i$,
+and $T_\rho=\prod_i(E_i+\rho D_i)$. For some fixed $\rho>0$ depending
+only on $\gamma$, $\|T_\rho u\|_4\le\|u\|_2$. In one coordinate write
+$u=a+b$ with $a$ constant, $\E b=0$, $\|b\|_2=s$.
+Then $\|b\|_\infty\le Ls$ for $L=\sqrt{2/\gamma}$. Expanding and using
+$2|a|s\le a^2+s^2$ gives
+\[
+ \E(a+\rho b)^4\le a^4+(6\rho^2+2L\rho^3)a^2s^2+
+ (2L\rho^3+L^2\rho^4)s^4\le(a^2+s^2)^2
+\]
+for $\rho=1/(4L)$. Tensorization follows by applying the estimate
+in one factor, interchanging $L^4_y L^2_x$ with the larger
+$L^2_x L^4_y$ norm by Minkowski, and applying it in the other factor.
+Self-adjointness gives $\|T_\rho u\|_2\le\|u\|_{4/3}$.
+
+Expand $g=\sum_S g_S$ by distributing $\prod_i(E_i+D_i)$, with $D_i$
+chosen exactly on $S$. The terms are orthogonal, and $T_\rho$ multiplies
+them by $\rho^{|S|}$. Monotonicity makes the conditional range in
+coordinate $i$ exactly the difference between the two extreme settings.
+This range has mean $I_i$ and lies between $|D_i g|$ and one.
+Thus $\E|D_i g|^r\le I_i$ for $r\ge1$.
+For every positive integer $d$,
+\begin{align*}
+ \Var g
+ &\le \rho^{-2d}\sum_i\|T_\rho D_i g\|_2^2
+          +\frac1d\sum_i\|D_i g\|_2^2\\
+ &\le \left(\rho^{-2d}\sqrt{\max_i I_i}+1/d\right)\sum_i I_i.
+\end{align*}
+The first term covers nonempty sets of size at most $d$ and the
+second covers larger sets. Take $d=\lfloor\log n/(16\log(1/\rho))\rfloor$.
+Both terms tend to zero. With no remaining coordinates the conclusion
+is immediate.
+\end{proof}
+
+\section{A local rule for choosing inputs}
+
+We use a nonnegative concave symmetric polygon $h$ with $h(0)=0$,
+Lipschitz constant at most 64, and
+\begin{equation}\label{gate}
+ h(p)+h(q)\le p+q-2r+h(r)+h(p+q-r),
+ \qquad pq\le r\le\min(p,q).
+\end{equation}
+We describe its exact verification below. A wire already assigned to
+the \emph{pool} carries credit $h(p)$, where $p$ is its probability
+of being one. Each pool bit is an increasing function of independent
+seeds. Thus two pool bits have joint success probability $r\ge pq$.
+Indeed two increasing functions of one seed have nonnegative covariance
+by taking an independent copy and multiplying the two differences.
+Conditioning on one coordinate and using total covariance gives the
+general statement by induction. Equation~\eqref{gate} says that expected
+unequal comparisons plus pool credit cannot decrease at a pool gate.
+
+The point of Lemma~\ref{pin} can already be seen in a simpler strategy.
+Mark untouched inputs as fresh. At a fresh--fresh gate choose the two
+bits $00,01,11$ with probabilities $x,1-2x,x$, respectively. Its
+payment per input, including new pool credit, is $1/2-x+h(x)$.
+At a fresh--pool gate with pool bit $Y$, choose the fresh bit to be
+$0,Y,1$ with equal probabilities using a new ordered seed. If
+$\Pr(Y=1)=p$, the net payment for the fresh bit is
+\[
+ 1/3+h(2p/3)+h(2(1-p)/3)-h(p).
+\]
+For $x=6103/16384$ a separate polygon with Lipschitz bound 80
+gives payments above $1.330793$ and $1.38247$ respectively,
+checked by \texttt{anc/pinned\_price.py}. Only this example uses that
+polygon. The tree argument below uses the bound 64.
+Copying $Y$ can create long-range dependence. Lemma~\ref{pin} applies
+to the normalized number of input ones because every input produced
+by these rules is increasing in the seeds. We now improve the first
+payment by deferring the assignment of fresh pairs.
+
+\section{Pending trees}
+
+Scan a topological ordering of the gates. Outside the pool maintain
+disjoint components, initially singleton inputs. A pending component
+is a directed tree $T$ on its input tokens, each token occupying one
+current wire. An edge $u\to v$ records a past comparison with the
+promise $X_u\le X_v$. We routed $u$ to the smaller output and $v$
+to the larger. This is a fixed routing even on ties. The bits $X_u$
+will only be chosen when the component enters the pool. Define
+\[
+ d_j=\operatorname{indeg}(j)-\operatorname{outdeg}(j).
+\]
+For any eventual ordered assignment, the number of unequal comparisons
+on the recorded edges is exactly $\sum_j d_j X_j$. When two tokens
+are already comparable by reachability, route in the forced order and
+ignore the nonnegative payment. We never discard an order constraint
+that a later assignment must obey.
+
+For example, after comparing two disjoint pairs, a comparison of their
+smaller outputs can create the edges $0\to1$, $2\to3$, $0\to2$.
+The coefficients are $(-2,1,0,1)$. With ordered marginal probabilities
+$(0.259,0.628,0.500,0.628)$ the per-input payment is about $1.3612$.
+It is advantageous to keep this component pending.
+
+Set $V=1.3800000001$. The entire strategy is specified by the following
+finite tests. A tree can be relabeled or have all arrows reversed,
+the latter by complementing all bits and reversing the seed order.
+
+\paragraph{Contact between pending tokens.}
+For two distinct components take their disjoint union. For an internal
+incomparable pair keep its component. Try both orientations of the
+new edge. Each option updates the two coefficients by $-1,+1$.
+For at least one option we must either obtain another allowed pending
+tree (only for distinct components), or find numbers $z_j\in[0,1]$
+ordered along every edge, including the new edge, satisfying
+\begin{equation}\label{close}
+ \sum_j(d_j z_j+h(z_j))\ \ge\ V|T|.
+\end{equation}
+Here $|T|$ counts vertices of the whole graph being released. Assign
+$X_j$ by thresholding one common uniform seed so that the bits are
+increasing in it with probabilities $z_j$. This realizes all promises.
+All the tokens then enter the pool. In the internal case the graph
+used for payment can have an undirected cycle, and is never retained.
+
+\paragraph{Contact with the pool.}
+Suppose token $i$ meets a pool bit $Y$ of marginal $p$. Find two
+vectors $a\le b$ in $[0,1]^T$, each ordered along the edges. Conditional
+on $Y=0$ use the common seed with probabilities $a_j$, and conditional
+on $Y=1$ use $b_j$. The same increasing threshold convention makes
+every new bit increasing in both arguments. Put $z=(1-p)a+pb$.
+The expected net payment, including the comparison with $Y$, must satisfy
+\begin{align}
+ \sum_j d_j z_j + (1-p)a_i+p(1-b_i)
+  +\sum_{j\ne i}h(z_j) \hspace{35mm}&\notag\\[-2mm]
+  {}+h(pb_i)+h(p+(1-p)a_i)-h(p)&\ \ge\ V|T|. \label{pool}
+\end{align}
+The outputs of the contact have probabilities $pb_i$ and $p+(1-p)a_i$.
+The vectors work simultaneously for \emph{all} $p$, which is essential
+when earlier seed laws are changed. For the reversed tree use
+$(1-b,1-a)$ and substitute $1-p$.
+
+\paragraph{Why deferred assignment is causal.}
+All decisions about routing, release times, and the two threshold vectors
+are made from the wiring alone. Before release, a component has never
+interacted with a pool wire or with any input outside its current set.
+Thus the pool bit at release is determined by earlier seeds. Assigning
+the component retroactively satisfies every recorded comparison and
+every ignored comparable contact. Induction in release order constructs
+one actual input vector whose ordinary execution realizes the accounting.
+No seed is reused across releases. A pending component at the end would
+have had no gate with its complement. For $n>17$ this is impossible
+because a sorting network is connected. Indeed the output carrying the
+minimum must be reachable from every input.
+
+\section{The finite certificate}
+
+Run \texttt{python3 -O anc/tree\_price.py --audit} from the paper directory.
+The checker uses integer arithmetic and explicit exceptions. It generates
+the polygon by calling \texttt{butterfly\_price.py} with parameters
+$(7,30,110)$. Only the resulting inequalities matter. We recall the
+verification to make the numerical dependencies explicit.
+
+The unscaled polygon $P$ has knots $x_k/D$ and heights $y_k/Y$.
+The checker verifies endpoint values, symmetry, increasing knots and
+nonincreasing slopes. It uses $h=P/(1+\eta)$ with
+$\eta=62545530/10^{13}$. At every knot pair it certifies
+\[
+ P(p)+P(q)\le (1+\eta)(p+q-2pq)
+ +P(pq)+P(p+q-pq)-\tfrac12(p-q)^2.
+\]
+The slack is separately concave on each input cell, hence its minimum
+is attained at a corner. To cover many knot pairs at once the checker
+upper bounds input values by supporting lines, lower bounds output
+values by chords, and checks the four corners of the resulting rectangle
+at $\eta=0$. Failed boxes are subdivided down to single pairs where the
+required $\eta$ is rounded up. Symmetry allows $p\le q$ and $p+q\le1$.
+After division and omission of the squared term this gives
+\eqref{gate} at $r=pq$. At $r=\min(p,q)$ it is immediate, and the
+right side is concave in $r$. The first slope bounds the Lipschitz
+constant. See \texttt{butterfly\_price.tex} for the polygon construction.
+The audit additionally checks the loss without pruning, on all
+$2883^2$ ordered knot pairs. The upper estimate for the infinite
+butterfly cost is used only in the final section.
+
+The tree checker starts with the singleton. For each newly listed tree
+it checks every internal incomparable pair, then every pair of vertices
+across that tree and each tree up to and including itself, in both
+relative orientations. If neither orientation pays, it retains one
+joined tree, reusing an existing type when possible. A rooted tree code
+consists of the coefficient and the sorted list of signed child codes.
+Equality gives a directed isomorphism by induction. Minimizing over roots
+and simultaneous reversal therefore makes reuse sound. The loop ends
+only when every listed type is processed. For each possible pool contact
+it then finds and checks one pair $a,b$.
+
+All probabilities proposed in these tests are multiples of $1/1000$.
+For \eqref{close} the checker starts from a lookup by coefficient and
+merges violating levels until every edge is ordered. For \eqref{pool}
+it tries a short list of pairs and checks order explicitly. On each
+knot interval of $p$ the left hand side of \eqref{pool} is concave,
+since $-h(p)$ is affine there. It suffices to check every knot.
+Positive potential terms are rounded down and subtracted terms up
+in units of $10^{-10}$. The linear payment is rounded down as well.
+The choice heuristics require no optimality claim.
+\begin{center}
+\begin{tabular}{lr}
+\toprule
+Polygon knots & 2,883\\
+Pending types up to reversal & 96\\
+Maximum pending size & 17\\
+Internal incomparable and intercomponent contacts tested & 974,350\\
+Pool contacts tested & 980\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{Independent replay of the tree inequalities.}
+From \texttt{anc/}, run \texttt{python3 tree\_price.py --export trees.json}
+and then \texttt{python3 replay\_tree.py trees.json}. Only the trees and
+the proposed pool thresholds pass between the two programs. The replay
+uses the same certified polygon, summing payments in a common integer
+denominator. It counts disagreements on each edge directly. Cutting
+every tree at each edge, in both global orientations, lists all allowed
+joins as pairs of rooted trees.
+
+For a contact between tokens $i,j$ use one common seed. Its expected
+payment from that gate is $|z_i-z_j|$. The outgoing probabilities are a
+permutation of the two incoming probabilities. Consequently, to optimize
+the whole release one may maximize separately with the extra linear
+term $z_i-z_j$ or $z_j-z_i$, then take the larger value. For each sign,
+root each tree and tabulate the best subtree payment for each of the
+1001 possible root thresholds. Each child contributes the best of its
+tabulated values plus the absolute difference from the parent, over
+thresholds satisfying their arrow. This recurrence is exact by induction
+because subtrees have no other connecting edges. It also handles internal
+contacts by placing both linear terms on the same tree.
+
+The replay checks 3,296 internal incomparable pairs and 980 pool contacts.
+Among 1,827 distinct rooted types it pays 1,669,558 unordered pairs
+including repetitions and keeps 320 pending, all present in the cut list.
+Every release under this policy pays at least $1.380002128930$ per input.
+This sharper margin is optional for Theorem~\ref{main}.
+
+\section{From the certificate to the theorem}
+
+Use independent uniform seeds on $\{1,\ldots,1000\}$, assigning a
+bit of probability $z$ by the rule $U>1000(1-z)$. There are at most
+$n$ releases. Each input bit is increasing in these seeds. Apply
+Lemma~\ref{pin} to $f=K/n$, where $K$ counts input ones. Keep the
+same threshold maps under the modified law. All order promises and
+association statements still hold.
+
+At any unpinned release condition only on the incident pool bit if
+present. Its actual marginal $p$ can be arbitrary. The independent
+new seed has changed by total variation $t$, so each new output
+probability and each recorded disagreement probability changes by
+at most $t$ compared with the calculation at this very $p$.
+There are at most 34 new tokens, at most 34 counted gates per release
+and at most 35 output terms. Thus the loss per unpinned release is
+at most $(34+35\cdot64)t$. At a pinned release the same estimate
+holds with 1 in place of $t$. Earlier pool wires outside the contact
+are unchanged by the release. All pool--pool gates still satisfy
+\eqref{gate} exactly, regardless of how many there are.
+Summing the payments gives
+\[
+ \E C(N,X)+\sum_{\text{outputs }j}h(p_j)
+ \ \ge\ Vn-(34+35\cdot64)(nt+\sqrt n).
+\]
+For two independent runs the sorted outputs differ in exactly
+$|K-K'|$ positions. Since $h(p)\le64\min(p,1-p)\le128p(1-p)$,
+\[
+ \sum_j h(p_j)\le64\,\E|K-K'|
+ \le64\sqrt{2\Var K}=o(n).
+\]
+Uniformly in the network, some input therefore achieves at least
+$(V-o(1))n$ unequal comparisons. Since $V>1.38$, the prefix reduction
+proves Theorem~\ref{main}. Using the replay policy and its strict
+margin over $1.380002$ gives the slightly stronger
+$S(n)\ge 1.380002\,n\log_2 n-O(n)$ by the same argument.
+
+\section{How far can larger trees go?}
+
+Consider any strategy starting from pending singletons, joining pending
+components at their first contact, and compelled to release a whole
+component before its size exceeds some fixed bound. On release with
+no prior pool contact it must pay $V$ per input from the expected
+number of unequal comparisons inside that component plus the sum of
+a single marginal potential $h$ at its outputs. Allow any joint input
+law at release. Assume $h$ is continuous, vanishes at the endpoints
+and satisfies \eqref{gate} at $r=pq$.
+
+\begin{theorem}
+Every such strategy valid for arbitrary sorting networks has
+$V<1.381417$.
+\end{theorem}
+\begin{proof}
+Begin with a complete balanced knockout tournament on a sufficiently
+large power of two, advancing the smaller output of each match. Append
+any full sorter. At the first release the component is a full tournament
+of height $k$, possibly zero. A release must occur by the end of the
+tournament because of the size bound.
+
+Write $R$ for the final minimum and $B_{j,\ell}$ for the larger outputs
+in round $j$, counted from the leaves. On \emph{every} binary input,
+the number of unequal comparisons inside the tournament equals
+\[
+ -k R+\sum_{j=1}^k(2-j)\sum_{\ell=1}^{2^{k-j}} B_{j,\ell}.
+\]
+Indeed, at the last match the previous two minima sum to $R+B_{k,1}$.
+Their combined coefficient was $-(k-1)$ and the new match adds
+$B_{k,1}-R$, proving the identity by induction.
+
+Define $G(d)=\max_{0\le p\le1}\{h(p)+d(p-1/2)\}$. The coefficients
+in the identity sum to zero. Optimizing each output separately gives
+\[
+ V\le B_k=2^{-k}G(-k)+\sum_{j=1}^k 2^{-j}G(2-j).
+\]
+Since $G$ is convex, $B_{k+1}-B_k$ is $2^{-k-1}$ times its
+second difference at $-k$, hence nonnegative. Taking the limit gives
+the bound $\sum_{j\ge1}2^{-j}G(2-j)$.
+
+For the numerical enclosure, set $v(p)=p(1-p)$ and
+$Tf(p)=(f(p^2)+f(2p-p^2))/2$. The gate inequality implies
+$h\le v+Th$. For $W=\sqrt v$, direct squaring gives
+$TW\le(\sqrt3/2)W$. Consequently $T^m h\to0$ by continuity at the
+endpoints, bounding $|h|$ by an arbitrarily small constant plus a
+multiple of $W$. Thus $h\le\sum_{m\ge0}T^m v$.
+The residual certificate of \texttt{butterfly\_price.tex} with parameters
+$(9,48,150)$ gives $v+TP-P\le\delta W$ for
+$\delta=22561854/10^{13}$. Summing the residual shows
+$h\le P+8\delta W\le P+4\delta$.
+
+For the symmetric polygon $P$, its corresponding $G_P$ is even and
+its maximum defining each value occurs at a knot. The script
+\texttt{anc/tournament\_cap.py} verifies
+\[
+ \sum_{j=1}^{24}2^{-j}G_P(|2-j|)
+ + 2^{-24}\big(G_P(0)+12\big)+4\delta
+ \ \le\ 1.381416535709.
+\]
+The tail uses $G_P(d)\le G_P(0)+|d|/2$ and the conditional mean
+$\E[j-2\mid j>24]=24$ under weights $2^{-j}$.
+\end{proof}
+
+This ceiling concerns the first release rule. It places no upper bound
+on the true sorting constant. A way past it would be to retain credit
+for dependencies between the tournament outputs after a release,
+or to let different components share a payment.
+\end{document}

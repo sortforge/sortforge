@@ -1,0 +1,280 @@
+\documentclass[11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage{mathpazo,microtype,amsmath,amssymb,amsthm,booktabs}
+\usepackage[a4paper,textwidth=6.5in,vmargin=0.93in]{geometry}
+\usepackage[colorlinks=true,urlcolor=blue,linkcolor=blue]{hyperref}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newcommand{\lgc}[1]{\lceil\log_2 #1\rceil}
+\newcommand{\PP}{P(2,n)}
+\title{The first failure of the two-value formula\\
+\large A 93-input counterexample and a tree bound for sorting networks}
+\author{SortForge research draft}
+\date{}
+\begin{document}
+\maketitle
+\begin{abstract}
+We give a 183-comparator network on 93 inputs that delivers the two
+largest keys to specified outputs. Together those keys encounter at
+most 15 comparators. Van Voorhis's proposed lower bound gives 16.
+We prove that 93 is the first counterexample and the only one through
+512 inputs. The proof uses a localized Kraft inequality and a small
+integer dynamic program. As consequences for the size of full sorting
+networks we obtain $S(48)\ge252$, $S(63)\ge358$ and $S(64)\ge364$.
+The exact two-value results are independent of any previous sorting
+size computations. The bounds for full sorting use Tomar's results
+at 19 and 20 inputs.
+\end{abstract}
+
+\section{The claim and its failure}
+Let $P(2,n)$ be the minimum, over comparator networks delivering the
+maximum and second maximum to two prescribed distinct outputs in order,
+of the worst number of comparators touched by either value. Count a
+meeting just once. Take keys distinct. The path pair depends only on
+the ordered positions of these two keys. Appending a sorter on the
+other outputs changes no such path.
+
+For a full binary tree $B$ with $n$ leaves, each branch $v$ of depth
+$d_v$ has child heights $l_v,r_v$. Heights and depths count edges.
+Put
+\[
+ f(B)=\sum_{v}2^{d_v+1+l_v+r_v},\qquad F(n)=\min_B f(B).
+\]
+Van Voorhis~\cite{vv} proposed $\PP\ge\lgc{F(n)}$.
+Mericanii~\cite{audit} identified a gap in its proof.
+Tomar~\cite{tomar} established equality for $3\le n\le32$.
+We use his formulation of the problem, including the distinction
+between a merge and a pass-through in the maximum tree.
+
+\begin{theorem}
+For $2\le n\le512$, the value of $\PP$ is $\lgc{F(n)}$ except at
+$n=93$, where $F(93)=32832$ and $P(2,93)=15$.
+\end{theorem}
+
+For completeness, the usual upper bound follows by running the
+maximum tournament $B$, then finding the largest among all its low
+outputs. The runner-up first loses at some branch $v$. The number of
+comparators touched through that meeting, including the maximum's
+remaining path, is at most $a_v=d_v+1+l_v+r_v$. At budget $L$ one
+can afford $L-a_v$ additional comparisons on that low output.
+If $f(B)\le2^L$ these depths satisfy Kraft's inequality, so a second
+tournament with depths at most the specified values exists. This also
+follows from a bottom-up construction that repeatedly combines the two smallest
+current exponents $a,b$ into $1+\max(a,b)$.
+
+\paragraph{The exceptional network.}
+Use leaves numbered 0 through 92, putting the larger value on the
+higher-numbered wire. Give an internal node the consecutive leaves of
+its two children, left first. Split $93=32+61$, $61=29+32$,
+$29=13+16$ and $13=5+8$. Use perfect trees on the powers of two.
+In the thirteen-leaf block, do the following.
+\begin{enumerate}
+\item Build the eight-leaf tournament first, retaining the low output
+of the root comparator of its right four-leaf child (wire 42).
+\item Compare this wire with the singleton (wire 32) of the five-leaf
+side. Deliver the high output to the five-leaf tournament against
+the winner of the other four leaves. Discard the low output of the
+singleton comparison from further consideration.
+\item Finish the maximum tournament. Its low outputs, except for
+the borrowed one and the discarded one, are the 91 candidates for
+the runner-up.
+\end{enumerate}
+The discarded value has at least two larger keys. In the case where
+the borrowed value is second largest, it wins against the singleton
+and against the four-leaf winner and loses to the maximum at the
+thirteen-leaf root. Thus the low output of that root also handles
+the borrowed source.
+
+For the other branch outputs take exponents $a_v$ as before, counting
+the singleton comparison as a unary node in the tree. The exceptional
+path has three comparisons through its first loss, two extra
+comparisons on the five-leaf side, one more on the eight-leaf side,
+the thirteen-leaf meeting and three higher ancestors, for ten in all.
+The exponent at the thirteen-leaf root is also ten. The tree with
+$5=1+4$ and no unary node has sum $32896$ before the modification
+if one counts the borrowed source separately with its original weight
+and uses the five-leaf contribution $40$.
+Adding the unary node raises the five-leaf contribution to $48$,
+and removing the borrowed source saves $256$ in global units.
+The resulting Kraft sum in integer units is $32768$.
+The ancillary program computes the sum directly and pairs the two
+smallest exponents repeatedly, breaking ties by wire number.
+
+A separate, simpler verification reads off the actual gates. Feed
+2 and 1 on each ordered pair of distinct inputs and 0 elsewhere.
+At each comparator count one if either incident value is positive,
+then compare and exchange. The terminal pair on wires 91 and 92
+is always $(1,2)$. There are 176 runs of cost 14 and 8380 of cost
+15, accounting for $93\cdot92$ runs. This verification alone suffices
+for the counterexample once $F(93)$ is computed.
+
+\section{Localized Kraft inequalities}
+Color a wire red when it can carry the maximum, and blue otherwise.
+Inputs are red. A comparator with two red inputs is a branch.
+A comparator with one red input is a pass. In either case only the
+high output is red. Tracing the maximum backwards from its output
+gives a tree with binary branches and unary passes. Depths and
+heights henceforth count both kinds of vertices. If the total budget
+is $L$, its height is at most $H=L-\lgc{(n-1)}$. Indeed fix the
+maximum at a deepest input and delete its entire path. The other
+$n-1$ inputs must still deliver their maximum, so some remaining
+path has length at least $\lgc{(n-1)}$.
+
+After a first meeting at branch $v$, the runner-up leaves on its low
+output. Its future path is determined because the maximum follows the
+ancestors of $v$. Write $\tau_v$ for the number of further comparisons
+on this path away from the maximum. Set $x_v=2^{L-\tau_v}$.
+Starting at deepest leaves of the two children gives
+\begin{equation}\label{weights}
+ 2^{d_v+1+l_v+r_v}\le x_v\le 2^L.
+\end{equation}
+Before the first meeting both keys follow the high outputs.
+In particular these are simultaneous constraints on a single tree.
+
+Let $I$ be any ancestor-closed subset of the branches. At any pass
+$q$ define
+\[
+ m_I(q)=\max_{e\in I,\ e\text{ strictly above }q}
+             2^{d_e-d_q}x_e,
+\]
+with empty maximum zero. In this maximum restrict $e$ further to
+branches having a selected branch strictly below $e$ on the side
+opposite $q$.
+\begin{lemma}\label{local}
+Every such $I$ satisfies
+\[
+             \sum_{v\in I}x_v-\sum_{q\text{ pass}}m_I(q)\ \le\ 2^L .
+\]
+\end{lemma}
+\begin{proof}
+Start one trace at each selected branch's low output. At a blue-blue
+comparator follow the high output. At a pass on the maximum path
+follow the low output, counting no additional cost. Stop at the
+second output or at the first pass $q$ off the maximum path. For a
+fixed terminal, the trace lengths $b_v$, counting only blue-blue
+comparators, satisfy $\sum_v2^{-b_v}\le1$. In reverse, a pass
+has only one possible blue predecessor, a blue-blue gate has two,
+and a branch low output ends the reverse trace. The incoming blue
+paths can also start at low outputs of blue-blue gates that were
+never traced, which only creates unused capacity.
+
+At the second output $\tau_v=b_v$, giving total weight at most $2^L$.
+At a stopping pass $q$, the runner-up enters the red tree and climbs
+until it meets the maximum again at the least common ancestor $e$
+of $q$ and $v$. They are incomparable, since an ancestor pass would
+have been traversed and a descendant would precede $v$. Every step
+of this climb before $e$, including $q$, is charged. After $e$ the
+continuation is the one defining $\tau_e$. Hence
+\[
+ x_v=2^{-b_v}2^{d_e-d_q}x_e\le2^{-b_v}m_I(q).
+\]
+Here $e\in I$ by ancestor closure and $v$ witnesses the opposite-side
+condition. Sum by terminal.
+\end{proof}
+For all branches this is closely related to Tomar's balance inequality
+\cite[Lemma 24.2]{tomar}. The freedom to stop selecting branches
+inside an arbitrary subtree is crucial. A bound that charges every
+possible re-entry regardless of its source can be negative even on
+small trees.
+
+\section{A dynamic program with a stopping option}
+The inherited price $p$ at depth $d$ is the maximum of
+$2^{d_e-d}x_e$ over selected strict ancestors, initially zero.
+Consider a subtree of $n$ leaves, exact height $h$, root depth $d$.
+The sum of relative weights $2^{-j}$ over its passes at relative
+depth $j$ is at most $2(1-n2^{-h})$. Indeed a pass loses half its
+incoming mass in a binary split, and each leaf retains at least
+$2^{-h}$.
+
+Let $D(n,h,d,p)$ be the following lower bound on the maximum local
+score in Lemma~\ref{local}, minimized over possible tree shapes and
+weights satisfying \eqref{weights}. The ancestors above this subtree
+are selected. Use $+\infty$ for impossible states and zero for a
+single leaf of height zero. Take the minimum over the following cases.
+\begin{itemize}
+\item A unary root contributes $-p+D(n,h-1,d+1,p/2)$.
+\item For a branch take child sizes $a,b$ with $a+b=n$, positive,
+and heights $l,r<h$ with $\max(l,r)=h-1$. Try each
+$x=2^j$ with $d+1+l+r\le j\le L$. Put $p'=\max(x,p)/2$.
+Use the larger of
+\begin{align*}
+ &x+D(a,l,d+1,p')+D(b,r,d+1,p'),\\
+ &x-2p(1-n2^{-h}).
+\end{align*}
+\end{itemize}
+The first option selects the root and continues into both children.
+The second selects the root alone in this subtree. The opposite-side
+condition then removes the root from the price at every descendant
+pass. Only inherited prices remain and the relative weight estimate
+gives the second bound. At a continuing branch the formula for $p'$
+may overcharge one side, which only weakens the lower bound.
+Thus induction gives a valid lower bound, even though we relaxed
+the possible weights independently. All prices are zero or divisible
+by $2^h$ by \eqref{weights}. The recursion uses integers only.
+
+If for every $\lgc n\le h\le H$ the root bound $D(n,h,0,0)$ exceeds
+$2^L$, budget $L$ is impossible. The following are the computations
+needed above 32 inputs. The entries in a row run over successive heights.
+\begin{center}
+\begin{tabular}{rrrl}
+\toprule
+$n$ & $L$ & $2^L$ & Root lower bounds\\
+\midrule
+37 & 12 & 4096 & 4480\\
+49 & 13 & 8192 & 8704, 10304\\
+65 & 14 & 16384 & 16448, 23616\\
+94 & 15 & 32768 & 33088, 44160\\
+129 & 16 & 65536 & 73856, 104576\\
+172 & 17 & 131072 & 131584, 171008\\
+257 & 18 & 262144 & 327936, 454912\\
+321 & 19 & 524288 & 540672, 655872\\
+465 & 20 & 1048576 & 1056768, 1277952, 1676800\\
+\bottomrule
+\end{tabular}
+\end{center}
+For upper bounds, tabulate $f$ by leaf count and exact height.
+Combining children of sums $u,v$ and heights $l,r$ gives
+$2(u+v+2^{l+r})$. Discard any entry dominated in both height and
+sum. Take the minimum sum at each size and replace the bound at 93
+by the explicit network. The resulting integer upper bounds are
+nondecreasing. It suffices to exclude one less at the first size of
+each new value, since deleting the path of a fixed smallest input
+proves $\PP\le P(2,n+1)$. The program does this from 3 through
+512, with $P(2,2)=1$ immediate. This proves Theorem 1.
+
+\section{Consequences for full sorting}
+Fixing either the largest or both largest keys and deleting all
+comparators they touch leaves a sorter on the remaining keys.
+Thus $S(n)\ge\max(S(n-1)+\lgc n,S(n-2)+\PP)$.
+Starting from Tomar's $S(19)\ge76$ and $S(20)\ge81$ gives
+the following lower bounds.
+\begin{center}
+\begin{tabular}{r|rrrrrrrr}
+\toprule
+Inputs &\multicolumn{8}{c}{Lower bounds in increasing order}\\
+\midrule
+33--40&156&162&168&174&181&187&194&200\\
+41--48&207&213&220&226&233&239&246&252\\
+49--56&260&266&274&280&288&294&302&308\\
+57--64&316&322&330&336&344&350&358&364\\
+\bottomrule
+\end{tabular}
+\end{center}
+For comparison, iterating the single-key bound from $S(32)\ge150$
+gives $S(63)\ge336$. At larger sizes we obtain $S(128)\ge863$,
+$S(256)\ge1994$ and $S(512)\ge4546$. The exact sorter sizes at
+these widths remain open.
+
+\paragraph{Reproduction.}
+Run \texttt{python3 paper/anc/two\_value.py} from the root of SortForge.
+The optional arguments \texttt{--emit /tmp/pair.json} write the network
+also supplied as \texttt{paper/anc/two93.json}. Wires are zero based.
+The proof uses the elementary arguments above and the finite
+integer computations in the script. It does not require a proof assistant.
+
+\begin{thebibliography}{3}
+\bibitem{vv} D. C. Van Voorhis, \href{https://doi.org/10.1007/978-1-4684-2001-2_12}{Toward a lower bound for sorting networks}, 1972.
+\bibitem{audit} Mericanii, \href{https://mericanii.com/work/s13/paper-correction.pdf}{Twenty tabulated lower bounds for sorting networks rest on an invalid proof}, 2026.
+\bibitem{tomar} T. S. Tomar, \href{https://doi.org/10.5281/zenodo.24803196}{Sorting networks on 13 to 20 inputs need 45, 50, 55, 60, 66, 71, 76 and 81 comparators}, version 6, 2026.
+\end{thebibliography}
+\end{document}

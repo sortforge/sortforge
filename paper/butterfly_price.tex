@@ -1,0 +1,282 @@
+\pdfoutput=1
+\documentclass[11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage{mathpazo,microtype,amsmath,amssymb,amsthm}
+\usepackage[margin=1in]{geometry}
+\usepackage[colorlinks=true,urlcolor=blue,linkcolor=blue]{hyperref}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newcommand{\E}{\mathbb E}
+\newcommand{\eps}{\varepsilon}
+\title{A finite butterfly counterexample and the price of\\ separating independent binary inputs}
+\author{SortForge research note \quad$\cdot$\quad Draft for review}
+\date{}
+\begin{document}
+\maketitle
+\begin{abstract}
+We disprove the finite-depth assertion of Conjecture 1 in Kahal\'e,
+Leighton, Ma, Plaxton, Suel and Szemer\'edi (1995). At depth 18 the
+proposed function fails for two independent inputs with the same bias.
+A separate rational certificate shows that even an optimal comparator
+network can save less than $10^{-8}$ expected unequal comparisons per
+wire over an infinite butterfly when the goal is to make the individual
+output bits predictable. This holds uniformly over the input bias.
+We also obtain a quantitative penalty for comparing wires of different
+biases. The exact limiting conjecture remains open here.
+\end{abstract}
+
+\section{Where the normalization fails}
+
+Write $v(p)=p(1-p)$, $A(p)=p^2$, $B(p)=2p-p^2$, and
+$Th=(h\circ A+h\circ B)/2$. The finite butterfly cost per wire is
+$f_d=\sum_{i=0}^{d-1}T^i v$. This is the expected number of gates
+comparing unequal bits, divided by width, in a $d$-dimensional butterfly
+on independent Bernoulli inputs of parameter $p$. At each dimension
+the compared wires have identical marginals and disjoint input
+dependencies. A pair with marginal $p$ contributes $2v(p)$ in expectation
+and produces marginals $A(p),B(p)$.
+
+A good potential $h$ in \href{https://research.engineering.nyu.edu/~suel/papers/size.pdf}{Kahal\'e et al.},
+Definition 3.1, is continuous, vanishes at the endpoints and satisfies
+\begin{equation}\label{good}
+ h(p)+h(q)-h(r)-h(p+q-r)\le p+q-2r
+ \quad(pq\le r\le\min(p,q)).
+\end{equation}
+The paper's equations (4)--(5) and the preceding normalization give
+$g_d=f_d/D_d$ with $D_d=4(f_d(1/2)-f_d(1/4))$, using symmetry.
+This makes \eqref{good} tight at $(1/2,1/2,1/4)$.
+
+\begin{theorem}
+The function $g_{18}$ violates \eqref{good} at
+$p=q=253/512$, $r=p^2$.
+\end{theorem}
+\begin{proof}
+Put $R_d=T^d v$. Telescoping gives $f_d-Tf_d=v-R_d$, so
+$D_d=1-4R_d(1/2)$. When $D_d>0$ the diagonal test at $0<p<1$
+is equivalent to
+\[
+             \frac{R_d(p)}{v(p)}\ge 4R_d(1/2).
+\]
+This need not hold. Put $M=2^{34}$. An integer recursion estimates
+$M R_d(n/M)$ by $a_d(n)$. Start at
+$a_0(n)=\lfloor n(M-n)/M\rfloor$. For $j=\lfloor n^2/M\rfloor$ set
+\[
+ a_{d+1}(n)=\left\lfloor\frac{a_d(j)+a_d(2n-j)}2\right\rfloor .
+\]
+Each $R_d$ is 1-Lipschitz. Indeed $v$ is, both branches are increasing,
+and their average is the identity. Thus rounding the two arguments
+costs at most one unit, and flooring the mean costs at most another.
+The error is at most $2d+1$ units. The integer evaluations are
+\[
+ a_{18}(M/2)=112206892,\qquad
+ a_{18}(253M/512)=112190173 .
+\]
+Even after adding 37 to the second value and subtracting 37 from the
+first, the normalized second value is smaller,
+\[
+ \frac{112190173+37}{M\,v(253/512)}
+ <\frac{4(112206892-37)}{M}<1.
+\]
+Also $4(112206892+37)<M$, proving positivity of $D_{18}$.
+\end{proof}
+
+Lean checks \texttt{ButterflyResidual.not\_good\_18} over the rationals,
+including the integer computations. Any real-valued
+version of the proposed inequality restricts to this rational test.
+The counterexample does not affect the paper's proved $1.12$ bound.
+Nor does it contradict the infinite function $f=\sum_{i\ge0}T^iv$,
+which has equality on the whole independent diagonal.
+
+\section{A two-sided bound and a stability inequality}
+
+Fix $p$. Give a network $n$ independent Bernoulli$(p)$ inputs.
+Let $C$ count unequal comparisons and let $q_i$ be the final marginal
+probabilities. Define $L(p)$ as the infimum of $\liminf\E C/n$ over
+sequences of networks with $n^{-1}\sum_i v(q_i)\to0$. This is equivalent
+to vanishing mean binary output entropy by continuity and compactness.
+Only the marginal error is constrained. Width may grow arbitrarily.
+
+\begin{theorem}\label{price}
+For every $p\in[0,1]$,
+\[
+       0\le f(p)-L(p)<10^{-8}.
+\]
+In particular
+\[
+  1.266434579021 < L(1/2)\le f(1/2)<1.266434588555.
+\]
+Moreover, if $p_e,q_e$ are the incoming marginal probabilities of gate
+$e$, then any such sequence satisfies
+\[
+ \liminf\frac1n\left[\E C-0.499999\sum_e(p_e-q_e)^2\right]
+ \ \ge\ f(p)-10^{-8}.
+\]
+\end{theorem}
+
+\begin{proof}
+Let $W=\sqrt v$. Direct division in the interior gives
+\[
+ \frac{TW(p)}{W(p)}
+ =\frac{\sqrt{p(1+p)}+\sqrt{(1-p)(2-p)}}2
+ \le\sqrt{3}/2<7/8
+\]
+by concavity of $x\mapsto\sqrt{x(1+x)}$. This proves convergence of
+$f$, since $v\le W$. It also proves the butterfly is admissible,
+as its average output variance $R_d$ tends to zero. Hence $L\le f$.
+
+Section~\ref{check} supplies a symmetric concave polygon $P$ with zero
+endpoint values and nonnegative rational constants $\eta,\delta$ with
+\begin{align}
+ P(p)+P(q)-P(pq)-P(p+q-pq)
+ &\le(1+\eta)(p+q-2pq)-\tfrac12(p-q)^2,\label{lb}\\
+ v+TP-P&\le \delta W.\label{ub}
+\end{align}
+By \eqref{ub}, $P+8\delta W$ dominates $v+T(P+8\delta W)$.
+Iterate from zero to get $f\le P+8\delta W$.
+
+In \eqref{lb} replace $pq$ throughout by $r\in[pq,\min(p,q)]$.
+The left side minus the right side is convex in $r$. At the other
+endpoint the left side vanishes and the right side is
+$(1+\eta)|p-q|-(p-q)^2/2\ge0$. This extends the estimate to all
+actual gates by positive association of monotone functions of independent
+bits. Summing and writing $h=P/(1+\eta)$ gives
+\[
+ \E C\ge n h(p)-\sum_i h(q_i)+\frac{1}{2(1+\eta)}\sum_e(p_e-q_e)^2.
+\]
+The output term is $o(n)$ by the endpoint condition and continuity.
+Since $P$ and $W$ have maxima at $1/2$, the uniform error is at most
+$P(1/2)+4\delta-h(1/2)$. The rational checks below give the stated
+bounds.
+\end{proof}
+
+\section{Reproducing the rational certificate}\label{check}
+
+The checker is \texttt{paper/anc/butterfly\_price.py}. It uses only
+Python integers and rational arithmetic. The numerical result of
+Theorem~\ref{price} relies on this computation, separately from the Lean
+proof of Theorem 1.
+
+\paragraph{Candidate.}
+Use knots $0,1/2$ and subdivide $[2^{-e},2^{1-e}]$ for $2\le e\le80$
+into $2^{\max(12,14-\lfloor(e-2)/4\rfloor)}$ equal intervals, then
+reflect. Starting from zero, at every knot replace the height by
+$v+TP$ rounded down to a multiple of $2^{-200}$, interpolating linearly
+between knots. Use 200 simultaneous rounds. Only the resulting polygon
+matters. The checker verifies symmetry, endpoint values, continuity
+and decreasing slopes. It uses $D=2^{94}$ for knot coordinates,
+$H=D^2$ for products and $Y=2^{200}H$ for heights. At argument $t/H$
+each segment evaluates to $(s_i t+b_i)/Y$ with integer coefficients.
+
+\paragraph{Lower inequality.}
+On each pair of knot intervals the right side of \eqref{lb} minus
+the left is concave in either argument with the other fixed.
+The input terms are affine on their own intervals and the two
+output arguments are separately affine. It suffices to check pairs
+of knots. Symmetry permits $p\le q$, $p+q\le1$.
+
+To check many pairs at once take a rectangle of knot indices.
+Replace each input value by an upper supporting line at a middle
+knot and each output by a lower chord spanning the image interval.
+The resulting lower bound on slack is still separately concave,
+so a successful four-corner test at $\eta=0$ certifies the rectangle.
+Chord heights are rounded downward. Otherwise bisect the longer index
+range into disjoint sets until a singleton pair is reached. For each
+singleton compute any deficit divided by $p+q-2pq$, rounding up to
+a multiple of $10^{-13}$. The denominator is zero only at identical
+deterministic endpoints, where the deficit is zero. Use the maximum
+over all pairs, including zero, for $\eta$.
+
+\paragraph{Upper inequality.}
+Write $[a,c]$ for a knot interval below $1/2$, $h=c-a$ and
+$F=v+TP-P$. The first interval has $F(p)\le v(p)$ because $P$
+is concave and the two branches average to $p$. There
+$F/W\le\sqrt{c/(1-c)}$. For the other intervals, write $I=A([a,c])$,
+$J=B([a,c])$. For $K=I,J$ let $s_K^+,s_K^-$ be the largest and
+smallest slopes inside $K$ and $U_K=|K|(s_K^+-s_K^-)$.
+Then
+\[
+ 8F(p)\le8\max(F(a),F(c))+U_I+U_J+
+                  h^2\max(0,2-s_I^-+s_J^+).
+\]
+Indeed at $p=(1-t)a+tc$ the square branch falls below its endpoint
+chord by $t(1-t)h^2$, the other rises by that amount, and $v$ also
+rises by that amount. Moving the argument of $P$ on each image
+interval therefore contributes at most $-s_I^-t(1-t)h^2$ and
+$s_J^+t(1-t)h^2$ respectively before averaging. At the chord argument
+the excess of $P$ over its own chord is at most $t(1-t)U_K$,
+by subtracting the two secant slopes. Use $t(1-t)\le1/4$.
+Divide the nonnegative part of the bound by $8W(a)$ using a
+downward integer square root for the denominator. Round upward to
+a multiple of $10^{-13}$ and maximize to obtain $\delta$.
+
+\paragraph{Values.}
+For 778,243 knots the checker visits 3,186,746 rectangles and returns
+\[
+ \eta=4302\cdot10^{-13},\qquad \delta=22471\cdot10^{-13},\qquad
+ \begin{aligned}
+ h(1/2)&>1.266434579021,\\
+ P(1/2)+4\delta&<1.266434588555.
+ \end{aligned}
+\]
+The script also compares rectangle pruning with exhaustive evaluation
+on a small grid and directly checks the upper estimate at rational
+subdivision points there. These additional tests are diagnostic.
+
+\section{What would improve the exact sorting bound?}
+
+For an $n$-input sorter of size $S$, give the inputs independent
+uniform $m=\lfloor\log_2 n\rfloor$ bit integers. For each digit,
+condition on all preceding input digits. Each gate comparing different
+prefixes routes the current bits deterministically. Contract those wires
+and retain the same-prefix gates, which sort each prefix group. Let
+$\mathcal M$ denote the sum over digits of the expected sum over
+retained gates of $(p_e-q_e)^2$, using the two conditional incoming
+bit probabilities in that group. The result above implies
+\[
+ S\ \ge\ 1.266434579021\,n\log_2 n+0.499999\,\mathcal M-O(n).
+\]
+Indeed an unequal comparison is charged at only one digit.
+For a group of width $N$, the sum of output variances is half the
+expected absolute difference of two independent binomial counts,
+hence $O(\sqrt N)$. The polygon has finite endpoint slopes, so
+$h(q)=O(v(q))$. Sum the output losses by Cauchy--Schwarz over at most
+$2^j$ groups at digit $j+1$, then sum the geometric series over $j$.
+
+A universal bound $\mathcal M\ge0.009\,n\log_2 n-O(n)$ would already
+beat the lab's correlated-input constant $1.270894$. No such bound
+is proved here. The benefit of the stability term is a testable
+alternative. A network that avoids paying it must repeatedly arrange
+near-matched probabilities after many different random restrictions.
+This requirement involves the actual wiring, beyond a single isolated
+comparison.
+
+\paragraph{A two-copy experiment.}
+The conditional probabilities need never be estimated separately.
+Draw a shared prefix vector, followed by two independent current-bit
+vectors. Run the same network on both inputs. For gate $e$ define
+$Z_e$ as the signed difference of the incoming bits in the first
+copy, or zero when their prefixes differ. Define $Z'_e$ the same way
+in the second copy, using the same ordered pair of wires. Conditional
+on the prefix vector, the two differences are independent and have
+the same expectation. Thus $\E[Z_e Z'_e]$ equals the contribution of
+that gate to $\mathcal M$ at that digit. Signed contributions must
+be retained, including negative samples.
+
+On the archived 256-wire, 3,639-gate network the estimate of
+$\mathcal M/(nm)$ was $0.43925$ with estimated standard error
+$0.00030$ over 8,192 trials. This is a feasibility check for the
+statistic. The example uses recursive merging, where redundant
+comparisons are abundant, and has no force as a lower bound for
+arbitrary sorters. The sharper experiment is to search for networks
+with deliberately small $\mathcal M$ under an exact sorting constraint.
+The script \texttt{experimental/scripts/prefix\_mismatch.py} checks
+its signed estimator exhaustively on the first digit of the standard
+four-wire sorter, where the expected sum is $1/64$.
+
+\paragraph{Scope.}
+The two numerical constants in this note have different meanings.
+The value near $1.266435$ bounds the independent binary experiment
+from both sides. The $1.270894$ sorting lower bound in SortForge's
+\texttt{sorting\_lb.tex} chooses correlated inputs, so it lies outside
+that experiment. The counterexample does not challenge that proof.
+\end{document}

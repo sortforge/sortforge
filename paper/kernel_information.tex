@@ -1,0 +1,506 @@
+\pdfoutput=1
+\documentclass[11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage{mathpazo,microtype,amsmath,amssymb,amsthm}
+\usepackage[margin=1in]{geometry}
+\usepackage[colorlinks=true,urlcolor=blue,linkcolor=blue]{hyperref}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newcommand{\E}{\mathbb E}
+\newcommand{\Prb}{\mathbb P}
+\newcommand{\eps}{\varepsilon}
+\newcommand{\I}{\mathcal I}
+\newcommand{\C}{\mathcal C}
+\newcommand{\D}{\mathcal D}
+\title{How much rank information can a comparator produce?}
+\author{SortForge research note \quad$\cdot$\quad Draft for review}
+\date{}
+\begin{document}
+\maketitle
+\begin{abstract}
+A fixed comparator network can serve as one step in a recursive experiment
+that separates ordered colors. We give an operational formula for the
+best asymptotic cost of this experiment, allowing arbitrary finite networks.
+We prove a sharp bound of $2-1/\ln 2$ bits per comparator for independent
+inputs and extend it to a class of correlated inputs. We isolate two
+open inequalities that together would give a $1.7943497\ldots$ leading
+constant for exact sorting. Neither inequality is assumed in the results
+below. No claim of priority or formal verification is made.
+\end{abstract}
+
+\section{Three prices for the same information}
+
+Give a finite network $K$ on $b$ wires independent uniform $[0,1]$ inputs.
+Let $T_i(x)$ be the CDF of output $i$ and $d_i=T_i'$. Thresholding
+commutes with every gate, so the $T_i$ are polynomials, with
+$\sum_i T_i(x)=bx$. Write $s$ for the number of gates, and set
+\[
+  \I(K)=\sum_{i=1}^b\int_0^1 d_i(x)\log_2 d_i(x)\,dx,\qquad
+  \C=\inf_{K:s>0}\frac{s}{\I(K)} .
+\]
+The ratio $\I(K)/b$ is the mutual information between a uniformly
+chosen output position and the value there. The value alone is uniform.
+Each comparator changes the sum by at most two bits, since the incoming
+and outgoing pairs have the same mixture and a binary position label.
+Following the smaller output of the first gate and then always the
+smaller output gives a final CDF $T_*(x)\ge 2x-x^2$. Thus $\I(K)>0$.
+
+For an arbitrary network $A$ of width $n$, give the inputs independent
+uniform labels from $k$ ordered colors. Let $R_k(A)$ be the mean
+Shannon entropy of the individual output labels in bits. Let $B_k(A)$
+be the expected number of gates seeing different labels, divided by $n$.
+Define
+\[
+ L_k=\lim_{\eps\downarrow0}\inf_{A:R_k(A)\le\eps} B_k(A),\qquad
+ \D=\sup_{k\ge2}\frac{L_k}{\log_2 k}.
+\]
+Widths are unrestricted. Small $R_k$ asks for predictable output labels.
+It allows exceptional inputs and arbitrary placement of the labels.
+The cost $B_k$ ignores ties. An exact sorter must work on every input
+and pays for every gate.
+
+\begin{theorem}\label{main}
+For every sequence of networks with $k\to\infty$ and
+$R_k=o(\log k)$, the size per wire is at least
+$(\C-o(1))\log_2 k$. This is attainable in the limit.
+Furthermore
+\[
+ L_{k\ell}\ge L_k+L_\ell,\qquad
+ \lim_{k\to\infty}\frac{L_k}{\log_2 k}=\D\le\C,\qquad
+ \liminf_{n\to\infty}\frac{S(n)}{n\log_2 n}\ge\D .
+\]
+Here $S(n)$ is the minimum size of an exact sorter. The comparison
+between $\C$ and the exact sorting constant remains open in this argument.
+\end{theorem}
+
+For the single comparator $K_2$, $d_i(x)$ are $2x,2(1-x)$, so
+\[
+ \alpha=\I(K_2)=2-1/\ln 2,\qquad \C\le1/\alpha=1.79434972478\ldots .
+\]
+Theorem~\ref{local} below proves optimality of this rate in a restricted
+class. The two questions for exact sorting are whether $\C=1/\alpha$
+and whether $\D=\C$. A smaller $\C$ would itself be useful.
+A witness would be a finite network that separates colors more efficiently
+than the butterfly when iterated.
+
+\section{Repeating a finite network}
+
+Let $P$ be any finite ordered law. Partition $[0,1]$ into consecutive
+intervals of lengths equal to its atom masses. For a uniformly chosen
+output $i$ of $K$, replace each interval $[a,a+m]$ by
+$[T_i(a),T_i(a+m)]$. Call the new law $P'$. This is exactly the law at
+that output on independent inputs of law $P$. The choices of output
+are independent across steps. Let $P_0=P$ and denote successive laws
+by $P_t$. Write $J(P)=H(P)-\E H(P')$ and $B(P)$ for the expected
+unequal comparisons in one application of $K$, divided by $b$.
+
+\begin{theorem}\label{repeat}
+For each fixed nonempty $K$, uniformly in the number of colors and $P$,
+\[
+ \sum_{t\ge0}\E B(P_t)=\frac{s}{\I(K)}H(P)+O_K(1).
+\]
+The average output entropy tends to zero. A deterministic network
+realizes each finite truncation by applying $K$ in successive
+coordinates of a $b$-ary array, grouping independent copies with the
+same past output indices. At each step those copies depend on disjoint
+original inputs. A branch can be stopped in advance from its law.
+\end{theorem}
+
+\begin{proof}
+We first bound the time a mass spends at intermediate scales. For one
+interval let $M_t$ be its length after $t$ steps. It is a bounded
+martingale. Use $G(m)=(1-\sqrt{1-m})^2$, so $0\le G(m)\le m$.
+For some fixed $r,c>0$ depending only on $K$,
+\begin{equation}\label{drift}
+ \E G(M_r)-G(m)\ \ge\ c\,m^2\sqrt{1-m}.
+\end{equation}
+Here and below intervals of length zero may be dropped. To check the
+claim, follow $T_*$ repeatedly, writing $U_j=T_*^{\circ j}$.
+For an interior length $0<m<1$, the length of the image tends to
+zero if $a>0$, and to one if $a=0$. Some finite iterate changes the
+length. For $m\to0$, the ratios of the new length to $m$ extend
+continuously to $U_j'(a)$. These cannot all be one. At zero
+$T_*'(0)\ge2$, and at positive $a$ the orbit approaches one, where
+$T_*'(1)=0$. Compactness on $0\le m\le1/2$, $0\le a\le1-m$ gives a
+finite list of iterates, one of which changes the length by at least
+a fixed multiple of $m$. That path has probability at least $b^{-r}$
+for $r$ the largest listed iterate. Use $G''\ge1/2$, the martingale
+property and monotonicity of expected convex functions in time.
+
+For $m=1-\delta$ with $\delta\to0$, put $a=\theta\delta$.
+The new deficit divided by $\delta$ on the repeated path tends uniformly
+to $\theta T_*'(0)^j$ for $j=1,2$. These two limits cannot both be one.
+For one of the two times, the random deficit ratio $Z$ therefore
+differs from one by a fixed amount with probability at least $b^{-2}$.
+It has mean one, and
+$\E G(M_j)-G(m)=\sqrt{\delta}\,\E(\sqrt Z-1)^2$.
+Compactness handles the remaining closed range of lengths, proving
+\eqref{drift}. Summing the drift over all intervals and all times
+telescopes in $r$ residue classes. Hence
+\begin{equation}\label{budget}
+ \sum_{t\ge0}\E\sum_{m\in P_t}m^2\sqrt{1-m}\le r/c .
+\end{equation}
+Sums over masses count multiplicities. For fixed finite $P$, martingale
+convergence and \eqref{budget} force every limiting mass to be zero or
+one. Bounded convergence now gives $\E H(P_t)\to0$.
+
+For each interval $A$ of mass $m$, let $\bar d_i$ be the average of
+$d_i$ there and put $\phi(x)=x\log_2 x$, including $\phi(0)=0$.
+Then
+\[
+ J(P)=\frac1b\sum_A m\sum_i\phi(\bar d_i),\quad
+ \I(K)/b-J(P)=\sum_A e(A),\quad
+ e(A)=\frac1b\sum_i\left[\int_A\phi(d_i)-m\phi(\bar d_i)\right].
+\]
+Here $0\le e(A)=O_K(m^2)$. Indeed the bracket is at most
+$m\,\mathrm{Var}_A(d_i)/(\bar d_i\ln2)$ by $\ln x\le x-1$,
+and the variance is at most the oscillation times the mean.
+The derivatives are Lipschitz. A zero mean contributes zero.
+
+Let $q(A)$ be the sum over gates of the probability that both incoming
+continuous values lie in $A$, divided by $b$. Such a tie needs two
+distinct original values in $A$, so $q(A)=O_K(m^2)$. Thus
+$B(P)=s/b-\sum_A q(A)$. At $m=1$, $e(A)=\I(K)/b$ and $q(A)=s/b$.
+Both differ from these values by $O_K(1-m)$ near one, by boundedness
+of $\phi(d_i)$, smoothness of $\phi$ near one, and a union bound on
+the original inputs. Consequently
+\[
+ \left|B(P)-\frac{s}{\I(K)}J(P)\right|
+ \le C_K\sum_{m\in P}m^2\sqrt{1-m}.
+\]
+Summing by \eqref{budget} and telescoping $J$ proves the assertion.
+\end{proof}
+
+\begin{proof}[Proof of Theorem~\ref{main}]
+Quantize uniform real inputs into $k$ equal bins. Since quantization
+commutes with comparators, data processing gives
+$\I(A)/n\ge \log_2 k-R_k(A)$. This proves the size lower bound.
+For attainability, iterate any fixed $K$ until the largest atom on
+a branch reaches $1-\eta$. On the active branches
+\[
+ 0\le s/b-B(P)\le C_K\sum m^2
+ \le C_K\eta^{-1/2}\sum m^2\sqrt{1-m}.
+\]
+Thus the full gate cost per wire is at most
+$(s/\I(K))\log_2 k+O_K(1+\eta^{-1/2})$ by Theorem~\ref{repeat}
+and \eqref{budget}. A finite depth cutoff can make the unstopped
+fraction at most $\eta$. For $\eta<1/2$ the residual is at most
+$H_2(\eta)+2\eta\log_2 k$ by conditioning on the most likely label.
+Take $\eta=1/\log_2 k$ for large $k$, then approach the infimum
+over $K$ by a diagonal sequence. Width may grow very fast.
+
+Write each of $k\ell$ colors as a coarse label and a fine label.
+Condition on all coarse inputs. Gates with unequal coarse inputs route
+fine labels by fixed permutations. Contract those routings. Gates within
+each label form a network on independent uniform fine labels.
+The mean residual coarse entropy is at most $R_{k\ell}$, as is the
+expected wire-weighted mean residual fine entropy after conditioning.
+If $R_{k\ell}\le\eps$, at most $\sqrt\eps$ of the expected wire mass
+belongs to fine networks with residual above $\sqrt\eps$.
+Applying the defining infima to the coarse and remaining fine networks,
+then sending $\eps$ to zero, proves superadditivity. Grouping $k$
+colors into runs of $m$ and ignoring a final incomplete run gives
+$L_k\ge(1-m/k)L_m$ by the same conditioning. For fixed $a\ge2$,
+take $m=a^j$ with $j=\lfloor\log_a k-\sqrt{\log_a k}\rfloor$.
+Then $L_m\ge jL_a$, proving the full limit. Theorem~\ref{repeat} gives
+$L_{k^j}\le (s/\I(K))j\log_2 k+O_K(1)$ without stopping.
+Divide by $j$ and use superadditivity to get $\D\le\C$.
+
+Finally use $m=\lfloor\log_k n-\sqrt{\log_k n}\rfloor$ independent
+base-$k$ digits on each wire of an exact sorter. At each level contract
+the higher-digit routings. Every prefix group is itself sorted for
+every choice of the next digit. On $N$ wires an exact sorter has
+$R_k\to0$ for fixed $k$ as $N\to\infty$. Indeed the expected number
+of labels differing from the deterministic quantile template is at most
+the sum of the expected absolute deviations of the $k-1$ cumulative
+counts from their rounded means, hence $O_k(\sqrt N)$. The same
+entropy estimate as above applies. Groups of size below fixed $N_0$
+occupy at most $N_0 k^m=o(n)$ wires per level. Thus each level
+contributes at least $(L_k-o(1))n$ expected unequal comparisons,
+taking $N_0$ sufficiently large. Each gate is charged only at its
+first differing digit. Divide by $n\log_2 n$ and take the supremum.
+\end{proof}
+
+\section{The sharp independent comparison inequality}
+
+\begin{theorem}\label{local}
+With independent continuous incoming values, the increase in summed
+marginal information $\int d\log_2 d$ across one comparator is at
+most $\alpha$, with equality for identical laws. The same bound holds
+for two wires in a network on independent continuous inputs if the
+conditional probability of exiting through the maximum output, given
+the value of a uniformly sampled member of the pair, is nondecreasing
+in that value. We use smooth densities positive in the interior, as
+for all wires on independent uniform inputs.
+\end{theorem}
+\begin{proof}
+Use nats until the last step. Change coordinates to the average
+incoming CDF $u=(F+G)/2$. The Jacobian terms cancel by conservation.
+Write $F=u+z$, $G=u-z$, $w=z'$, so $|z|\le\min(u,1-u)$ and
+$|w|\le1$. In the independent case the maximum has CDF
+$FG=u^2-z^2$, hence its density divided by two is $v=u-zw$.
+Let $h$ denote binary entropy in nats and
+$\Phi(w)=\ln2-h((1+w)/2)$. Half the excess gain over the matched
+case is the integral from zero to one of
+\[
+ D=h(u)-h(u-zw)-\Phi(w).
+\]
+The matched gain is $2\ln2-1$ since $\int_0^1 h(u)\,du=1/2$.
+
+Put $t=|1-2u|$, $L=\ln((1-u)/u)$. The identity
+$h(u)-h(u-zw)=Lzw+D_{\rm KL}({\rm Ber}(u-zw)\Vert{\rm Ber}(u))$
+is useful. The divergence is at most $2|z|\Phi(w)$. Indeed with
+probability $2|z|$ use a coin of bias $(1-\mathrm{sgn}(z)w)/2$,
+and otherwise use the same coin of bias
+$(u-|z|)/(1-2|z|)$ in both experiments. Replacing the first coin by
+a fair coin gives the reference law. Drop the mixture flag by data
+processing, omitting a branch of zero weight. Since $\Phi(w)\ge w^2/2$,
+\[
+ D\le Lzw-tw^2/2.
+\]
+To integrate this inequality define
+\[
+ B(t)=\frac{t^2}{2(1-t)},\qquad b(u)=\mathrm{sgn}(2u-1)B(t).
+\]
+We have $b'(u)\ge (L-2b(u))^2/(2t)$ for $0<t<1$.
+Indeed $B'(t)\ge(\operatorname{arctanh}t+B(t))^2/t$ follows from
+\[
+ (1-t)\frac{\operatorname{arctanh}t+B(t)}{t}
+ \le 1-\frac t2+\frac{t^2}{3(1+t)}
+ \le 1-\frac t3\le\sqrt{1-t/2}.
+\]
+The first bound uses the power series for $\operatorname{arctanh}$.
+Completing the square in $w$ now gives $D\le (b z^2)'$.
+The boundary terms vanish since $|z|\le\min(u,1-u)$.
+Dividing by $\ln2$ proves the first assertion.
+
+In the dependent case let $V$ be the true maximum CDF in the same
+coordinate and $r=V'/2$ the routing probability. Positive association
+of the two threshold events gives $V\ge FG$ by Harris's inequality.
+If $r$ is nondecreasing, convexity of $-h$ gives
+\[
+ \int_0^1 [ -h(r)+h(v)]\,du
+ \le \int_0^1 \ln\!\frac{r}{1-r}\,(r-v)\,du\le0 .
+\]
+For the last inequality integrate by parts using $2(r-v)=(V-FG)'$,
+with zero endpoint differences. Equivalently first clip the increasing
+log odds and take limits. For polynomial CDFs in the original coordinate
+the logarithmic endpoint singularities are integrable. This bounds the
+gain by that for the independent coupling of the same marginals.
+\end{proof}
+
+\paragraph{A real obstruction.}
+Monotone routing is sufficient and can fail even in a legal network.
+Take independent uniforms $U,V$, an independent median $M$ of 41
+uniforms and an independent maximum $W$ of eight. Compare
+$A=\min(U,V,M)$ with $B=\min(\max(U,V),W)$, reusing the two
+outputs of the first comparison of $U,V$. Write $P$ for the CDF of
+$M$. The CDFs of $A,B,\max(A,B)$ are respectively
+\[
+ F=1-(1-x)^2(1-P),\quad G=x^2+(1-x^2)x^8,\quad
+ V_*=x^2+(F-x^2)x^8 .
+\]
+Substitution of $P(x)=\sum_{j=21}^{41}\binom{41}j x^j(1-x)^{41-j}$
+gives $V_*'/(F'+G')>0.303$ at $1/3$ and $<0.298$ at $2/5$.
+Both orders of $A,B$ occur. This refutes the proposed monotonicity
+shortcut, leaving the information bound itself open.
+
+\paragraph{Positive association alone is insufficient.}
+Partition the unit interval at $0.3,0.5,0.7$. Choose one interval with
+probability equal to its length. In an outer interval draw two independent
+uniforms there. In an inner interval draw one uniform in each half
+independently and order the pair by a fair coin. The marginals are uniform.
+The pair is positively associated. Indeed an increasing event can be
+partial on only one block, since the blocks are totally ordered.
+Events with different partial blocks are nested up to null sets.
+For a common outer block use conditional independence of the coordinates
+and Harris's inequality, then monotonicity of the conditional means.
+For a common inner block $[a,b]$ the intersection has probability at
+least $1-b\ge(1-a)^2$, bounding the product of the probabilities.
+Events consisting of whole blocks pose no difficulty. Yet in the inner
+blocks the value identifies the outgoing position perfectly, giving
+at least $2(0.4)=0.8$ bits of gain. This coupling has a bounded density.
+It cannot arise from two distinct wires on independent uniform inputs.
+In fact, a wire with uniform law has a monotone threshold function $f$
+with $\E_p f=p$ for every Bernoulli parameter $p$. Comparing the
+linear terms at zero gives exactly one winning singleton. Monotonicity
+and equality of expectations force $f$ to equal that input coordinate
+everywhere. Two such wires must be distinct input coordinates, hence
+independent. The constraint across all thresholds matters.
+
+\clearpage
+\section{Experiments that can change the conclusion}
+
+There is already a nontrivial interval for the two prices,
+\[
+  6-3\log_2 3\ \le\ L_2\ \le\ \D\ \le\ \C\ \le\ 1/\alpha.
+\]
+Indeed the one-gate inequality in SortForge's
+\texttt{sorting\_lb\_12451.tex} charges the drop of
+$H_2(p)+(20-12\log_2 3)p(1-p)$ to each unequal comparison.
+Positive association suffices for that binary inequality.
+The output term vanishes per wire as $R_2\to0$, since
+$p(1-p)\le H_2(p)$. This uses the gate inequality alone, without
+requiring the network to sort.
+
+The accompanying script computes every marginal CDF from exact counts
+on the Boolean cube, then integrates its density numerically. Among
+20 archived sorters through width 16, 344 gates had disjoint supports
+and 347 had overlapping supports. The largest observed gain in the
+second group was about $0.527231$ bits. The largest prefix average
+was $0.557305$ bits, attained already by the first gate. The corpus is
+biased toward exact sorting. The relevant search space includes prefixes
+that would never be competitive as complete sorters.
+
+\paragraph{First target.}
+Maximize $\I(K)-\alpha s$ directly. A positive value disproves
+butterfly optimality and gives a repeatable construction by
+Theorem~\ref{repeat}. A single gate above $\alpha$ only refutes a
+local proof. Search especially where the routing probability decreases.
+For a proof, separate the independent slack from the exact correction
+$\int_0^1 2[h(v)-h(r)]\,du$ in nats. The question is whether such
+corrections can exceed accumulated slack over an entire prefix.
+
+\paragraph{Second target.}
+Can a nearly predictable $k$-color network use asymptotically fewer
+unequal comparisons than the full size price $\C\log_2 k$?
+A sufficient statement is a uniform amortized bound
+\[
+ B_k(A)\ge\C\big(\log_2 k-R_k(A)\big)-O(1).
+\]
+It would imply $\D=\C$ by passing to the two limits in order.
+An unequal comparison may have both a large effect on the labels and
+almost no effect on the fine ranks within a label. A proof must
+account for that difference. A useful negative control is the exact
+sorter itself. Its continuous outputs are order statistics with
+typical width of order $n^{-1/2}$. The continuous information alone
+sees only about half the desired $\log_2 n$ bits per wire.
+The prefix argument addresses precisely this loss.
+Even positive answers to both targets give a lower bound. Constructing
+an exact sorter at the same constant would be a further theorem.
+
+\paragraph{Context.}
+The collision reduction comes from
+\href{https://research.engineering.nyu.edu/~suel/papers/size.pdf}{Kahal\'e et al.,
+\emph{Lower Bounds for Sorting Networks}} and the prefix formulation in
+SortForge's \texttt{sorting\_lb.tex}. The latter's correlated-input
+$1.270894$ theorem is separate from the independent experiment here.
+The two maps for $K_2$ also occur in
+\href{https://arxiv.org/abs/0807.3917}{Ar{\i}kan's channel polarization}
+on the binary erasure channel. For the sorting application see
+\href{https://www.cs.utexas.edu/ftp/techreports/tr94-18.pdf}{Leighton and
+Plaxton's butterfly tournament analysis}. The comparison above concerns
+cost per wire with unrestricted width, a different objective from
+bounding rank error at fixed width and depth.
+
+\clearpage
+\appendix
+\section{An exact memory law for periodic merging}
+
+This separate result concerns the constrained merge used by ttsort.
+It illustrates the difference between learning an output distribution
+and having enough information to commit an output on every input.
+
+There are $g\ge2$ sorted columns. On binary inputs their zero counts
+$z_0\ge\cdots\ge z_{g-1}$ satisfy $z_0-z_{g-1}\le d$, $d\ge2$.
+The target is sorted in row-major order. Consider a fixed one-pass
+schedule that reads each column in order, finalizes each output column
+in order, and holds all loaded but uncommitted values as individual
+items. It may permute or compare them freely. No rereads, encodings,
+uncommitted stores or external workspace are allowed. Memory is the
+number of carried items at a steady-state boundary between rounds,
+excluding temporary space during a round. Each round advances every
+input and output column by one row. We work in the interior, arbitrarily
+far from both ends, equivalently allowing padding. For SIMD each item
+may be a vector of parallel independent instances.
+
+\begin{theorem}\label{carry}
+The minimum carry in this model is
+\[
+ \min_{0\le r<g}\left[
+ \sum_{j=0}^{g-1}\left\lceil\frac{r+2+(g-1-j)d}{g}\right\rceil
+ -g-1-r\right].
+\]
+For $g\mid d$ it is $(g-1)(d-2)/2$. The upper bound allows
+unrestricted comparisons within a round.
+\end{theorem}
+\begin{proof}
+Let $a_j,b_j$ be the first uncommitted output row and first unread
+input row in column $j$, using zero-based indices. Put
+$W=\max_j(g(a_j-1)+j)=g(A-1)+r$. At most $g(A-1)+r+1$ items have
+been committed. Flip the first unread bit in column $j$ from one to
+zero. Both profiles are legal when the earlier columns have heights
+between $b_j+1$ and $b_j+d$ and the later columns between
+$b_j+1-d$ and $b_j$, subject also to monotonicity and overall skew.
+The minimum pre-flip total is
+\[
+ Z_j=g b_j+g-1-(g-1-j)d .
+\]
+Indeed set the earlier heights to $b_j+1$ and the later ones to
+$b_j+1-d$. Increasing the later heights to $b_j$ from left to right,
+then increasing the earlier ones to $b_j+d$ from left to right,
+attains every total up to $g b_j+jd$. The interval contains at least
+$g$ consecutive integers. If $W\ge Z_j$, a total in this interval
+equals some committed position $W-gm$ with $m\ge0$. That bit changes
+on the flip, an impossibility. Thus $Z_j>W$, or
+\[
+ b_j\ge A-2+\left\lceil(r+2+(g-1-j)d)/g\right\rceil .
+\]
+Subtract the upper bound on the committed count from $\sum_j b_j$.
+
+For sufficiency choose equality for all $b_j$ and commit the entire
+prefix through $W$. The $b_j$ are nonincreasing with skew at most $d$.
+The loaded zeros have profile $z'=\min(z,b)$, also legal.
+Restore the missing zeros one at a time in increasing order of row,
+breaking ties by increasing column. This maintains monotonicity.
+If an increment would violate skew, a column at the current minimum
+would still need an increment to reach the legal target $z$, and its
+lower row would have been processed first.
+Each increment is at a row $h\ge b_j$, so its
+pre-flip total is at least $Z_j+g(h-b_j)>W$. Thus the loaded data
+already determine the sorted prefix, with enough loaded zeros whenever
+the prefix is all zeros. By thresholding, selecting the smallest
+remaining loaded items in each round is sound for ordered keys whose
+every threshold obeys the profile promise. Advance $W$ by $g$ and all
+$b_j$ by one. The carry is unchanged. For $g\mid d$, summing the
+ceilings and minimizing at $r=g-2$ gives the stated simplification.
+\end{proof}
+
+\paragraph{An efficient equality case.}
+For $g=4,d=4^k$, $k\ge1$, the promoted template in
+\emph{Maximizing Boundary Shifts in Periodic Merging Networks} attains
+this minimum with $8k$ gate types. In that paper's notation the base is
+\[
+ [(2,6),(3,6),(1,3),(3,3),(3,5),(2,2),(3,2),(3,1)] .
+\]
+Apply it at row dilations $h=4^{k-1},\ldots,4,1$, preserving columns
+and multiplying row offsets by $h$. Correctness is the row-stride
+composition theorem. Schedule a gate based at row $p$ at time $p+\ell$
+with the following eight lags, in template order,
+\[
+ (\ell_1,\ldots,\ell_8)=h(-1,0,-2,0,0,-1,0,0).
+\]
+Break ties by stage then template order. For an item at row $q$ the
+times of its uses minus $q$, in units of $h$, are
+\[
+ \begin{array}{c|l}
+ 0&-3,-3,-2,-2,-1\\
+ 1&-2,-2,-1\\
+ 2&-1,-1,-1\\
+ 3&0,0,0,0,0
+ \end{array}
+\]
+in columns zero through three. These are nondecreasing both within
+a stage and across the change to $h/4$. Thus every wire dependency is
+preserved. The sum of last minus first times over columns is
+$6\cdot4^{k-1}-3$, exactly the lower bound. Negative times can be
+translated uniformly. Finite endpoints omit out-of-range gates.
+
+For $d=16$ the fused schedule carries 21 items. Alternatively process
+the four disjoint row residues of the first stage separately, then
+the ordinary second stage. Each traversal carries three items, at
+the cost of a second full pass. Both execute the same comparators,
+with shift sum $4\cdot11+11=55$. The strided traversal changes the
+read order and so falls outside Theorem~\ref{carry}. Carry alone
+predicts neither peak live registers nor elapsed time.
+\end{document}

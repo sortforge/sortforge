@@ -1,0 +1,535 @@
+\pdfoutput=1
+\documentclass[11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage{mathpazo,microtype,amsmath,amssymb,amsthm,booktabs}
+\usepackage[a4paper,textwidth=6.5in,vmargin=0.96in]{geometry}
+\usepackage[colorlinks=true,urlcolor=blue,linkcolor=blue]{hyperref}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}{Lemma}
+\newcommand{\E}{\mathbb E}
+\newcommand{\Var}{\operatorname{Var}}
+\newcommand{\eps}{\varepsilon}
+\newcommand{\lo}{\mathrm{lo}}
+\newcommand{\hi}{\mathrm{hi}}
+\newcommand{\Abar}{\overline A}
+\newcommand{\Prb}{\mathbb P}
+\title{A $1.4\,n\log_2 n$ lower bound for sorting networks\\
+through deferred comparator outputs}
+\author{SortForge research draft \quad$\cdot$\quad For review}
+\date{}
+\begin{document}
+\maketitle
+\begin{abstract}
+We give a computer-assisted lower bound for arbitrary binary sorting
+networks. When a fresh bit meets a known bit $Y$, both outputs can be
+left undecided. The only necessary promises are $L\le Y\le H$. A credit
+function on these promises allows the choices of $L$ and $H$ to depend
+on different later comparisons. Only the bits returned to ordinary
+computation need be monotone in the random seeds. We prove that a small
+perturbation of the seed law then makes the final number of ones
+concentrate. Two short integer programs check the local inequalities.
+Three of the local rules alone impose a ceiling of $1.4025$ on this
+strategy, even if its marginal potential is reoptimized.
+The proof has not been formalized in a proof assistant.
+\end{abstract}
+
+\begin{theorem}
+The minimum number $S(n)$ of comparators in any fixed network sorting
+all $n$-tuples satisfies
+\[
+ S(n)\ge \tfrac75\, n\log_2 n-O(n).
+\]
+\end{theorem}
+
+\section{The binary problem}
+
+Write $C(N,x)$ for the number of comparisons of unequal bits on input
+$x$. We use the collision method of
+\href{https://research.engineering.nyu.edu/~suel/papers/size.pdf}{Kahal\'e,
+Leighton, Ma, Plaxton, Suel and Szemer\'edi}. It suffices to show
+that every sorter of width $n\ge n_0$ admits a binary input with
+$C(N,x)\ge 1.4n$, for an absolute $n_0$.
+
+Indeed, assign $\lfloor\log_2 n\rfloor$ bits to each key from most to
+least significant. Once the first $j$ bits are fixed, gates between
+different prefixes are fixed routings. Gates within a prefix give a
+sorter of that group after contracting the routings and relabeling the
+outputs. This follows because truncation commutes with min and max and
+the network sorts every choice of the next bits. Choose a hard input
+for each group of width at least $n_0$. At most $2^jn_0$ inputs are
+in smaller groups. Each gate is charged at most once, at the first
+differing bit. Summing $1.4(n-2^jn_0)$ proves the theorem.
+
+The earlier SortForge note \texttt{pinned\_price.tex} obtained $1.38$
+and gave a $1.381417$ ceiling for strategies obliged to release entire
+bounded components into a marginal potential. Here a component can
+release a single output and retain a promise about another output.
+We give the full argument, including the concentration step.
+
+\section{A calculus of deferred outputs}
+
+Let $h$ be a symmetric nonnegative concave polygon on $[0,1]$,
+vanishing at the endpoints, with Lipschitz constant at most 64 and
+\begin{equation}\label{ordinary}
+ h(p)+h(q)\le p+q-2r+h(r)+h(p+q-r)
+ \qquad(pq\le r\le\min(p,q)).
+\end{equation}
+Section~\ref{checks} specifies and certifies the polygon. Use exact decimals
+\[
+ V=1.40002,\qquad B=1.88305,\qquad C=2.568,\qquad B'=B-.025 .
+\]
+Let $s$ be linear between successive multiples of $1/20$, with
+$s(1-p)=-s(p)$ and values at $0,1/20,\ldots,1/2$ equal to
+\[
+ 10^{-3}(213,199,184,171,150,130,105,75,48,24,0).
+\]
+The central function is
+\begin{equation}\label{balance}
+ G(p)=\tfrac12(1+V+h(p))+s(p),\qquad
+ G(p)+G(1-p)=1+V+h(p).
+\end{equation}
+
+Scan the gates in order. A pool wire has a determined random bit, increasing
+in the independent seeds used so far. Its credit is $h(p)$ for marginal
+$p$. An undecided wire carries a promise about its eventual bit $z$.
+The last column of the table is a term from earlier comparisons that
+will be booked when the bit is chosen. A guard $X$ is a stored increasing
+bit, available even if its original wire has since been used.
+\begin{center}
+\begin{tabular}{llll}
+\toprule
+State & Promise & Credit & Unbooked term\\
+\midrule
+$F$ & untouched input & $V$ & $0$\\
+$P=(l,u)$ & $l\le u$, two wires & $2V$ & $u-l$\\
+$H_d$ & $z\ge X$, fair guard, $d=1,2$ & $B,C$ respectively & $dz$\\
+$L_d$ & $z\le X$, fair guard, $d=1,2$ & $B,C$ respectively & $d(1-z)$\\
+$A$ & $z\ge X$, $\Prb(X=1)=p$ & $G(p)$ & $z$\\
+$\Abar$ & $z\le X$, $\Prb(X=1)=p$ & $G(1-p)$ & $1-z$\\
+\bottomrule
+\end{tabular}
+\end{center}
+There are also discounted copies $H'_1,L'_1$ with credit $B'$.
+A fair guard always means a threshold of a single dedicated seed with
+nominal probability $1/2$. General guards in $A,\Abar$ can have any
+dependence on past computation. Their credits always use their actual
+marginals.
+
+At a transition add the consumed unbooked terms to the current
+disagreement and subtract the new unbooked terms. Call this the
+\emph{booked amount}. We arrange that it depends only on choices already
+made. Its expectation plus new credit must cover old credit. The
+unbooked terms cancel pathwise on summation. A negative booked amount
+is allowed. Untouched states outside a transition cancel as well.
+
+\paragraph{The key identity.}
+When $F$ meets a pool bit $Y$, leave the smaller output $\Abar$ and
+the larger $A$, both guarded by $Y$. Any $l\le Y\le u$ is realizable:
+the fresh input is $l+u-Y\in\{0,1\}$. The booked amount is
+$u-l-(1-l)-u=-1$. Equation~\eqref{balance} pays exactly for this
+transition. The fresh input itself may fail to be increasing in the
+seeds. It has no earlier use and both promises remain feasible
+independently. This observation is the reason to work with output
+promises.
+
+\paragraph{Conventions.}
+Each local random choice uses a new independent uniform seed on
+$\{1,\ldots,1000\}$. In a single rule $T_a$ denotes the indicator of
+the top $1000a$ seed values, with the same seed for every threshold
+in that rule. Write $T=T_{.5}$. All bits settled at a transition
+go to the pool after routing through the current gate, including any
+settled partner from $P$. The only exceptions are explicitly retained
+states. Every rule includes its reflection, interchanging high and low,
+complementing bits, and replacing a complemented seed threshold by the
+increasing threshold $T_{1-a}$. Formally apply the rule to complemented
+old bits with the new seed read in reverse, then complement its outputs
+and interchange their order. This preserves monotonicity in the original
+seed coordinates. Nominal payments agree by symmetry.
+
+\section{Transitions without general guards}
+
+Two pool wires satisfy \eqref{ordinary} because their joint success
+probability is at least the product of their marginals. For one seed
+the covariance of increasing functions is nonnegative by multiplying
+their differences on two independent copies. Induction using conditional
+covariance gives the result on a product of ordered seeds. This also
+applies to stored guards.
+
+\paragraph{Fresh and paired wires.}
+Two $F$ wires give $P$, booking zero. Assign their inputs in the
+promised order when the two values eventually become known. Repeated
+contacts within that pair are fixed routings whose nonnegative costs
+we may ignore. In each rule involving $P$ only the indicated member
+meets the other wire. The whole pair is consumed.
+\begin{itemize}
+\item $P.l$ with $F$. Set $F=T$, retain $l$ as $L_2$ and $u$ as $H_1$,
+both guarded by $T$. The current outputs are $l,T$. Since
+$(u-l)+(T-l)=u+2(1-l)+T-2$, book $T-2$.
+\item Two low members from different pairs. Set the second low to $T$,
+retain the first low as $L_2$ and both highs as $H_1$, all guarded
+by $T$. The first low goes to the smaller output. Book $-2$.
+\item A low and a high from different pairs. Set their respective
+pairs to $(T_{.25},T_{.625})$ and $(T_{.375},T_{.75})$.
+\item $P.l$ with pool bit $Y$. Set $l=T_{.265}$ when $Y=0$ and
+$l=T_{.581}$ when $Y=1$. Keep $u$ as $A$ guarded by $l$. If $p=\E Y$,
+the new pool marginals are $w=.581p$ and $v=p+.265(1-p)$.
+The guard has marginal $w+v-p$. The booked expectation is $p-2w$
+since $(u-l)+|l-Y|-u=Y-2\min(l,Y)$.
+\end{itemize}
+
+\paragraph{Fair guards.}
+Write $D_1=B,D_2=C$, $t_1=.75,t_2=.832$. When $H_d$ has guard $X$,
+write $J_d=X\lor T_{2t_d-1}$, of marginal $t_d$. Fair guards in the
+same transition are either identical or independent under nominal laws.
+\begin{itemize}
+\item $H_d$ with $F$ or $P.l$. Use $J_d$ for the guarded bit and
+$T_{.375}$ for $F$, or $(T_{.25},T_{.625})$ for $P$.
+\item $H_1$ with $P.u$. Set $u=X$, retain the old high bit as $H_2$
+and $l$ as $L'_1$, both guarded by $X$. The smaller current output
+is $X$. If the old high bit is $z$, book $-1$ since
+$z+(u-l)+(z-u)=2z+(1-l)-1$.
+\item $H'_1$ or $H_2$ with $P.u$. Use $J_d$ for the old high and
+$u=T$. Keep $l$ as $L_1$ with the new guard $T$. Book
+$(d+1)J_d-1$. In every other rule a discounted state uses the
+ordinary rule, consuming less credit. The discount prevents repeated
+copying of a single fair guard.
+\item $H_d$ with $L_j$ guarded by $X,Z$. Use $J_d$ and
+$Z\land T_{2(1-t_j)}$ respectively. The former dominates the latter
+even if the guards coincide.
+\item Two highs. Give the larger degree the larger output, breaking
+ties arbitrarily. Write $X$ for the guard of the smaller output and
+$Z$ for the other. The smaller output is $X$ unless both degrees are
+two, when it is $X\lor T_{.25}$. For larger degree $d$ the larger
+output is $X\lor Z\lor T_a$, with $a=2t_d-1$ for identical guards
+and $a=4t_d-3$ otherwise. This gives marginal $t_d$ and respects both
+promises, including when $d=2$ and the smaller threshold is $.25$.
+\item $H_d$ with pool bit $Y$. Use $X\lor T_a$ if $Y=0$, $X\lor T_b$
+otherwise. Take $(a,b)=(.134,.413)$ for $d=1$ and $(.243,.575)$ for
+$d=2$. With $p=\E Y$, $r=\E XY$, the output marginals and expected
+booked amount are
+\[
+ w=r+b(p-r),\quad v=\tfrac12+p-r+a(\tfrac12-p+r),\quad
+ (d+1)v+(d-1)w-dp .
+\]
+\end{itemize}
+
+\section{Transitions with general guards}
+
+By reflection take the first state to be $A$ with guard $X$ of
+marginal $p$. In the first four cases write $J=X\lor T_{.595}$.
+\begin{itemize}
+\item With $F$ or $P.l$, use the corresponding $H_d$ rule with $J$
+in place of $J_d$ and degree one.
+\item With $P.u$, assign $J$ and $u=T$. Retain $l$ as $L_1$ guarded
+by $T$, booking $2J-1$.
+\item With $L_j$ of guard $Z$, assign $J$ and $Z\land T_{2(1-t_j)}$.
+\item With $\Abar$ of guard $Z$, assign $J$ and $Z\land T_{.405}$.
+The booked amount is twice the first bit plus twice the complement
+of the second bit minus one.
+\item With pool bit $Y$, use the fair-guard pool rule with degree one,
+$(a,b)=(.260,.470)$ and the actual guard marginal $p$ replacing
+$1/2$. The pool marginal in that formula is now denoted $q$.
+\end{itemize}
+
+\paragraph{Two high promises.}
+For $A$ against $A$ or $H_d$, call the second guard $Z$ with marginal
+$q$ and put $r=\E XZ$. Specify the smaller and larger output bits
+directly by their thresholds in the following table.
+\[
+\begin{array}{c|cccc}
+ (X,Z)&00&10&01&11\\ \hline
+ (\lo,\hi)&(T_b,T_a)&(T_l,1)&(T_j,1)&(1,1)
+\end{array}
+\qquad
+\begin{array}{c|rrrr}
+ \text{second state}&a&b&l&j\\ \hline
+ A&.487&.286&.403&.403\\
+ H_1&.348&.016&.049&.942\\
+ H_2&.448&.181&.662&.337
+\end{array}
+\]
+Give the larger bit to the second promise except on $10$, where the
+first must receive it. This realizes both promises. Since
+$b\le\min(a,l,j)$, the two \emph{outputs} are increasing. The bit
+sent to an individual promise need not be increasing. No other wire
+has used that bit. With $d=1$ for a second $A$, set
+\begin{align*}
+ w&=r+b(1-p-q+r)+l(p-r)+j(q-r),\\
+ v&=1-(1-a)(1-p-q+r).
+\end{align*}
+Then the second bit has marginal $v-(1-l)(p-r)$ and the expected
+booked amount is $2v+(d-1)(v-(1-l)(p-r))$.
+
+\section{Why the deferred assignments are consistent}
+
+There are two distinct requirements. First, every eventual choice must
+give one ordinary run of the original network. Second, every bit used
+as a guard or a pool wire must be increasing in the product seeds.
+It is unnecessary for the original input bits to satisfy the second
+requirement.
+
+For the first, maintain the invariant that every completion obeying
+the displayed promises extends to the processed gates, with exactly
+the already determined pool bits. Unresolved pairs have just the
+constraint $l\le u$. All other unresolved coordinates have separate
+one-sided constraints. Each rule gives a local extension backwards.
+For example, the two high promises in the last table require only
+that any forced one receive a one. At a fresh--pool contact the
+inverse formula $l+u-Y$ recovers the fresh bit without changing $Y$.
+In the rules that retain a bit, routing is determined by the promised
+order. In the two rules retaining three or two guarded bits, the
+common guard separates every lower promise from every upper promise.
+These observations also apply when promises are subsequently resolved
+at different gates. Induction, or substitution in reverse order,
+therefore gives an actual input. For the second requirement, all
+new guards and pool outputs are increasing by their formulas.
+This proves the two invariants together.
+
+At the end choose any remaining guarded bits equal to their guards.
+There are at most two unresolved wires. To see this, give the inputs
+distinct ranks for the following structural argument. An untouched
+wire can carry a global extreme. Both members of $P$ can carry their
+respective extreme. Every high promise has a path from a fresh input
+following only larger outputs, and every low promise has the reflected
+path. This is preserved in each rule that retains a promise, including
+the two outputs of a fresh--pool contact. Such a path can carry the
+global maximum or minimum on an unrestricted input of the sorter,
+regardless of our promises. Hence it must end at one of the two
+extreme output positions. Remaining credits and unbooked terms cost
+only $O(1)$. The final number of ones $K$ equals the sum of the
+increasing output bits, even though reverse substitution may produce
+nonmonotone original inputs.
+
+\section{Exact local verification}\label{checks}
+
+Run \texttt{python3 -O anc/split\_price.py} from the paper directory.
+The only local dependency is the polygon generator and checker in
+\texttt{anc/guard\_price.py}. Both use integer arithmetic with explicit
+exceptions. The generated polygon has 1,987 knots. Its construction
+by fixed-point iteration is a way of finding values, with no convergence
+assumption. The checks use just the resulting heights and slopes.
+
+The polygon checker verifies symmetry, endpoint values and concavity.
+For $r=pq$ the slack in \eqref{ordinary} is separately concave on
+each pair of knot intervals. Indeed the two arguments $pq,p+q-pq$
+are separately affine and the input values are affine on their
+intervals. Thus checking knot pairs suffices. Exchange and simultaneous
+complementation reduce to $p\le q$, $p+q\le 1$. For fixed $p,q$ the
+slack is concave in $r$ and the other endpoint $r=\min(p,q)$ is
+immediate. The split checker also verifies the first slope bound.
+
+Each remaining test uses the expected booked amount plus new credits
+minus consumed credits. For instance the comparison of two low pair
+members requires
+\[
+ -2+h(1/2)+2B+C-4V\ge0 .
+\]
+The two cases of a degree-one high meeting the high of a pair require
+\[
+ C+h(1/2)-1-2V-.025\ge0,\qquad
+ \tfrac12+h(1/4)+h(1/2)-2V+.025\ge0.
+\]
+These include both the cost of the discount and the benefit at its
+next use. Below are conservative lower bounds on selected surpluses
+from the checker. The fresh--pool identity holds with equality.
+\begin{center}
+\begin{tabular}{lr}
+\toprule
+Transition & Surplus\\
+\midrule
+Two low pair members & $.0004343$\\
+Two degree-two highs & $.0004298$\\
+Low pair member with pool & $.0000996$\\
+Degree-one high with pool & $.0000405$\\
+$A$ with high pair member & $.0015133$\\
+$A$ with pool & $.0061685$\\
+$A$ with $A$ & $.0185666$\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Here is why the finite tests cover all joint laws needed in the proof.
+For a pair of increasing bits of marginals $p,q$, the joint probability
+$r$ lies in $[pq,\min(p,q)]$. The surplus is concave in $r$, so
+check both endpoints. Use the common grid of $h$ and $s$ including
+$1/2$. For $r=pq$ the slack is separately concave on each grid
+rectangle by the same reasoning as above. For $r=\min(p,q)$ the slack
+is jointly concave on each half cut by $p=q$, since all arguments
+are affine there. With the common grid the vertices are grid points.
+This covers $A$ with pool or another $A$ and the fixed fair-guard
+versions. For $A$ against $\Abar$ the two separate terms are bounded
+independently. For the low pair member against a pool bit, the new
+credit is $G(.265+.316p)$. Its $h$ part is concave, and the checker
+adds the preimages of all bends of $s$ to the input knots.
+The remaining one-variable tests are concave on each stated interval.
+The product and interpolation denominators divide the common integer
+scales in the checker.
+
+The separate diagnostic \texttt{python3 -O anc/split\_rules.py}
+enumerates the input bits, the 1,000 seed values and the permitted
+completions in the local rules. It checks the booked amounts directly
+against binary gate outputs and tests monotonicity of the bits that
+remain observable. Reflection preserves these properties.
+
+\section{Concentration and the cost of changing the law}
+
+We recall the pinning argument from \texttt{pinned\_price.tex}. The
+following estimates are uniform over increasing functions.
+\begin{lemma}
+Let $f$ be an increasing $[0,1]$-valued function of finitely many
+independent ordered seeds with all atom masses at least a constant
+$\gamma>0$. For any sufficiently large $n$ one may transfer a common
+$t=o(1)$ from the first to the last atom of each seed and fix at most
+$\sqrt n$ seeds at their last atoms to obtain $\Var f=o(1)$.
+\end{lemma}
+\begin{proof}
+Ignore singleton seeds. Put $\eps=(\log n)^{-1/3}<\gamma/2$ and let
+$f_A$ fix the coordinates in $A$ at their largest values. The envelope
+\[
+ F(t)=\max_A(\E_t f_A-|A|/\sqrt n),\qquad 0\le t\le\eps,
+\]
+is an increasing maximum of finitely many polynomials with values in
+$[0,1]$. At some interior differentiability point $F'(t)\le1/\eps$.
+Choose a maximizing $A$ there, so $|A|\le\sqrt n$. Write $g=f_A$
+and $I_i$ for the expected range over a remaining coordinate $i$.
+Monotonicity makes the range the difference of the extreme settings.
+Differentiating the active polynomial gives $\sum I_i=F'(t)$.
+Optimality against fixing one more coordinate gives
+$(\gamma/2)I_i\le\E_t f_{A\cup\{i\}}-\E_t g\le n^{-1/2}$.
+
+For clarity, let $E_i$ average out $i$, $D_i=1-E_i$ and
+$T=\prod_i(E_i+\rho D_i)$. For $L=\sqrt{2/\gamma}$ and
+$\rho=1/(4L)$ we have $\|Tu\|_4\le\|u\|_2$. In one coordinate
+write $u=a+b$ with $a$ constant, $\E b=0$, $\|b\|_2=z$ and
+$\|b\|_\infty\le Lz$. Expansion gives
+\[
+ \E(a+\rho b)^4\le a^4+(6\rho^2+2L\rho^3)a^2z^2+
+ (2L\rho^3+L^2\rho^4)z^4\le(a^2+z^2)^2.
+\]
+Apply this in successive factors using Minkowski's inequality
+$\|\cdot\|_{L^4_y L^2_x}\le\|\cdot\|_{L^2_x L^4_y}$ between steps.
+Self-adjointness yields $\|Tu\|_2\le\|u\|_{4/3}$.
+
+Expanding $\prod_i(E_i+D_i)$ gives orthogonal parts indexed by the
+set of $D_i$ factors. On a part of degree $k$, $T$ multiplies by
+$\rho^k$. Since $|D_i g|$ is bounded by the conditional range and
+by one, $\E|D_i g|^r\le I_i$ for $r\ge1$. Splitting nonconstant
+parts at degree $d$ gives
+\[
+ \Var g\le \rho^{-2d}\sum_i\|TD_i g\|_2^2+
+ d^{-1}\sum_i\|D_i g\|_2^2
+ \le(\rho^{-2d}\sqrt{\max I_i}+1/d)\sum_i I_i .
+\]
+With $d=\lfloor\log n/(16\log(1/\rho))\rfloor$ this tends to zero.
+With no remaining coordinates the conclusion is immediate.
+\end{proof}
+
+\paragraph{Local stability.}
+Apply the lemma to $K/n$ with $\gamma=1/1000$. The rules and all
+state transitions are fixed before sampling. In particular, two fair
+guards are treated as identical only if they use the same seed index.
+The changed law preserves every pointwise promise and monotonicity.
+Pool--pool gates still satisfy \eqref{ordinary} exactly.
+
+At any other event evaluate all existing pool and general guard bits
+under their actual law. For comparison with the nominal local inequality,
+replace just the local seed and the fair guards used here by their
+uniform versions. Couple each seed by an independent uniform quantile,
+using the same quantile for its actual and nominal versions. An
+unpinned threshold changes with probability at most $t$. A replaced
+fair guard and an actual general guard or pool bit are still increasing
+in the common quantiles. Thus the association bounds used in the tests
+are valid even when these bits share a seed. Distinct nominal fair
+guards are independent. This comparison need not change the actual
+pool bit, nor need it give a consistent second run of earlier gates.
+Every event uses a bounded number of thresholds. All booked amounts
+have bounded range and all credits are Lipschitz in the marginals.
+Consequently the loss is $O(t)$ per such event, or $O(1)$ if a seed
+directly replaced there was pinned.
+
+To count the losses, there are at most $n$ events using a fresh
+wire and at most $n/2$ events consuming a pair. Only these events
+can create guarded states, with at most three created per event.
+Every other counted transition consumes a guarded state. Repeated
+contacts within a pair are free to ignore. Thus only $O(n)$ events
+need perturbation estimates. Each seed is local once and creates at
+most three fair guards. Only an ordinary $H_1$ meeting $P.u$ or
+its reflection can pass a fair guard on unchanged. Its two successors
+are degree two and discounted degree one, neither of which can pass
+it on again. Each pin therefore costs $O(1)$ in total, even if it
+influences arbitrarily many ordinary pool bits or general guards.
+
+\paragraph{Conclusion.}
+Telescoping, with the bounded terminal adjustment described above,
+gives
+\[
+ \E C(N,X)+\sum_{\text{outputs }i}h(p_i)
+ \ge Vn-O(nt+\sqrt n+1).
+\]
+For independent copies the sorted outputs differ in exactly $|K-K'|$
+places. Since $h(p)\le128p(1-p)$,
+\[
+ \sum_i h(p_i)\le64\,\E|K-K'|\le64\sqrt{2\Var K}=o(n).
+\]
+Some input therefore has at least $(1.40002-o(1))n$ unequal comparisons.
+The strict margin proves the claimed $1.4$ bound by the prefix argument.
+The implied linear correction is very large. This is an asymptotic
+result with no assertion of practical savings at finite widths.
+
+\section{A limit imposed by three transitions}
+
+There is little room to improve the coefficient by tuning the constants.
+The next bound concerns a class of proofs. It gives no upper bound on
+the true sorting constant.
+
+\begin{theorem}
+Suppose $h$ is continuous, symmetric and concave with zero endpoints
+and satisfies \eqref{ordinary}. Keep the credits $V,B,C$ variable.
+The following three requirements imply $V<1.4025$.
+\begin{enumerate}
+\item Two low pair members use the transition of Section 3, keeping
+two ordinary $H_1$ states and one $L_2$ with a common fair guard.
+\item Two $H_2$ states settle both bits into the pool immediately.
+\item An ordinary $H_1$ with a pool bit settles both immediately by a
+fixed random function of just the guard and that pool bit. Its inequality
+must hold for every associated input law with fair guard.
+\end{enumerate}
+\end{theorem}
+\begin{proof}
+The first rule gives $4V\le 2B+C-2+h(1/2)$. In the second, for
+output marginals $w\le v$ the expected booked amount is $3v+w$.
+Writing $M_d(I)=\max_{p\in I}(h(p)+dp)$ and omitting $I$ for
+$[0,1]$, we have $2C\le M_3+M_1$.
+
+For the third rule let $a$ be the chance of assigning one when both
+the guard and the pool bit are zero. With identical fair bits the
+smaller output is the guard and $v=(1+a)/2$. Therefore
+$B\le h(v)+2v-1/2$. With independent bits of biases $1/2,3/4$,
+the larger output now has $v=(7+a)/8$. The smaller output contributes
+at most $h(1/2)$ and \eqref{ordinary} on independent fair bits gives
+$h(1/2)-h(3/4)\le1/4$. Thus again $B\le h(v)+2v-1/2$.
+Splitting at $a_0=.1401$ bounds $B+1/2$ by
+\[
+ \max\left\{M_2([1/2,(1+a_0)/2]),\ M_2([(7+a_0)/8,1])\right\}.
+\]
+
+For numerical evaluation we use the uniform upper envelope from
+\texttt{pinned\_price.tex}, Section 7. Briefly, let $v(p)=p(1-p)$ and
+$Tf(p)=(f(p^2)+f(2p-p^2))/2$. Then $h\le v+Th$ and
+$T\sqrt v\le(\sqrt3/2)\sqrt v$. Continuity at the endpoints gives
+$T^m h\to0$, by bounding $|h|$ by an arbitrarily small constant plus
+a multiple of $\sqrt v$. The separate polygon $P$ verified by
+\texttt{anc/butterfly\_price.py} at parameters $(9,48,150)$ satisfies
+$v+TP-P\le\delta\sqrt v$ with $\delta=22561854/10^{13}$.
+Summing the residual shows $h\le P+4\delta$. Substitution into the
+three bounds requires only maxima of linear functions on polygon
+segments. Checking knots and interval endpoints in
+\texttt{anc/split\_cap.py} gives $V\le1.402480337234$.
+\end{proof}
+
+In particular, exceeding this ceiling requires changing at least one
+of these requirements. The third is a specific place to start. An
+$H_1$ contact with a pool bit can leave its larger output undecided,
+guarded by the OR of the two old bits. That guard has arbitrary bias
+and the deferred term has degree two. Such a state is absent here.
+\end{document}

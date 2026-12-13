@@ -1,0 +1,284 @@
+\documentclass[11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage{mathpazo,microtype,amsmath,amssymb,amsthm,booktabs}
+\usepackage[a4paper,textwidth=6.5in,vmargin=0.93in]{geometry}
+\usepackage[colorlinks=true,urlcolor=blue,linkcolor=blue]{hyperref}
+\newtheorem{theorem}{Theorem}
+\newtheorem{corollary}[theorem]{Corollary}
+\newcommand{\C}{\mathcal C}
+\title{What three extreme keys force on sixteen wires\\
+\large A classification at sixty comparators}
+\author{SortForge research draft}
+\date{}
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Consider 16-input sorting networks in which the largest one, two
+and three keys touch at most 4, 9 and 14 comparators respectively,
+and likewise for the smallest keys.
+The minimum size is 60. We classify the equality case and find
+7,000 circuit types. Their depths range from 10 to 12.
+In every type, every placement of the five largest keys touches
+exactly 24 comparators, even though the count for four keys varies.
+The computation also gives a short alternative last step in
+Tomar's proof of the unrestricted equality $S(16)=60$.
+\end{abstract}
+
+\section{Statements}
+
+Choose distinct keys. Mark the $k$ largest and count the gates
+incident to at least one mark, counting each gate once. Write
+$T^+_k$ for the worst count over placements and $T^-_k$ for the
+corresponding quantity at the bottom. Marked positions evolve by
+ordinary binary comparison, exchanging the output roles for the
+bottom experiment. Define $\C$ by the six conditions
+\[
+  T^\pm_1\le4,\qquad T^\pm_2\le9,\qquad T^\pm_3\le14 .
+\]
+This choice comes directly from Tomar's proof for size 59
+\cite[Section 23]{tomar}. It also includes the 60-gate sorter in
+SortForge's data set. We classify circuits up to input permutation,
+interchange of a gate's two incoming edges, and directed graph
+isomorphism preserving the low and high outputs of each gate.
+Independent gates may be scheduled in any order. The terminal ranks
+are intrinsic to a sorter. Duality exchanges low and high throughout
+and reverses terminal ranks. We count duals separately unless isomorphic.
+
+\begin{theorem}\label{main}
+A sorter in $\C$ has at least 60 gates. At equality the classification is
+\begin{center}
+\begin{tabular}{rrrr}
+\toprule
+Depth & Circuit types & Self-dual & Up to duality\\
+\midrule
+10 & 1750 & 162 & 956\\
+11 & 1750 & 162 & 956\\
+12 & 3500 & 0 & 1750\\
+\midrule
+All & 7000 & 324 & 3662\\
+\bottomrule
+\end{tabular}
+\end{center}
+All placements give exactly $4,9,14$ gates for the first three
+experiments. Four marks touch 19 or 20 gates. Five marks always
+touch 24. These statements hold at both ends.
+\end{theorem}
+
+\begin{corollary}
+Using Tomar's lower bounds $S(13)\ge45$, $S(14)\ge50$,
+$S(15)\ge55$, we recover $S(16)=60$.
+\end{corollary}
+\begin{proof}
+Fix the top $k$ keys at specified inputs. Delete every gate they
+touch, passing any unmarked input to the unmarked output. The result
+sorts the remaining $16-k$ inputs. The same holds at the bottom.
+A sorter with at most 59 gates thus belongs to $\C$.
+The theorem supplies both the contradiction and a matching upper bound.
+\end{proof}
+This use of the three smaller bounds is confined to the corollary.
+We have no proof that every unrestricted optimal circuit belongs to $\C$.
+For instance the unrestricted lower bounds permit a length-five
+maximum path in a 60-gate network. Any size-60, depth-nine sorter
+must violate at least one of the six conditions.
+
+\section{Separating the outside from the middle}
+
+We describe the reduction of Tomar \cite[Theorems 23.2--23.5]{tomar}
+to specify precisely what the enumeration covers.
+A fixed wire permutation is free. We may assume all gates send the
+larger value to the larger index, by absorbing any exchange of outputs
+into subsequent wiring. Such a sorter has the identity output order
+since it fixes sorted inputs. Any input relabeling can likewise be
+followed by this normalization.
+
+\paragraph{The path rule.}
+Suppose candidates for the largest remaining value occupy distinct
+possible starting wires $i$. They follow high outputs to one terminal.
+Tracing back the union of paths gives a binary tree, possibly with
+unary vertices. If lengths are bounded by $d_i$, then
+$\sum_i2^{-d_i}\le1$. Equality forces every path to use its full
+allowance and every vertex to merge two candidates. This follows by
+splitting mass equally in the reverse tree at each binary vertex.
+The analogous assertion holds for the minimum.
+
+\paragraph{First pair of outputs.}
+The 16 paths of length at most four force perfect trees on both sides.
+Any first gate on an input therefore takes two original inputs,
+since only original inputs can lie on both kinds of path.
+The first eight gates pair the inputs. The seven further merges on
+each side give a prefix $G_0$ of 22 gates. Its input dependencies
+are all internal to the prefix. Fix the maximum tree, and view its
+eight bottom pairs as leaves. The minimum tree on these leaves has
+$8!/2^7=315$ choices. Under the 128 automorphisms of the fixed tree
+there are 16 orbits, obtained by normalizing the sets of descendant
+leaves of all internal vertices.
+
+\paragraph{Second pair of outputs.}
+Run two high marks through $G_0$. One is at the maximum terminal.
+The possible other positions have costs 5 on eight wires, 6 on two
+and 7 on one. Indeed if the two first meet at level $l\ge2$ of the
+maximum tree, the cost is $4+l-1$. If they start in the same pair,
+the second leaves by the high output of the next minimum merge,
+giving cost 5. The bottom experiment is symmetric. The two sets
+intersect exactly on the eight wires of cost 5.
+The path rule is again tight since
+\[
+ 8\cdot 2^{-4}+2\cdot2^{-3}+2^{-2}=1.
+\]
+The shared eight must pair among themselves. With their four
+outputs on a side and two additional candidates of depth three,
+there are six candidates to pair. Their three winners join the
+one remaining candidate of depth two, leaving four to pair and
+then the root. This gives another prefix $G_1$ of $4+6+6=16$
+gates, with $105(15\cdot3)^2=212625$ choices per representative.
+No later gate touches a terminal already produced.
+
+\paragraph{Third pair of outputs.}
+Simulate three marks of one polarity. At every attainable remaining
+position $j$ of the third mark keep the maximum cost $w_j$ so far.
+The other two marks are already at their final positions. We reject if
+$\sum_j2^{w_j}>2^{14}$ on either side. When simulating a prefix we
+may identify states with identical marked positions, retaining only
+the largest cost, since every continuation charges them identically.
+
+In all surviving cases both sums equal $2^{14}$ and the two sets of
+positions are disjoint. The code checks these facts and constructs
+the unique remaining trees by combining the two deepest positions
+at each step, checking there are exactly two at the greatest depth.
+They form $G_2$. Disjointness and the absence of unary vertices
+again allow both trees to be scheduled first. Thus only the ten
+middle wires need a suffix. The following counts agree with
+Tomar's Proposition 23.6.
+\begin{center}
+\begin{tabular}{lr}
+\toprule
+Enumerated $G_0G_1$ & 3,402,000\\
+Surviving $G_0G_1G_2$ & 17,334\\
+Distinct binary input sets on the middle ten wires & 648\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section{A direct search at equality}
+
+The earlier computation established the impossibility of size 59.
+We use a single-key recursion and search one gate further to classify
+the circuits at size 60. For a set $X$ of binary vectors on $m$
+wires, ask for a network whose image has at most one vector per
+weight. This relaxation permits arbitrary coordinate permutations.
+For the actual middle problem it suffices, since the identity order
+chain belongs to $X$ and standard gates preserve it.
+
+\paragraph{Lower bound at a search node.}
+For each singleton $e_i\in X$ define $X_i$ by restricting $X$ to
+$x_i=1$ and deleting coordinate $i$. Suppose $b_i$ is a lower bound
+for $X_i$. If $s$ gates suffice for $X$, the high path from $i$ has
+length at most $s-b_i$. Indeed it carries a constant one on the
+restricted set and can be deleted. All singleton paths end on
+the same wire because their outputs have weight one. Thus
+\[
+   s\ge \left\lceil\log_2\sum_{i:e_i\in X}2^{b_i}\right\rceil .
+\]
+Use zero for an empty sum. Take the maximum with the complementary
+bound, restricting a zero instead. Compute recursively down to sets
+with at most one vector per weight. The implementation uses the
+equivalent Huffman rule of replacing the two smallest costs $a\le b$
+by $b+1$, as in Harder \cite{harder}. For integer exponents this
+preserves the ceiling log of the sum because the other terms are
+multiples of $2^b$. No closure assumption on restricted sets is needed.
+
+\paragraph{Branching and exactness.}
+If the lower bound does not exclude the budget, try every unordered
+pair of wires with both strict orientations represented in $X$.
+Every other gate acts as the identity or as a fixed permutation and
+can be omitted in a shortest solution. After applying a gate remove
+duplicate vectors and recurse with one less gate. A cache entry
+combines only sets made identical by explicit permutations. Relabeling
+by counts of ones need not find every equivalence. Among the 205
+distinct root problems after this relabeling, only 21 require
+branching at budget $59-|G_0G_1G_2|$. All are excluded.
+
+At budget $60-|G_0G_1G_2|$ the search finds six feasible supports,
+all with prefix length 42. A second traversal uses the feasibility
+test to list every successful suffix in the original coordinates.
+To avoid commuting duplicates, a viable gate passed over earlier at
+the same node stays forbidden until a gate touches either wire.
+Indeed it could otherwise have been commuted to the front.
+Conversely the lexicographically first schedule of each circuit
+never violates this rule. There are 36 suffixes per feasible support.
+Each is combined with every prefix giving that support.
+\begin{center}
+\begin{tabular}{lr}
+\toprule
+Prefixes admitting equality & 576\\
+Completed schedules after the above reductions & 20,736\\
+Directed circuit types & 7,000\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{Checking the quotient.}
+For each completion we check all $2^{16}$ inputs. To compare circuits,
+list the leaves of the perfect maximum tree in every possible order
+obtained by reversing children. Ordering within a first pair is
+immaterial, leaving 128 orders. For each labeling, group the gates
+by longest dependency depth. In each layer sort the unordered pairs
+of incoming edge identifiers and assign consecutive identifiers to
+their low and high outputs in that order. Take the least resulting
+sequence of layers. It reconstructs the circuit, and every isomorphism
+preserves the maximum tree and hence the set of possible codes.
+We check closure under duality and count the fixed classes.
+This proves the enumeration in Theorem~\ref{main}.
+
+\section{Consequences for deleting inputs}
+
+For each representative we simulate all marked sets of sizes one
+through five. Closure under duality supplies both polarities.
+The only varying count at fixed size within a circuit occurs for
+four marks. Of the 1820 four-subsets, the number $q$ costing 20 has
+the following distribution for high marks. The rest cost 19.
+\begin{center}
+\begin{tabular}{r|rrrrrrrrr}
+\toprule
+$q$ &236&248&264&268&288&316&364&368&380\\
+Types &164&324&164&324&324&164&2296&1620&1620\\
+\bottomrule
+\end{tabular}
+\end{center}
+In particular the five-mark conclusion concerns every one of the
+4368 possible placements in each circuit.
+
+\begin{theorem}
+Take any 60-gate circuit in $\C$. Delete the largest key or the two
+largest keys by the path operation, or do the same at the bottom.
+The resulting sorter has 56 or 51 gates respectively. Bypassing any
+one more gate, with either bijection of its inputs to its outputs,
+fails to sort even up to an output permutation.
+\end{theorem}
+\begin{proof}
+The first pair symmetry leaves eight single choices and
+$8+\binom82=36$ double choices per circuit and polarity.
+It suffices to check high deletions by duality. Verify each intact
+minor first. For each bypass, evaluate a maximal chain of binary
+inputs. Monotonicity and weight preservation make each output switch
+once, fixing its only possible rank. Test the resulting rank functions
+on binary inputs, stopping at the first discrepancy. All
+$7000\cdot(8\cdot56+36\cdot51)\cdot2=31\,976\,000$ tests find a discrepancy.
+\end{proof}
+This excludes a construction strategy. It leaves unrestricted
+$S(14)\in\{50,51\}$ and $S(15)\in\{55,56\}$ open. It does not cover
+a simultaneous redesign of the remaining gates.
+
+\paragraph{Reproduction.}
+Run \texttt{bash paper/anc/check16.sh} at the root of SortForge
+with Python 3.10 or later and a C++20 GNU compiler with OpenMP.
+The script generates the prefixes, solves the middle problems,
+classifies the circuits and checks the minors. It uses no external
+solver. The bundled 16-input network serves only as a cross-check.
+
+\begin{thebibliography}{2}
+\bibitem{tomar} T. S. Tomar, \href{https://doi.org/10.5281/zenodo.24803196}{Sorting networks on 13 to 20 inputs need 45, 50, 55, 60, 66, 71, 76 and 81 comparators}, 2026.
+\bibitem{harder} J. Harder, \href{https://arxiv.org/abs/2012.04400}{An answer to the Bose--Nelson sorting problem for 11 and 12 channels}, version 3, 2022.
+\end{thebibliography}
+\end{document}

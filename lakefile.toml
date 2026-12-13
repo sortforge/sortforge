@@ -9,6 +9,8 @@ roots = [
   "AlgebraicHalvers",
   "AntipodalModK",
   "ButterflyBarrierLB",
+  "ButterflyResidual",
+  "ButterflyResidualCert",
   "CayleyTopL",
   "CkksSingerMapB",
   "CornerstoneSort",
