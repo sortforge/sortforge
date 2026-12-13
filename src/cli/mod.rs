@@ -152,7 +152,7 @@ pub fn print_usage() {
     );
     eprintln!("  sortforge xpollinate     <sort|median> <file.json> [--out dir] [--tag TAG]");
     eprintln!(
-        "  sortforge export       <sort|median> <N> <out.bin> --seed f [--prefix-len P] [--sym 0|1]"
+        "  sortforge export       <sort|median> <N> <out.bin> --seed f [--prefix-len P] [--sym 0|1] [--sat-image-ms MS]"
     );
     eprintln!("  sortforge verify       <sort|median|topk:K|trimmed:T|dpx> <file.json>");
 }

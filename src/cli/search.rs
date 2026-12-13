@@ -496,12 +496,16 @@ pub fn cmd_export(args: &[String]) {
     let mut sym = n.is_multiple_of(2);
     let mut seed_file = String::new();
     let mut plen_opt: Option<usize> = None;
+    #[cfg(feature = "sat")]
+    let mut sat_image_ms = None;
 
     while let Some(flag) = cur.next_flag() {
         match flag {
             "--sym" => sym = cur.next_bool_flag(),
             "--seed" => seed_file = cur.next_string(),
             "--prefix-len" => plen_opt = Some(cur.next_parse()),
+            #[cfg(feature = "sat")]
+            "--sat-image-ms" => sat_image_ms = Some(cur.next_parse()),
             _ => panic!("unknown flag: {flag}"),
         }
     }
@@ -519,8 +523,14 @@ pub fn cmd_export(args: &[String]) {
     );
     let pref = &flat[..plen];
     let seed_ops = nw_to_ops(n, &flat[plen..], sym);
-    let (s1, s2) =
-        compute_prefix_outputs_u64(n, mode, sym, pref, 2_000_000).expect("prefix image too large");
+    let image = compute_prefix_outputs_u64(n, mode, sym, pref, 2_000_000);
+    #[cfg(feature = "sat")]
+    let image = image.or_else(|| {
+        let ms = sat_image_ms?;
+        assert!(matches!(mode, Mode::Sort), "SAT image requires sort mode");
+        crate::sat::sort_image_sat(n, pref, 2_000_000, ms).map(|s| (s, Vec::new()))
+    });
+    let (s1, s2) = image.expect("prefix image too large or SAT enumeration timed out");
     let bytes = write_gpu_bin(out_path, n, mode, sym, pref, &seed_ops, (&s1, &s2));
     println!(
         "exported {out_path}: N={n} mode={mode:?} sym={sym} pref={} tail_ops={} |O1|={} |O2|={} ({bytes} bytes)",

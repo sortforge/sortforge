@@ -75,6 +75,7 @@ struct RepairConfig {
     int max_depth;
     int depth_snap; // 1 = target is D <= max_depth at L <= target_ce (ruin by swapping/sliding instead of deleting)
     int n_words;
+    int witness_words;
     int catalog_len;
     uint8_t pref_wl[MAX_N];
     uint8_t pref_base_d;
@@ -101,15 +102,17 @@ struct IslandRepairState {
     int hot_injects;
 };
 
-__device__ __forceinline__ int ops_depth_dev(const RepairConfig &cfg, const Op *ops, int len) {
+__device__ __forceinline__ int ops_depth_dev(const RepairConfig &cfg, const Op *ops, int len, int *late = nullptr) {
     uint8_t wl[MAX_N];
     for (int i = 0; i < cfg.n; i++) wl[i] = cfg.pref_wl[i];
     uint8_t d = cfg.pref_base_d;
+    int count = 0;
     if (!cfg.sym) {
         for (int k = 0; k < len; k++) {
             Op op = ops[k];
             uint8_t ly = (wl[op.ai] > wl[op.aj] ? wl[op.ai] : wl[op.aj]) + 1;
             wl[op.ai] = wl[op.aj] = ly;
+            count += (ly > cfg.max_depth);
             if (ly > d) d = ly;
         }
     } else {
@@ -117,14 +120,17 @@ __device__ __forceinline__ int ops_depth_dev(const RepairConfig &cfg, const Op *
             Op op = ops[k];
             uint8_t ly = (wl[op.ai] > wl[op.aj] ? wl[op.ai] : wl[op.aj]) + 1;
             wl[op.ai] = wl[op.aj] = ly;
+            count += (ly > cfg.max_depth);
             if (ly > d) d = ly;
             if (op.ai != op.bi || op.aj != op.bj) {
                 uint8_t ly2 = (wl[op.bi] > wl[op.bj] ? wl[op.bi] : wl[op.bj]) + 1;
                 wl[op.bi] = wl[op.bj] = ly2;
+                count += (ly2 > cfg.max_depth);
                 if (ly2 > d) d = ly2;
             }
         }
     }
+    if (late) *late = count;
     return (int)d;
 }
 
@@ -217,15 +223,12 @@ __device__ __forceinline__ int full_verify_warp(
     const unsigned full_mask = 0xffffffffu;
     const int nw = cfg.n_words;
     for (int base = 0; base < nw; base += WARP_SIZE) {
-        int widx = (base + start_offset) % nw + lane;
-        if (widx >= nw) widx -= nw;
+        int widx = (base + start_offset + lane) % nw;
         uint32_t bad = eval_word_lane(cfg, states_bp, valid_masks, check_kinds, s_ops, op_len, widx, lane, smem);
         unsigned ballot = __ballot_sync(full_mask, bad != 0u);
         if (ballot != 0u) {
             int first_lane = __ffs(ballot) - 1;
-            int fw = (base + start_offset) % nw + first_lane;
-            if (fw >= nw) fw -= nw;
-            return fw;
+            return (base + start_offset + first_lane) % nw;
         }
     }
     return -1;
@@ -297,14 +300,18 @@ __global__ void repair64_kernel(
     // Temperature schedule diversity across islands (0 = pure greedy/neutral, 1..4 = SA uphill tolerance)
     const int max_uphill = (bid & 3); // 0, 1, 2, 3 extra failing vectors tolerated with small prob
     const int two_mut_pct = ((bid >> 2) & 3) * 10 + 10; // 10, 20, 30, 40%
-    const int depth_pen = cfg.depth_snap ? 12 : 40;
+    // Let half the depth islands reward removing just one late comparator,
+    // even while another independent critical path keeps the same depth.
+    const int slope = cfg.depth_snap && (bid & 16) ? 1 : 0;
+    const int depth_pen = cfg.depth_snap ? (slope ? 3 : 12) : 40;
 
     // Ensure cur_energy is synced on launch
     if (cur_energy < 0) {
         int f0 = eval_hot_failures_warp(cfg, states_bp, valid_masks, check_kinds, s_hot, s_cur, cur_len, smem);
-        int d0 = (cfg.max_depth < 999) ? ops_depth_dev(cfg, s_cur, cur_len) : 0;
+        int late = 0;
+        int d0 = (cfg.max_depth < 999) ? ops_depth_dev(cfg, s_cur, cur_len, &late) : 0;
         int over0 = (cfg.max_depth < 999 && d0 > cfg.max_depth) ? (d0 - cfg.max_depth) : 0;
-        cur_energy = f0 + depth_pen * over0;
+        cur_energy = f0 + depth_pen * over0 + slope * late;
     }
 
     for (int step = 0; step < steps_per_launch; step++) {
@@ -319,15 +326,17 @@ __global__ void repair64_kernel(
             cur_len = __shfl_sync(full_mask, cur_len, 0);
             __syncwarp();
             int f0 = eval_hot_failures_warp(cfg, states_bp, valid_masks, check_kinds, s_hot, s_cur, cur_len, smem);
-            int d0 = (cfg.max_depth < 999) ? ops_depth_dev(cfg, s_cur, cur_len) : 0;
+            int late = 0;
+            int d0 = (cfg.max_depth < 999) ? ops_depth_dev(cfg, s_cur, cur_len, &late) : 0;
             int over0 = (cfg.max_depth < 999 && d0 > cfg.max_depth) ? (d0 - cfg.max_depth) : 0;
-            cur_energy = f0 + depth_pen * over0;
+            cur_energy = f0 + depth_pen * over0 + slope * late;
             if (lane == 0) st->min_energy = cur_energy;
         }
 
         int cand_len = cur_len;
         int skip = 0;
         int cand_d = 0;
+        int late = 0;
         if (lane == 0) {
             uint64_t &rng = st->rng;
             int clen = cur_len;
@@ -401,7 +410,7 @@ __global__ void repair64_kernel(
             if (!applied) {
                 skip = 1;
             } else if (cfg.max_depth < 999) {
-                cand_d = ops_depth_dev(cfg, s_cand, clen);
+                cand_d = ops_depth_dev(cfg, s_cand, clen, &late);
                 if (!cfg.depth_snap && cand_d > cfg.max_depth) skip = 1;
                 if (cfg.depth_snap && cand_d > st->base_depth) skip = 1;
             }
@@ -413,11 +422,12 @@ __global__ void repair64_kernel(
         if (skip) continue;
         cand_len = __shfl_sync(full_mask, cand_len, 0);
         cand_d = __shfl_sync(full_mask, cand_d, 0);
+        late = __shfl_sync(full_mask, late, 0);
         __syncwarp();
 
         int f_new = eval_hot_failures_warp(cfg, states_bp, valid_masks, check_kinds, s_hot, s_cand, cand_len, smem);
         int over_d = (cfg.max_depth < 999 && cand_d > cfg.max_depth) ? (cand_d - cfg.max_depth) : 0;
-        int e_new = f_new + depth_pen * over_d;
+        int e_new = f_new + depth_pen * over_d + slope * late;
 
         int accept = 0;
         if (lane == 0) {
@@ -469,7 +479,8 @@ __global__ void repair64_kernel(
                 } else {
                     // Inject failing bulk word into hot front and recompute cur_energy!
                     if (lane == 0) {
-                        int slot = (int)(splitmix64(st->rng) & 31ULL);
+                        int pinned = (bid & 32) ? cfg.witness_words : 0;
+                        int slot = pinned + st->hot_injects % (WARP_SIZE - pinned);
                         s_hot[slot] = (uint32_t)fail_w;
                         st->hot_injects++;
                     }
@@ -529,6 +540,47 @@ static void save_json_host(const std::string &path, int n, const std::vector<std
     out << "  ]\n}\n";
 }
 
+// Transfer the CPU surfer's deletion witnesses to the GPU hot set. Pack
+// one failing input per essential suffix op first, retaining the entire
+// image for the bulk check. Only precompute for asymmetric sorting jobs.
+static int prioritize_witnesses(int n, const std::vector<Op> &ops,
+                                std::vector<uint64_t> &states) {
+    std::vector<bool> covered(ops.size()), chosen(states.size());
+    size_t remaining = ops.size();
+    for (size_t start = 0; start < states.size() && remaining; start += 64) {
+        uint64_t inputs[MAX_N] = {};
+        for (size_t j = start; j < std::min(start + 64, states.size()); ++j) {
+            for (uint64_t x = states[j]; x; x &= x - 1)
+                inputs[__builtin_ctzll(x)] |= 1ULL << (j - start);
+        }
+        for (size_t drop = 0; drop < ops.size(); ++drop) {
+            if (covered[drop]) continue;
+            uint64_t wires[MAX_N];
+            memcpy(wires, inputs, n * sizeof(uint64_t));
+            for (size_t k = 0; k < ops.size(); ++k) {
+                if (k == drop) continue;
+                const Op &op = ops[k];
+                uint64_t a = wires[op.ai], b = wires[op.aj];
+                wires[op.ai] = a & b;
+                wires[op.aj] = a | b;
+            }
+            uint64_t bad = 0;
+            for (int i = 1; i < n; ++i) bad |= wires[i - 1] & ~wires[i];
+            if (bad) {
+                chosen[start + __builtin_ctzll(bad)] = true;
+                covered[drop] = true;
+                --remaining;
+            }
+        }
+    }
+    size_t count = 0;
+    for (size_t j = 0; j < states.size(); ++j)
+        if (chosen[j]) std::swap(states[count++], states[j]);
+    printf("Deletion witnesses: %zu states covering %zu/%zu suffix ops\n",
+           count, ops.size() - remaining, ops.size());
+    return (int)((count + 31) / 32);
+}
+
 int main(int argc, char **argv) {
     if (argc < 4) {
         fprintf(stderr, "Usage: %s <states64.bin> <seconds> <out_dir> [--max-depth D] [--depth-snap] [--islands K] [--stall S] [--tag TAG]\n", argv[0]);
@@ -571,6 +623,12 @@ int main(int argc, char **argv) {
 
     int w1 = (s1_len + 31) / 32, w2 = (s2_len + 31) / 32;
     int n_words = w1 + w2;
+    if (n_words == 0 || seed_len < 2 || seed_len > MAX_OPS || n > MAX_N) {
+        fprintf(stderr, "Expected nonempty states and a suffix of 2..%d ops on at most %d wires\n", MAX_OPS, MAX_N);
+        return 1;
+    }
+    int witness_words = (!mode && !sym && n_words > WARP_SIZE)
+        ? prioritize_witnesses(n, seed_ops, s1) : 0;
     std::vector<uint32_t> bp((size_t)n * n_words, 0);
     std::vector<uint32_t> vm(n_words, 0);
     std::vector<uint8_t> ck(n_words, 0);
@@ -608,6 +666,8 @@ int main(int argc, char **argv) {
     cfg.n = n; cfg.mode = mode; cfg.sym = sym; cfg.pref_len = pref_len;
     cfg.max_depth = max_depth; cfg.depth_snap = depth_snap;
     cfg.n_words = n_words; cfg.catalog_len = (int)catalog.size();
+    witness_words = std::min(witness_words, std::min(WARP_SIZE / 2, std::max(0, n_words - 1)));
+    cfg.witness_words = witness_words;
     for (auto &c : pref) {
         uint8_t ly = std::max(cfg.pref_wl[c.first], cfg.pref_wl[c.second]) + 1;
         cfg.pref_wl[c.first] = cfg.pref_wl[c.second] = ly;
@@ -645,8 +705,15 @@ int main(int argc, char **argv) {
         h_islands[b].rng = 0x9e3779b97f4a7c15ULL * (uint64_t)(b + 1) ^ 0x517cc1b727220a95ULL;
         // Spread hot words evenly across BOTH s1 and s2!
         for (int w = 0; w < WARP_SIZE; w++) {
-            int idx = (w < 16 && w1 > 0) ? ((b * 13 + w * 7) % w1) : (w1 + ((b * 13 + w * 7) % std::max(1, w2)));
-            h_islands[b].hot_words[w] = (uint32_t)(idx % std::max(1, n_words));
+            // Sort has no second slice. Spread all lanes across its one slice.
+            int idx = (b * 13 + w * std::max(1, n_words / WARP_SIZE)) % n_words;
+            if (w1 && w2 && n_words > WARP_SIZE)
+                idx = w < 16 ? (b * 13 + w) % w1 : w1 + (b * 13 + w - 16) % w2;
+            if ((b & 32) && witness_words) {
+                int rest = n_words - witness_words;
+                idx = w < witness_words ? w : witness_words + (b * 13 + w - witness_words) % rest;
+            }
+            h_islands[b].hot_words[w] = (uint32_t)idx;
         }
     }
 

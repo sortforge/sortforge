@@ -717,6 +717,73 @@ mod imp {
         (sat, inputs)
     }
 
+    fn unsorted_outputs(sat: &mut Sat, n: usize, nw: &[CE]) -> (Vec<i32>, Vec<i32>) {
+        let (inputs, wires) = sat.encode_network(n, nw);
+        let mut bad = Vec::with_capacity(n - 1);
+        for pair in wires.windows(2) {
+            let b = sat.new_var();
+            sat.add_clause(&[-b, pair[0]]);
+            sat.add_clause(&[-b, -pair[1]]);
+            bad.push(b);
+        }
+        sat.add_clause(&bad);
+        (inputs, wires)
+    }
+
+    /// Enumerate distinct unsorted prefix outputs even when intermediate clusters
+    /// overflow. A timeout or size limit must never yield a partial GPU image.
+    pub fn sort_image_sat(n: usize, nw: &[CE], limit: usize, timeout_ms: u64) -> Option<Vec<u64>> {
+        assert!((2..=64).contains(&n));
+        let mut sat = Sat::new(timeout_ms);
+        let (_, outputs) = unsorted_outputs(&mut sat, n, nw);
+        let mut image = Vec::new();
+        let mut block = Vec::with_capacity(n);
+        loop {
+            match sat.solve() {
+                20 => {
+                    image.sort_unstable();
+                    return Some(image);
+                }
+                10 if image.len() < limit => {
+                    let word = extract_cex(&sat, &outputs);
+                    image.push(word);
+                    block.clear();
+                    for (i, &v) in outputs.iter().enumerate() {
+                        block.push(if word >> i & 1 == 1 { -v } else { v });
+                    }
+                    sat.add_clause(&block);
+                }
+                _ => return None,
+            }
+        }
+    }
+
+    #[test]
+    fn projected_outputs_match_exhaustive_simulation() {
+        use crate::network::{eval_ces_u64, sorted_target_u64};
+        let gates = [
+            CE::new(0, 1),
+            CE::new(2, 3),
+            CE::new(0, 2),
+            CE::new(1, 3),
+            CE::new(1, 2),
+        ];
+        for p in 0..=gates.len() {
+            let prefix = &gates[..p];
+            let mut expected: Vec<_> = (0..16)
+                .map(|x| eval_ces_u64(x, prefix))
+                .filter(|&x| x != sorted_target_u64(4, x.count_ones() as usize))
+                .collect();
+            expected.sort_unstable();
+            expected.dedup();
+            let len = expected.len();
+            assert_eq!(sort_image_sat(4, prefix, len, 5000), Some(expected));
+            if len > 0 {
+                assert_eq!(sort_image_sat(4, prefix, len - 1, 5000), None);
+            }
+        }
+    }
+
     /// Exact Tseitin SAT verification for `Mode::Sort` with counterexample extraction (`N <= 64`).
     /// Returns `Some(Ok(()))` on UNSAT (100% valid), `Some(Err(cex_in))` on SAT with the failing
     /// input bitvector, or `None` on timeout.
@@ -730,15 +797,7 @@ mod imp {
         }
         assert!(n <= 64, "verify_cadical_sort_cex requires N <= 64, got {n}");
         let mut sat = Sat::new(timeout_ms);
-        let (inputs, wires) = sat.encode_network(n, nw);
-        let mut bad = Vec::with_capacity(n - 1);
-        for k in 0..(n - 1) {
-            let b = sat.new_var();
-            sat.add_clause(&[-b, wires[k]]);
-            sat.add_clause(&[-b, -wires[k + 1]]);
-            bad.push(b);
-        }
-        sat.add_clause(&bad);
+        let (inputs, _) = unsorted_outputs(&mut sat, n, nw);
         match sat.solve() {
             20 => Some(Ok(())),
             10 => Some(Err(extract_cex(&sat, &inputs))),
@@ -910,7 +969,7 @@ mod imp {
 
 #[cfg(feature = "sat")]
 pub use imp::{
-    verify_cadical_exact, verify_cadical_median_cex, verify_cadical_median_cex_ordered,
+    sort_image_sat, verify_cadical_exact, verify_cadical_median_cex, verify_cadical_median_cex_ordered,
     verify_cadical_median_slice_cex, verify_cadical_sort_cex, FLit, Sat,
 };
 
