@@ -1,6 +1,30 @@
 # Constructive Sorting Network Breakthroughs
 
-All networks and kernels in this report are newly synthesized, explicitly constructed, and independently verified (exact $2^N$ CaDiCaL Tseitin UNSAT proofs for every network up to $N = 256$, and exact exhaustive poset + Lean 4 `PeriodicMerge.lean` modular proofs for $N \in \{512, 761, 1024\}$).
+The small records below use CaDiCaL Tseitin UNSAT proofs through $N = 256$ and exhaustive poset checks with the Lean 4 periodic merge results for $N \in \{512, 761, 1024\}$.
+
+## Terminal caps & lifting the 835-gate corner merger
+
+The [terminal caps proof](../../paper/terminal_caps.pdf) builds on [scale transfer](../../paper/corner_lift.pdf) to move terminal comparisons across Young-diagram joins, improving the general power-of-two second-order constant to **$-0.414194\,N\log_2 N$** and beating our previous constructive records across $N = 512\ldots 131{,}072$:
+
+| Inputs | Comparators | Depth | Delta vs. prior SortForge |
+|---:|---:|---:|---|
+| 512 | **9,325** | 49 | -2 CEs (`Sort_512_9325_49.json`) |
+| 1,024 | **23,091** | 61 | -2 CEs, -3D (`Sort_1024_23091_61.json`) |
+| 2,048 | **56,133** | 79 | -6 CEs |
+| 4,096 | **133,571** | 92 | -10 CEs |
+| 8,192 | **316,267** | 104 | *(new milestone)* |
+| 65,536 | **3,860,681** | 162 | -298 CEs, -2D vs. `corner_lift` (`3,860,979 D=164`) |
+| 131,072 | **8,769,427** | 178 | -1,108 CEs, -2D vs. `corner_lift` (`8,770,535 D=180`) |
+
+Reproduce and verify every leaf certificate, splice profile, and emitted circuit with `python3 -O paper/anc/terminal_caps.py` (`--emit` writes JSONs on demand).
+
+The [scale transfer proof](../../paper/corner_lift.pdf) (implemented directly in Rust `construct`) gives `3,860,979` (`D=164`) at `65,536`, `8,770,535` (`D=180`) at `131,072`, `19,725,605` (`D=204`) at `262,144`, and `44,096,051` (`D=235`) at `524,288`:
+
+```sh
+cargo run --release -- construct 65536 --out /tmp/square.json
+python3 -O paper/anc/corner_lift.py /tmp/square.json
+cargo test --release forge::periodic::corner -- --include-ignored
+```
 
 ## 1. Key Mathematical Construction: 2D Young-Diagram Quarter-Split (`16×16 → 4×(8×8)` & `16×32 → 8×(8×8)`)
 
@@ -55,13 +79,19 @@ By viewing $N = 256$ as a $16 \times 16$ row-and-column-sorted matrix ($16\,S(16
 | `Young4_16x16_835_10.json` | Coupled Young-Corner $16 \times 16$ 4-quadrant merger | 256 | **835** | **10** | **-32 CEs** vs standard `867` (shatters Van Voorhis 1974!) | `0 / 24,968` fails (exact $\mathcal{R}$) + Lean 4 + $2^{256}$ UNSAT |
 | `Young4_16x16_837_9.json` | Depth-9 Coupled Young-Corner $16 \times 16$ merger | 256 | **837** | **9** | **-10 CEs** vs VV `847` (`Sort_256`: `3,641 D=40`, `3,649 D=38`) | `0 / 24,968` fails + CaDiCaL UNSAT |
 | `Young4_16x16_839_8.json` | Depth-8 Coupled Young-Corner $16 \times 16$ merger | 256 | **839** | **8** | **-8 CEs** vs VV `847` (`Sort_256`: `3,643 D=39`, `3,651 D=37`, `3,683 D=35`) | `0 / 24,968` fails + CaDiCaL UNSAT |
+| `M4_C4_13_150_8.json` | Mirror-sym $M_4^{C_4}(13)$ ($4\times 13$ Young diagrams) | 52 | **150** | **8** | **-2 layers + sym** vs `M4_C4_13_150_10.json` | `0 / 2,380` fails (exact $C_4$ poset) |
+| `M4_C4_14_167_8.json` | Mirror-sym $M_4^{C_4}(14)$ ($4\times 14$ Young diagrams) | 56 | **167** | **8** | **-2 layers** vs prior `D=10` | `0 / 3,060` fails (exact $C_4$ poset) |
+| `M4_C4_15_184_9.json` | Mirror-sym $M_4^{C_4}(15)$ ($4\times 15$ Young diagrams) | 60 | **184** | **9** | **-1 layer** vs `M4_C4_15_184_10.json` | `0 / 3,876` fails (exact $C_4$ poset) |
+| `M4_C4_16_201_8.json` | Mirror-sym $M_4^{C_4}(16)$ ($4\times 16$ Young diagrams) | 64 | **201** | **8** | **-1 layer** vs `D=9` | `0 / 4,845` fails (exact $C_4$ poset) |
 
 ## 3. New Verified Constructive Sorting Networks
 
 | Network File | $N$ | Size $L$ | Depth $D$ | Prior Constructive | Delta vs. Prior | Delta vs. Batcher | Exact Verification |
 | --- | ---: | ---: | ---: | --- | --- | ---: | --- |
 | `Sort_48_361_19.json` | 48 | **361** | **19** | `363, D=19` | **-2 CEs at D=19** (-2D vs Batcher) | -6 | CaDiCaL $2^{48}$ UNSAT (`0.32s`) |
-| `Sort_56_445_20.json` | 56 | **445** | **20** | `449, D=20` | **-4 CEs at D=20** (-1D vs Batcher) | -14 | CaDiCaL $2^{56}$ UNSAT (`0.10s`) |
+| `Sort_52_395_21.json` | 52 | **395** | **21** | `395, D=23` | **-2D** (via `M4_C4_13_150_8.json`) | -20 | CaDiCaL $2^{52}$ UNSAT |
+| `Sort_56_441_20.json` | 56 | **441** | **20** | `441, D=22` / `445, D=20` | **-2D / -4 CEs** (via `M4_C4_14_167_8.json`) | -18 | CaDiCaL $2^{56}$ UNSAT |
+| `Sort_60_483_22.json` | 60 | **483** | **22** | `483, D=23` | **-1D** (via `M4_C4_15_184_9.json`) | -24 | CaDiCaL $2^{60}$ UNSAT |
 | `Sort_96_959_28.json` | 96 | **959** | **28** | `971, D=29` | **-12 CEs, -1D** | -48 | CaDiCaL $2^{96}$ UNSAT (`2.50s`) |
 | `Sort_100_1035_32.json` | 100 | **1,035** | **32** | `1,037, D=30` | **-2 CEs** (nondominated min-size) | -42 | CaDiCaL $2^{100}$ UNSAT |
 | `Sort_128_1409_34.json` | 128 | **1,409** | **34** | `1,410, D=34` | **-1 CE** | -62 | CaDiCaL $2^{128}$ UNSAT |
@@ -78,7 +108,9 @@ By viewing $N = 256$ as a $16 \times 16$ row-and-column-sorted matrix ($16\,S(16
 | `Sort_256_3651_37.json` | 256 | **3,651** | **37** | VV 1974: `3,651` | **Ties VV at D=37** | -188 | CaDiCaL $2^{256}$ UNSAT |
 | `Sort_256_3683_35.json` | 256 | **3,683** | **35** | Batcher `3,839, D=36` | **-1D vs Batcher** | -156 | CaDiCaL $2^{256}$ UNSAT |
 | `Sort_256_3711_34.json` | 256 | **3,711** | **34** | `3,743, D=34` | **-32 CEs at D=34** (`-2D` vs Batcher) | -128 | CaDiCaL $2^{256}$ UNSAT |
+| `Sort_512_9325_49.json` | 512 | **9,325** | **49** | `9,327, D=49` | **-2 CEs** (`terminal_caps`) | -402 | Exact modular proof (`paper/anc/terminal_caps.py`) |
 | `Sort_512_9327_49.json` | 512 | **9,327** | **49** | `9,381, D=50` | **-54 CEs, -1D** | -400 | Exact modular proof (`16*Sort_32 + 2*M_16(16) + F(2,16;256)` + Lean 4 `PeriodicMerge.lean`) |
 | `Sort_761_16104_60.json` | 761 | **16,104** | **60** | `16,151, D=63` | **-47 CEs, -3D** | -658 | NTRU Prime PQC prime size; greedy Knuth wire-fix from verified `Sort_768` (`4*Sort_192_2529_37 + M_4(192)`) |
+| `Sort_1024_23091_61.json` | 1024 | **23,091** | **61** | `23,093, D=64` | **-2 CEs, -3D** (`terminal_caps`) | -972 | Exact modular proof (`paper/anc/terminal_caps.py`) |
 | `Sort_1024_23093_64.json` | 1024 | **23,093** | **64** | `23,221, D=63` | **-128 CEs** | -970 | Exact modular proof (`16*Sort_64 + 4*M_16(16) + F(4,16;256)` + Lean 4 `PeriodicMerge.lean`) |
 | `Sort_1024_23221_63.json` | 1024 | **23,221** | **63** | `23,267, D=70` | **-46 CEs, -7D** (nondominated `D=63`) | -842 | Exact modular proof (`4*Sort_256_3671_40 + M_4(256)` + Lean 4 `PeriodicMerge.lean`) |
