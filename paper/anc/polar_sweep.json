@@ -1,0 +1,25 @@
+{
+  "prices": {
+    "b": 18446744073709551616,
+    "collector_per_bit_upper": "2.484383872800",
+    "conditional_leading_rates_by_compressor": {
+      "37/10": "7.989465025144",
+      "57/10": "9.993371275144"
+    },
+    "depth": 2722258935367507726744036743522402959360,
+    "family_rate": "35887/20000",
+    "including_padding_and_finish_upper": "1.794349750117",
+    "inverse_information_upper": "1.794349724782",
+    "long_step_per_bit_upper": "1.794349743502",
+    "sufficient_R_for_rate": 411376139330301510538742295639337626245683966408394965837152256,
+    "tree_per_bit_upper": "1.794349724793"
+  },
+  "small_checks": {
+    "cover_pairs": 21840,
+    "group_inputs": 6656,
+    "lane_cuts": 98304,
+    "physical_orientations": 46080,
+    "stopped_tree_marginals": 72,
+    "window_and_shift_tests": 27692
+  }
+}

@@ -1,0 +1,626 @@
+\documentclass[11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage{mathpazo,microtype,amsmath,amssymb,amsthm,booktabs}
+\usepackage[a4paper,textwidth=6.5in,vmargin=0.93in]{geometry}
+\usepackage[colorlinks=true,linkcolor=blue]{hyperref}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newcommand{\E}{\mathbb E}
+\newcommand{\floor}[1]{\left\lfloor #1\right\rfloor}
+\newcommand{\ceil}[1]{\left\lceil #1\right\rceil}
+\title{What survives a zoom in a sorting network?\\
+\large A continuous image-count obstruction and a two-sided collector}
+\author{SortForge research note}
+\date{}
+\begin{document}
+\maketitle
+\begin{abstract}
+A continuous first-layer example loses over $0.03197$ bits under
+convexification, even on the central dyadic cut. A separate deterministic
+witness rules out arbitrarily long stretches of local odd-even layers
+between cleanups. On the positive side, a circuit accepting minority
+load $1/5$ contracts distant prefix and suffix errors by $2^{-R}$ at
+cost $[63R/(16\log_2 3)+O(\log^2(R+2))]N$. This includes transport
+over arbitrarily many blocks. We give the remaining local sorting
+condition and an all-width reduction. The local condition at the
+desired price is open. In particular $2.48429$ is a transport rate,
+and this note establishes no new full sorting coefficient.
+\end{abstract}
+
+Logs are base two. A comparator sends the smaller input to the
+earlier output. Fixed permutations are free. Write $h$ for binary
+entropy, with $0\log 0=0$. At zero count $z$ let $e$ count ones
+in the first $z$ wires. Equivalently it counts zeros in the suffix
+and is half the distance from the sorted word. All statements about
+arbitrary inputs use the threshold principle: thresholding commutes
+with every gate, and an inverted pair survives some threshold.
+
+\section{An exact image calculation}
+
+For a fixed binary weight let $\mathcal I$ be the set of possible
+outputs of the random circuit so far, over \emph{all} inputs of
+that weight. We may also project onto a specified set of blocks.
+For $b$ blocks of width $m$ with one fractions $x$, set
+\[
+ F(x)=\frac{\E|\mathcal I(x)|}{\prod_{i=0}^{b-1}\binom m{mx_i}} .
+\]
+This is at most one. After fresh independent uniform permutations
+within the blocks, each specified word of type $x$ belongs to the
+image with probability $F(x)$. This uses transitivity and linearity
+of expectation, without independence of membership events.
+Splitting blocks of size $2m$ into halves after this randomization
+gives exactly the parent fraction evaluated at the pairwise averages.
+
+Compare corresponding wires in disjoint block pairs, after independent
+uniform permutations. For one output pair of densities $u\le v$, the
+fraction of words of that type ordered on every comparator is
+\[
+ J_m(u,v)=\frac{\binom{mv}{mu}}{\binom m{mu}}.
+\]
+There are $m(v-u)$ mixed positions. Choosing $k$ of them to have
+had their one on the left gives input densities $u+k/m,v-k/m$.
+Consequently the simultaneous full-layer bound is
+\[
+ F'(x)\le\prod_{ij}J_m(x_i,x_j)
+ \min\left\{1,\ \sum_{\mathbf k} F(p(\mathbf k))
+            \prod_{ij}\binom{m(x_j-x_i)}{k_{ij}}\right\}.
+ \tag{1}
+\]
+Here $p$ makes the indicated replacements on all paired coordinates.
+Indeed, for each ordered word use the union bound on its preimages,
+then cap that probability at one. Infeasible types have fraction
+zero. This is a closed-window formula. Gates crossing the edge of a
+projected window require their own transition bound.
+
+There is a useful exact simplification. Given a bound
+$F(p)\le K2^{-m(a\cdot p-c)}$, sum the preimages in (1)
+\emph{before} estimating any binomial coefficients. Each pair
+gives the factor $(1+2^{a_j-a_i})^{m(x_j-x_i)}$ in addition
+to the value of the bound at $x$. Equivalently replace the
+two slopes by
+\[
+ a'_i=\log(2^{a_i}+2^{a_j}),\qquad
+ a'_j=-\log(2^{-a_i}+2^{-a_j}).
+\]
+This costs no polynomial factor. The product of $J_m$ terms
+and the cap at one in (1) still apply. Any convex combination
+of available affine lower bounds can be used as the input
+bound, with the same common $K$.
+
+\paragraph{Finite widths.}
+Write $F\le 2^{-mV}$, and define $D(u,v)=h(u)-v h(u/v)$,
+with $D(0,0)=0$. The continuous full-layer operator studied here is
+\[
+ {\cal T}V(x)=\sum_{ij}D(x_i,x_j)+
+ \max\left(0,\inf_{0\le q_{ij}\le 1}\left\{
+ V(p)-\sum_{ij}(x_j-x_i)h(q_{ij})\right\}\right), \tag{2}
+\]
+where $p_i=x_i+(x_j-x_i)q_{ij}$ and $p_j=x_i+x_j-p_i$.
+For $s$ pairs, (1) gives $F'\le(m+1)^{2s}2^{-m{\cal T}V}$.
+Indeed $\binom nk$ lies between $2^{nh(k/n)}/(n+1)$ and
+$2^{nh(k/n)}$ by the mode of the binomial distribution, and there
+are at most $(m+1)^s$ terms. A multiplicative slack at least one
+carries forward once. Projection dropping $a$ blocks subtracts
+their entropy sum from $V$, takes the infimum over extensions and
+clips at zero, with factor $(m+1)^a$. This follows by counting
+extensions explicitly. On doubling the resolution the exponent
+doubles in the new units, while a multiplicative slack is unchanged.
+
+For example, if at a fixed width all forbidden types satisfy
+$V\ge \sum h(x_i)+\gamma$ and the slack is $(m+1)^B$, the failure
+probability at that cut is at most $(m+1)^{B+b}2^{-\gamma m}$
+by Markov's inequality. Sum this over all windows, levels and the
+$N+1$ possible weights. For at most $(N+1)^k$ tests in total,
+$m\le N$ and a uniform $B$, it suffices to have
+$m\ge (B+b+k+1)\log(N+1)/\gamma$. This conditional estimate does
+not supply a uniform $B$ or a positive $\gamma$ in an iteration.
+In particular polynomial factors from prior scales cannot simply
+be erased. One sufficient rule for avoiding accumulation is to
+certify each positive target facet with an extra $\eta>0$ in
+the exponent on the region where that facet wins. If the
+one-zoom overhead there is $(m+1)^B$, taking
+$m\ge (B+b+k+1)\log(N+1)/\min(\eta,\gamma)$ absorbs the
+entire overhead at every zoom by induction, starting with unit
+slack. Where the zero facet wins, use $F\le1$ directly.
+If forbidden types are discarded en route, propagate the image
+of paths surviving the tests and charge the first discarded
+type by the same union bound. This avoids conditioning future
+permutations on survival.
+
+\section{A loss between samples}
+
+Use six child blocks. The even layer $E$ pairs $(0,1),(2,3),(4,5)$
+and the odd layer $O$ pairs $(1,2),(3,4)$. On the dyadic cut the
+ideal densities are $(0,0,1,1,1,1)$. Consider the proposed
+closed-window calculation on $\sum x_i=4$. Start with a
+nonnegative parent bound $U$ on three blocks, zoom by taking
+twice $U$ on the pair averages, apply $n$ copies of $EO$ using
+(2), then project onto coordinates $1,2,3$. An inductive lower
+bound on the exponent must be no larger than this projected
+update. The same necessary condition applies if one weakens the
+bound by convex minorants along the way.
+
+\begin{theorem}\label{gap}
+Let $1\le n\le10$ and suppose $U(t,1-t,1)=0$ for all sufficiently
+small $t\ge0$. This includes finite maxima of zero and affine
+facets with strictly positive offsets at the ideal point. If $U$
+is inductive as above, the first $E$ update exceeds its greatest
+convex minorant by more than $0.03197$ bits at
+$(1/32,1/32,15/16,1,1,1)$.
+\end{theorem}
+\begin{proof}
+Put $f(t)=U(t,1-t,1)$ and $g(t)=D(t,1-t)$.
+At the point $(0,t,1-t,1,1,1)$ the first $E$ can choose the
+balanced preimage in both nonconstant pairs, giving steering
+entropy $2t$. All subsequent updates can choose the unchanged
+preimage, costing zero on $E$ and $g(t)$ on $O$. Projection
+drops only pure coordinates for this extension. Hence
+\[
+ f(t)\le n g(t)+[2f(t/2)-2t]_+.
+\]
+Here $g(t)=(1-2t)\log(1-2t)-2(1-t)\log(1-t)$ is convex on
+$[0,1/2)$ by differentiation, and $g(0)=0$. Since
+$10g(1/10)<1/5$, we have $ng(s)\le2s$ for $s\le1/10$.
+Starting from a sufficiently small dyadic subdivision and
+doubling back gives $f(t)\le ng(t)$ for $0\le t\le1/5$.
+For $n=6$ this extends to $6/25$ using $6g(3/25)<6/25$.
+
+Now take $X(a)=(a,a,1-2a,1,1,1)$. The exact expression (2)
+on the first layer is $h(a)+[2f(a)-2a]_+$, since all preimages
+have the same three averages. For $a=1/16$, $10g(a)<a$.
+The values at $0,a$ are thus $0,h(a)$, and the midpoint
+value is at least $h(a/2)$. The difference
+$h(a/2)-h(a)/2>0.03197$ proves the claim.
+\end{proof}
+
+There is an even simpler instance with no induction. For $U=0$
+the first update along this entire line is $h(a)$. Allowing
+unbounded affine slopes cannot remove the loss. This test concerns
+the operator (2), not the unknown true image or every possible
+stronger counting rule.
+
+\paragraph{A quantified projection problem.}
+For $n=10,8,6$ respectively, the same operator cannot eliminate
+types with $x_0=0.030,0.045,0.075$ by a negative image-count
+exponent. Here is a rational certificate. For a row $(a,b,c)$
+use $(a,b,1-b,1-a,1,1)$ after $E$ and replace $b$ by $c$ after
+$O$. If the preceding row ended at $(A,C)$, require $A+C=a+b$,
+$a\le A\le b$ and $a\le c\le b<1/2$. Initially take
+$A=C=t=(a+b)/2$ for the first row and $v=2ng(t)$. Successive
+upper bounds for the exponent are
+\begin{align*}
+ v_E&=2D(a,b)+[v-2(b-a)h((A-a)/(b-a))]_+,\\
+ v_O&=g(c)+[v_E-(1-2c)h((b-c)/(1-2c))]_+ .
+\end{align*}
+Use these preimages in (2), leaving pair $(3,4)$ unchanged on
+$O$. Set $v=v_O$ and continue. The rational rows in
+\texttt{anc/exch\_sort.py} have entropy sum minus the displayed
+bound greater than $1/10$ at \emph{every} layer. The last row
+has $a$ as stated. This proves a limitation of the estimate,
+not existence of a word at each of these densities.
+
+If the discarded left block has density $a$ here, the retained
+triplet has sum $2-a$. Its children have total $4-2a$ before
+any exchange with the exterior. Resetting that sum to four changes
+the feasible set. More generally the normalized cut phase changes
+by $z\mapsto 2z\bmod 1$, with reflection allowed by complementing
+and reversing. A calculation at a stationary phase does not cover
+all cuts.
+
+\section{A deterministic limit on the gap between cleanups}
+
+A zoom splits every block in two and applies $l$ alternating pair
+layers starting even. EO uses a perfect matching across each
+participating pair of blocks. BF first compares the halves inside each
+participating block, then the upper half of the left block with
+the lower half of the right block. An unpaired block is idle.
+Matchings are arbitrary. We allow arbitrary block permutations
+before each zoom. In BF-fixed the halves retain their identities
+within a zoom, and BF-free allows reshuffling within each block
+between layers. All indices start at zero.
+
+\begin{theorem}\label{witness}
+For each row below, $R\ge R_0$ consecutive zooms on two initial
+blocks of width $W$ can leave more than $W/2^R$ ones before the
+true cut, for every choice of matchings and sufficiently large
+dyadic $W$ at fixed $R$. The input has one mixed block with at
+most $W/5$ ones, followed by a pure one block.
+\end{theorem}
+\begin{center}
+\begin{tabular}{lrrrrr}
+\toprule
+schedule & $l$ & $d$ & $j$ & $c$ & $R_0$\\ \midrule
+EO & 8 & 4 & 6 & 1,132 & 14\\
+EO & 12 & 4 & 2 & 82,568 & 20\\
+EO & 16 & 5 & 14 & 3,894,172 & 26\\
+EO & 20 & 5 & 10 & 316,921,987 & 33\\
+BF-fixed & 3 & 4 & 11 & 40 & 9\\
+BF-fixed & 4 & 4 & 10 & 225 & 11\\
+BF-fixed & 6 & 4 & 8 & 2,680 & 15\\
+BF-fixed & 8 & 4 & 6 & 56,270 & 19\\
+BF-fixed & 10 & 4 & 4 & 1,650,775 & 24\\
+BF-fixed & 12 & 4 & 2 & 76,791,330 & 30\\
+BF-free & 8 & 4 & 6 & 129,816,927 & 30\\
+BF-free & 10 & 4 & 4 & 19,239,548,369 & 38\\
+BF-free & 12 & 4 & 2 & 3,057,577,657,459 & 45\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{proof}
+A score bounds the number of input ones needed in the first
+block to force a given wire to one. The second block is already
+one. Start with scores $(1,0)$. A gate on scores $x,y$ gives
+$x+y,\min(x,y)$ by union of witnesses and monotonicity. Retain
+a common upper bound within each permutable set by taking its
+maximum. In particular BF on half scores $a,b,c',d'$ gives
+\[
+ (a+b,\ \min(a,b)+c'+d',\ \min(a,b,c'+d'),\ \min(c',d')) .
+\]
+At a zoom duplicate each parent bound. The table gives the bound
+$c$ in block $j=2^d-l-2$ after $d$ zooms.
+
+Let $p=2/2^d$. Force $\min(W/2^d,\floor{pW/c})$ distinct
+wires of that block by union, adding arbitrary first-block ones
+to reach exactly $pW$. This number forced exceeds $W/2^R$
+for large enough $W$ because $2^{R_0}>\max(2^d,c/p)$.
+A one in block $i$ cannot pass block $2i+l$ at the next zoom.
+The first layer stays in the parent and each later layer moves
+by at most one block. Labeling ones bijectively through each
+gate, the right edge after $s$ more zooms is at most
+\[
+ W\,\frac{2^s j+(2^s-1)l+1}{2^{d+s}}
+ \le W(j+l)/2^d=(1-p)W.
+\]
+This is the true zero count. The same proof allows additional
+pure one blocks on the right.
+\end{proof}
+
+In fact, taking $s=R-d$, the right edge in the proof is at
+most $z-(l-1)W/2^R$. For $l\ge4$, even three alternating layers that sort
+adjacent pairs of final blocks \emph{exactly} cannot repair
+any such forced one, since they advance an item by at most
+three blocks. For this failure only one witness is needed:
+$W\ge c/p$ suffices for every $R\ge d$ with the required
+divisibilities. This includes a single pass starting at the
+root with the following width adjustment. Prepend the split of
+a $2W$-wire array into the two blocks. In EO all initial cross
+comparisons leave an arbitrary left block and a pure one right
+block unchanged. In BF each of the $\ceil{l/2}$ participating
+root layers at most doubles the score on the left block,
+because the right block stays pure and cross comparisons
+make no changes. Thus $W\ge 2^{\ceil{l/2}}c/p$ suffices for BF.
+An initial fixed permutation can be inverted when choosing the
+input. For $l=3$ halve $p$ and double the required width.
+The same forced one then lies an additional $W/2^d$ places
+left of the new cut, enough to defeat the finisher for $R\ge d$.
+For example, one BF-fixed pass with three layers per zoom and
+eight-wire leaves fails already at $N=8192$: here $W=4096$,
+$R=9$, and $4\cdot40\le W/16$. For EO with twenty layers and
+the same leaves, $N=2^{34}$ suffices. These failures persist
+even when the final width grows logarithmically with the input size.
+
+These are sufficient failure horizons, not optimal ones. They
+exclude a proof starting each long stretch with arbitrary contents
+in the active block and relying only on distant population bounds.
+A restriction on reachable inputs, a second pass returning to large
+widths, or interleaved sweeps can change the conclusion.
+
+\section{A two-sided collector with a fixed entry density}
+
+Write $P_i$ for the number of ones in the first $i$ whole blocks
+of width $W$, and $Z_i$ for the number of zeros in the last $i$.
+The following construction uses the collision count of
+\emph{One circuit for both sparse tails} and the recursive
+source contraction idea of \emph{An exact sorting network with
+a five-scale schedule}. We include the full argument.
+
+\begin{theorem}\label{collector}
+For integer $R\ge1$ put
+\[
+ L=\ceil{\log(R+2)},\quad d=6L+10,\quad A=8d+20,\qquad
+ T=\min\left(R+1,\ceil{\frac{R+1+2A(L+2)}{\log 3}}\right).
+\]
+For dyadic $W\ge 2^{d+2L+2}$ there is a network on any number
+of such blocks with
+\[
+ P_i'\le 2^{-R}P_{i+2}\quad\text{if }P_{i+2}\le W/5
+\]
+and simultaneously the identical statement for $Z$. Here
+$i+2$ must be a valid index. Its cost per wire is at most
+\[
+ C(R)=2(1+132\ceil{A/2})+\frac{63}{16}T+
+ 2^{1-L}(1+132\ceil{(R+1)/4}).
+ \tag{3}
+\]
+In particular $C(R)=(63/(16\log 3))R+O(\log^2(R+2))$.
+\end{theorem}
+
+\begin{lemma}
+For two blocks of dyadic width $M$ containing at most $M/5$
+ones in total, one can reduce the left population to at most
+$1/16$ of its own initial value in at most $132M$ gates.
+No gate transfers a one from the right block to the left.
+\end{lemma}
+\begin{proof}
+For $M=1,2$ do nothing. Otherwise compare left to right with
+36 independently sampled neighbors per left vertex, with replacement.
+Every neighbor of a surviving left one ends at one in the right
+block, since left bits only decrease and right bits only increase.
+The probability that some set larger than $M/40$ has all neighbors
+in some set of size at most $M/5$ is at most
+$4^M(1/5)^{36M/40}<1$. Fix a choice avoiding this event.
+
+In the left block compare the first $3M/4$ wires into the last
+$M/4$ with 32 independent neighbors per source. If there are
+$x\le M/40$ ones before this peel and $j>x/17$ survivors
+in the first part, their neighbors number at most
+$k=\min(16j,\floor{M/40}-j)$. Ignore impossible cases $k\le0$.
+Set $u=k/(16M)\le1/680$ since $j\ge k/16$.
+For each fixed $j$ the union bound is at most
+\[
+ \binom{3M/4}j\binom{M/4}k(4k/M)^{32j}
+ \le\left[\frac9{4u}\left(\frac3{64u}\right)^{16}
+             (64u)^{32}\right]^j < 4^{-j}
+\]
+using $\binom nk\le(3n/k)^k$, $k\le16j$ and the increasing
+bracket. The sum is below one. Fix a successful peel and
+freeze the first part.
+
+On the right block drain its first $M/4$ wires into the others
+using 24 independent neighbors per source. As for the opening,
+$2^M(4/15)^{24M/40}<1$ suffices for at most $M/40$ survivors.
+Thus the two active quarters have joint load at most $M/20$.
+Recurse twice on them. If $x$ was the population after the
+opening, at most
+$x(1/17+(16/17)16^{-2})=x/16$ remains in the left block.
+The cost divided by $M$ is at most $36+24+6+2(132/4)=132$.
+\end{proof}
+
+\begin{lemma}\label{sweep}
+A forward and a reflected backward sweep together give
+$P_i'\le16^{-t}P_{i+1}$ for $P_{i+1}\le M/5$, and the reflected
+zero bound. Their combined cost per wire is at most $2(1+132t)$.
+\end{lemma}
+\begin{proof}
+Visit adjacent pairs in order. At each visit match the two blocks
+perfectly, then apply the preceding lemma $t$ times. The perfect
+matching leaves at most the fresh right population in the left
+block. At every visit through $i$ the joint load is at most
+$P_{i+1}$. The fresh populations come from disjoint blocks.
+Summing gives the claim, and the reflected sweep cannot increase
+any whole-block prefix count. The first sweep cannot increase
+any whole-block suffix zero count either.
+\end{proof}
+
+\begin{proof}[Proof of Theorem~\ref{collector}]
+Apply Lemma~\ref{sweep} with $t=\ceil{A/2}$. The new prefix
+through $i+1$ has at most $2^{-2A}P_{i+2}$ ones whenever
+$P_{i+2}\le W/5$. Use the following two-sided operation inside
+each block before a final sweep on a small reserve.
+
+On $M$ wires divisible by $2^d$ repeatedly choose uniform random
+pairings inside each node and send minima and maxima to separate
+children. Stop a branch at depth $d$ or when it has used both
+ports at least three times each. Reserve the outputs failing the
+second test. Their fraction is
+$f_d=2^{1-d}(1+d+\binom d2)$, by extending the stopped branches
+conceptually to depth $d$. A uniform wire takes a fair branch.
+After six steps with $J$ minimum branches, the expected additional
+steps without cutoff are $2|J-3|$ conditionally. Averaging the
+binomial distribution gives $30/16$. Each comparison serves two
+wires, so at most $(63/16)M$ comparisons are used.
+
+For any input with $k$ minority bits the total number of minority
+collisions equals the sum, over minority outputs, of the number
+of minimum branches for minority ones or maximum branches for
+minority zeros. Indeed a pair has common prior score and exactly
+one extra unit is earned on a collision. Every minority bit in
+the unreserved interior therefore costs at least three collisions.
+
+At round $s=0,\ldots,T-1$ let $p_s=2^{-2A-s}$ and
+$\epsilon_s=A/(2A+s)$. We can fix pairings so that simultaneously
+for both polarities and all $k\le p_sM$ there are at most
+$(1+\epsilon_s)k$ collisions. For $k>0$ put
+$r=\ceil{(1+\epsilon_s)k}$. For any specified $r$ comparison slots,
+the probability that they are all collisions is at most
+$(2^d k/M)^{2r}$. Condition on prior levels and sample without
+replacement inside each node, which has size at least $M/2^d$.
+The union bound at weight $k$ and one polarity is at most
+\[
+ \binom Mk\binom{dM/2}r(2^dk/M)^{2r}
+ \le (3M/k)^k(3d4^dk/M)^r
+ \le [3(3d4^d)^{1+\epsilon_s}2^{-A}]^k \le 4^{-k}.
+\]
+Indeed $\log(3d)\le d$, $3d4^dp_s<1$ and
+$(2A+s)\epsilon_s=A$. Summing gives at most $2/3$.
+Zero load is automatic.
+
+At each round set aside fewer than $2^d$ active wires to reach
+divisibility and freeze them together with the tree reserve.
+Over all rounds the frozen fraction is at most
+\[
+ T(f_d+2^d/W)\le 2^{-L}.
+\]
+Here $T\le R+1<2^L$, and $f_d\le 2d^2 2^{-d}\le
+2^{1-d/2}\le 2^{-2L-2}$ for $d\ge22$. Thus $M\ge W/2$
+including the current rounding. At the start of round $s$ the
+minority count in any relevant block is at most
+$2^{-2A-s}W/5$, by the first sweep and the per-round factor
+$(1+\epsilon_s)/3\le1/2$. This justifies the load hypothesis.
+Pad the frozen set to exactly $2^{-L}W$ wires per block.
+
+The remaining interior has at most $2^{-R-1}$ times its
+post-sweep minority count. For $T=R+1$ this follows by halving.
+Otherwise use
+\[
+ \log\prod_{s<T}(1+\epsilon_s)
+ \le 2A\sum_{s<T}\frac{1}{1+s}
+ \le 2A(1+\ln T)\le 2A(L+2)
+\]
+and the definition of $T$. Finally apply Lemma~\ref{sweep} on
+just the padded reserves with $t=\ceil{(R+1)/4}$. Their prefix
+through $i+1$ has load at most $2^{-2A}P_{i+2}\le 2^{-L}W/5$.
+The interior through $i$ and the swept reserve through $i$ now
+each contribute at most $2^{-R-1}P_{i+2}$. All operations work
+for the reflected zero estimates at the same time. This proves
+the load and cost claims.
+\end{proof}
+
+For gates with arbitrary ports, carry physical wire labels through
+the circuit, routing the smaller label to each minimum port.
+This implements the gates in increasing physical order with a fixed
+final permutation. Within a block that permutation can be absorbed
+into its reserve labels. In particular the collector uses no
+cross-block permutation. Internal order can still change, so the
+next local step must tolerate arbitrary contents in the active blocks.
+
+\begin{center}
+\begin{tabular}{rrr}
+\toprule
+$R$ & tree rounds used as an upper bound & $C(R)/R$ at most\\
+\midrule
+$16$ & 17 & 2811.890625\\
+$32$ & 33 & 1605.784180\\
+$2^{20}$ & 693,736 & 2.744557\\
+$2^{28}$ & 169,422,281 & 2.485876\\
+$2^{36}$ & 43,357,254,846 & 2.484295\\
+\bottomrule
+\end{tabular}
+\end{center}
+The entry sweep dominates at small $R$. These are upper bounds for
+one construction. They do not preclude more economical collectors.
+
+\section{How a local estimate would imply a sorter}
+
+\begin{theorem}\label{transfer}
+Fix $R\ge1$, $Q=2^R$ and an integer $J\ge8$. Suppose on $JW$
+and $8W$ wires there are increasing-index comparator networks of
+cost at most $bR$ per wire which, on every binary input, give
+$e\le W/(10Q)$ relative to the local weight. Require this for
+all sufficiently large dyadic $W$. Then for arbitrary $N$
+\[
+ S(N)\le\left[(1+8/J)b+C(R+1)/R\right]N\log N+O_{R,J,b}(N),
+\]
+where the remainder can also depend on the local width threshold.
+\end{theorem}
+\begin{proof}
+Start at the least dyadic $W\ge5N$, so $e\le W/5$. While $W$
+meets both width thresholds and $W\ge Q$, apply the collector of
+Theorem~\ref{collector} for $R+1$ bits. Extend the array on each
+side with pure low and high sentinels as necessary, keeping the
+origin at a block boundary. Every block boundary at least $2W$
+left of the cut now has at most $W/(10Q)$ ones before it, and
+likewise on the right for zeros. Indeed the pre-collector prefix
+two blocks farther right lies within the zero region of the target
+and contains at most $e$ ones. The dual argument uses the suffix.
+
+Apply the local network to disjoint windows of length $JW$, then
+to windows of length $8W$ centered at the junctions of the first
+windows. Every cut lies in some window at distance at least $2W$
+from both ends. All these operations only decrease prefix ones
+and suffix zeros, so the exterior bounds still hold when this
+window starts. If there are $u$ ones to its left and $v$ zeros
+to its right, its actual number of zeros differs from the target
+inside by $u-v$. Perfect sorting inside would leave global error
+$\max(u,v)$. By the triangle inequality the actual error is at
+most $\max(u,v)+W/(10Q)\le W/(5Q)$. Later gates preserve that
+bound. Replace $W$ by $W/Q$.
+
+For clarity, pure sentinels can be treated as strictly smaller and
+larger than the keys. All gates are in increasing physical order
+after the internal relabeling described above. Keep a fixed physical
+array for the whole construction and delete sentinel paths at the
+end. The collector can use physical labels throughout with arbitrary
+ordering within each block at output. Thus even when a block is
+partly padded, low and high sentinels stay at the
+ends in physical order. Only windows intersecting the real array
+need be charged. The collector costs at most $C(R+1)(N+O(W))$
+and the two local passes cost at most
+$bR((1+8/J)N+O(JW))$. Extra sentinel blocks suffice at every
+stage since omitted comparisons of pure sentinels have no effect.
+
+The widths sum to $O(N)$ and there are at most
+$(\log N)/R+O(1)$ iterations. The final error bound is a constant.
+A forward then backward adjacent sweep decreases a positive error
+by at least one. If the forward sweep did not do so, it carried
+a one to the last prefix position and left it there, and the
+backward sweep carries a suffix zero to that position. Repeating
+a bounded number of times finishes, including for nonpowers of
+two. The one-wire case needs no gates.
+\end{proof}
+
+Theorem~\ref{transfer} gives a sufficient target for a different
+local lemma. In the limit of large $J,R$, a rate below $13$
+would need $b$ below about $10.5157$ in this accounting, and a
+rate below $10$ would need $b$ below about $7.5157$. Theorem
+\ref{witness} prevents treating a fixed number of local layers per
+zoom as a proof of this hypothesis for arbitrarily large $R$.
+One must either control the input image more tightly, return to
+coarser scales, or obtain a much smaller finite-period transport
+price. No crossover for a new full sorter follows here.
+
+\section{A finite fallback for all widths in three ranges}
+
+\begin{theorem}
+For $c=10,12,13$ and every integer $1\le N\le 3\cdot 2^{4c-1}$,
+Batcher's odd-even method gives
+$S(N)\le(c-1/100)N\log N$.
+\end{theorem}
+\begin{proof}
+Split into lists differing by at most one in length. To merge two
+sorted lists, merge their odd positions and their even positions
+separately, using one-based indices. Interleave, odd first, appending
+any surplus odd item. Compare positions $(2,3),(4,5),\ldots$.
+For binary inputs the odd stream has zero, one or two more zeros
+than the even stream. In the last case the only possible inversion
+is a single pair at the indicated parity. This includes the case
+of two surplus odd items at the end. Use no gate for an empty
+list and one gate for a pair of singletons.
+
+For $2^{K-1}\le n\le2^K$, $K\ge2$, the merge of the balanced
+halves costs at most
+\[
+ Kn/2-2^{K-1}+K/2.
+\]
+Indeed at merge recursion depth $i<K-2$ the $2^i$ list pairs
+have lengths differing by at most one in each pair, and at most
+one pair has odd total length. This follows by splitting the
+two lengths into their ceilings and floors in parallel. Each
+length is at least two at these depths. The final adjacent
+comparisons summed there cost at most $n/2-2^i+1/2$.
+At depth $K-2$ both list lengths lie in $\{1,2\}$, and the
+entire merge costs the sum of the lengths minus one. Summing
+gives the bound. For $K=1$ use $n/2$ instead.
+
+For $k=\ceil{\log N}\ge2$, at sorting depth $i$ apply this
+estimate with $K=k-i$. Every subproblem is in its required
+closed range. Summing and bounding
+$\sum_{K\ge1}K/2^{K+1}=1$ with an extra $1/4$ for the last
+level gives, for $y=2^k/N$,
+\[
+ S(N)/N\le k(k+1)/4-(k/2-5/4)y.
+\]
+For $2\le k\le9$ the coarser $k(k+1)/4$ bound follows directly
+by paying $nK/2$ per merge, and suffices since $\log N>k-1$.
+The cases $N=1,2$ are immediate. For $10\le k\le4c$ put
+$b_k=(k-1)/4+5/(4k)$. We have
+$k/2-5/4\ge(3/2)b_k$, $b_k\le c-1/100$ and
+$\log y\le(3/2)(y-1)$ by $\ln2\ge2/3$ (integrate the tangent
+to $1/x$ at $3/2$). Thus the bound is at most $b_k\log N$.
+For $k=4c+1$ we have $y\ge4/3$ and
+$\log y\le5/12+(3/2)(y-4/3)$ since $(4/3)^{12}<2^5$.
+At $y=4/3$ the bound is below $(c-1/100)(k-5/12)$ in all
+three cases, and $k/2-5/4\ge(3/2)(c-1/100)$, as required.
+\end{proof}
+
+\paragraph{Reproduction.}
+Run \verb|python3 -O paper/anc/exch_sort.py| from the project root.
+The companion JSON records the numerical checks. The verifier
+uses rational operations and integer enclosures for logarithms.
+After removing the integer part of a log it squares an interval
+for the normalized argument, dividing by two when the square
+is at least two. Each test extracts one binary digit. Ambiguous
+tests fail explicitly. The combinatorial arguments and asymptotic
+reduction are given above.
+
+\end{document}

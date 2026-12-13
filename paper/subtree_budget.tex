@@ -1,0 +1,368 @@
+\pdfoutput=1
+\documentclass[11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage{mathpazo,microtype,amsmath,amssymb,amsthm,booktabs}
+\usepackage[a4paper,textwidth=6.5in,vmargin=0.93in]{geometry}
+\usepackage[colorlinks=true,linkcolor=blue,citecolor=blue]{hyperref}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newcommand{\lgx}{\log_2}
+\newcommand{\ceil}[1]{\left\lceil #1\right\rceil}
+\newcommand{\av}{\operatorname{avg}}
+\title{An entropy budget in every subtree\\
+\large Binary image compression by disjoint pairings and a sorting bound below eight}
+\author{SortForge research note \quad Round 16}
+\date{}
+\begin{document}
+\maketitle
+\begin{abstract}
+A uniform pairing sends minima and maxima to separate children. We
+choose all the pairings so that on every input, in every subtree,
+the sum of the entropy costs of its population transitions fits
+inside the input entropy of that subtree up to a small slack.
+Including the remaining expenditure in a potential gives a factor
+$0.9392$ per level for mean potential. Rounding the leaves gives
+a binary cover at a cost below $5.531$ comparisons per wire per bit.
+The reserve transfer then gives a sorting coefficient below $7.325$.
+The construction is existential and the starting width is enormous.
+\end{abstract}
+
+Let $S(N)$ be the minimum number of comparators in a fixed network
+sorting $N$ keys. Fixed permutations are free. For binary words let
+$\Delta$ be the larger of the two directed disagreement counts.
+Use natural logarithms for entropy and $\lgx$ for base two.
+
+\begin{theorem}\label{main}
+Put $R=2^{208}$ and
+\[
+ D=\ceil{553(R+32)/50},\qquad m=2^{4R},\qquad r=2^D m.
+\]
+There is a network on $r$ wires, of size $Dr/2<5.531Rr$, with
+$2^D$ output blocks of size $m$. For every binary input the block
+one counts $u_v$ satisfy
+\[
+ \sum_v\min(u_v,m-u_v)\le r\,2^{-R-18}.
+\]
+In particular its binary image has a $\Delta$-cover of this radius
+and size at most $\exp(r/2^{R+14})$. Consequently
+\[
+ \boxed{S(N)\le 7.324475\,N\lgx N+O(N).}
+\]
+\end{theorem}
+
+The network in the first assertion is a complete binary tree. At
+each internal node uniformly permute the positions, compare disjoint
+successive pairs and split by port. All permutations are chosen
+independently and fixed together before use. The proof never asks
+for order between leaves. In particular a one trapped on the left
+can be part of an entirely pure leaf.
+
+A density alone cannot certify strict contraction in one step.
+At half density the input can put identical bits in every pair,
+leaving both children at half density. That event has a cost.
+For a given input we charge the cost of the entire realized subtree,
+including its first step. The network never evaluates this quantity.
+
+\section{Choosing the tree}
+Write $h(x)=-x\ln x$, with $h(0)=0$, and $H(x)=h(x)+h(1-x)$.
+At a node of density $p$ the children have densities $l=p-d$ and
+$s=p+d$, with $0\le d\le\min(p,1-p)$. Define
+\[
+ J=h(l)+2h(d)+h(1-s),\qquad I=H(p)-J/2 .
+\]
+The joint law with entries $l,d,d,1-s$ has two marginals of
+density $p$, so $I\ge0$ by entropy subadditivity. For a realized
+tree put $C_v=0$ at the leaves and set
+\begin{equation}\label{charge}
+ C_v=I_v+(C_{v0}+C_{v1})/2
+\end{equation}
+elsewhere. Thus $n_v C_v$ is the sum of $n_w I_w$ over internal
+nodes $w$ in the subtree rooted at $v$, where $n_w$ is the width.
+
+\begin{lemma}\label{all}
+One choice of the tree gives, for every node $v$ and every binary
+word entering that node, $C_v\le H(p_v)+\eta$ with $\eta=2^{-2R}$.
+\end{lemma}
+\begin{proof}
+Fix an entering word of length $n$ and weight $np$. After a uniform
+shuffle all $\binom{n}{np}$ words are equally likely. The pair
+fractions for double ones, mixed pairs and double zeros are
+$l,2d,1-s$. Their multinomial count, times $2^{nd}$ for orientations,
+is at most $\exp(nJ/2)$ by the multinomial theorem. The denominator
+is at least $\exp(nH(p))/(n+1)$ by the binomial mode bound.
+Thus the probability of this particular split is at most
+$(n+1)\exp(-nI)$. This also covers both constant words.
+
+For any prescribed profile of counts below a fixed starting word,
+multiply these estimates in parent-before-child order. Conditional
+on all earlier shuffles, each fresh shuffle has the required law,
+regardless of the current arrangement. There are $n/m-1$ internal
+nodes in this subtree and at most $r+1$ choices of split at each,
+since the entering weight determines one child count from the other.
+For each weight the number of starting words is at most
+$\exp(nH(p))$. Hence the chance of any violation at this root is
+at most
+\[
+ (r+1)^{1+2(n/m-1)}\exp(-n\eta).
+\]
+There are fewer than $r$ possible roots. With $q=n/m\ge1$ we have
+$\ln(r+1)<17R$ and $n\eta=q2^{2R}$. Even multiplying the displayed
+bound by $r$ gives at most $\exp(q(68R-2^{2R}))<1$ uniformly.
+Union bounding over roots proves the claim. Overlap between
+subtrees requires no independence in this last step.
+\end{proof}
+
+The term $I$ is the exponential rate in the split probability bound.
+The polynomial factors in the proof explain the slack. For example,
+when $p=1/2$ and $d=0$ the rate is $(\ln 2)/2$. Two successive
+levels of this behavior throughout a subtree spend its entire
+entropy allowance before slack.
+
+\section{Paying for a split}
+Use the constants and functions
+\[
+ \alpha=9/10,\quad \lambda=7/5,\quad \rho=587/625,\qquad
+ G(p)=H(p)+2p(1-p),\quad A(p)=G(p)+\lambda H(p).
+\]
+The potential is $F_v=(G(p_v)+\lambda C_v)^\alpha$. Its second
+term makes an expensive split useful even when there is very little
+change in density.
+
+\begin{lemma}[Continuous inequality]\label{dual}
+For every allowed $p,d$, put
+\[
+ L=2G(p)-G(l)-G(s)+2\lambda I .
+\]
+There exist $a,b\ge0$ with
+\begin{equation}\label{dualtest}
+ (1+a)^{-9}+(1+b)^{-9}\le 2\rho^{10},\qquad
+ aA(l)+bA(s)\le L .
+\end{equation}
+\end{lemma}
+The next section proves this lemma with a rational certificate.
+First we derive its consequence for all possible ways of allocating
+cost between the children.
+
+\begin{lemma}\label{decay}
+On the tree of Lemma~\ref{all}, for each input and internal node,
+\[
+ (F_{v0}+F_{v1})/2\le\rho F_v+(\lambda\eta)^\alpha .
+\]
+\end{lemma}
+\begin{proof}
+Write $X=G(l)+\lambda C_{v0}$, $Y=G(s)+\lambda C_{v1}$ and
+$x=\min(X,A(l))$, $y=\min(Y,A(s))$. Clipping removes at most
+$\lambda\eta$ from either argument by Lemma~\ref{all}.
+By H\"older's inequality with exponents $10/9,10$,
+\begin{align*}
+ x^\alpha+y^\alpha
+ &\le ((1+a)x+(1+b)y)^\alpha
+       ((1+a)^{-9}+(1+b)^{-9})^{1/10}\\
+ &\le (X+Y+L)^\alpha(2\rho^{10})^{1/10}
+ = 2\rho F_v .
+\end{align*}
+Indeed $ax+by\le L$ and $X+Y+L=2(G(p)+\lambda C_v)$ by
+\eqref{charge}. Restore the clipped amounts by subadditivity of
+the $\alpha$ power and divide by two.
+\end{proof}
+
+\begin{proof}[Proof of the cover in Theorem~\ref{main}]
+The root potential is at most $4$ since $H\le1$ and $\eta\le1/2$.
+The leaf potential dominates $\min(p,1-p)$ since $2p(1-p)$ does
+and the latter minimum is in $[0,1]$. Averaging Lemma~\ref{decay}
+at each level yields
+\[
+ \frac1r\sum_v\min(u_v,m-u_v)
+ \le 4\rho^D+\frac{(\lambda\eta)^\alpha}{1-\rho}
+ \le 4\cdot 2^{-R-32}+32\cdot 2^{-9R/5}<2^{-R-18}.
+\]
+Here $\rho^{553}<2^{-50}$. Each level costs $r/2$ gates.
+Round each leaf to its majority bit with arbitrary ties. The
+Hamming change bounds $\Delta$, and the log number of templates
+is $(r/m)\ln 2\le r/2^{R+14}$. This proves both cover conditions.
+\end{proof}
+
+\section{Certifying the continuous inequality}
+It suffices to take $0\le p\le1/2$ by complementing and exchanging
+the children and the two multipliers. For a fixed admissible
+$a,b$ the quantity to prove nonnegative is
+\begin{align}
+ B={}&L-aA(l)-bA(s) \notag\\
+   ={}&\tfrac{24}{5}H(p)-\tfrac75 J
+       -(1+\tfrac{12}{5}a)H(l)-(1+\tfrac{12}{5}b)H(s)\notag\\
+     &+4d^2+2a(l^2-l)+2b(s^2-s). \label{residual}
+\end{align}
+For $p=0$ it vanishes. For positive $p$ put $z=d/p\in[0,1]$.
+
+\paragraph{The sparse interval.}
+Take $a=7/20$, $b=0$ for $p\le 2^{-16}$. The first inequality of
+\eqref{dualtest} is $1+(20/27)^9\le 2(587/625)^{10}$.
+Write $e=1-z$, $t=1+z$, $w=\ln(1/p)$ and
+$g(x)=h(1-x)/x$, with $g(0)=1$. Then $1-x\le g(x)\le1$
+by the elementary log inequalities. Substitute
+\[
+ H(pu)/p=uw+h(u)+u g(pu),\qquad
+ J/p=(e+2z)w+h(e)+2h(z)+t g(pt).
+\]
+Using $g(p)\ge1-p$, the upper bounds for the other $g$ terms,
+and dropping positive squares gives
+\[
+ B/p\ge \tfrac{14}{25}ew-\tfrac{81}{25}h(e)+t\ln t
+           -\tfrac{14}{5}h(z)-\tfrac7{50}e-\tfrac{24}{5}p .
+\]
+By tangency $t\ln t\ge 2\ln 2-(1+\ln 2)e$, and $h(z)\le e$.
+Use $2/3<\ln 2<1$ and $h(e)\le1/\exp(1)<3/8$.
+The resulting lower bound is $72659/614400+(31/30)e>0$.
+
+\paragraph{The compact interval.}
+Start with the fifteen rectangles
+$[2^{-i},2^{1-i}]\times[0,1]$ in $(p,z)$ for $2\le i\le16$.
+At each test take one pair of nonnegative multipliers for the
+entire rectangle. The following construction gives an affine lower
+bound in $(p,d)$ for \eqref{residual}.
+\begin{itemize}
+\item Replace the positive $H(p)$ by its chord between the two
+$p$ endpoints, rounding both heights down.
+\item In every negative entropy term, including $J$, replace each
+$h(x)$ by $x(-\ln x_0-1)+x_0$. Here $x_0$ is the corresponding
+argument at the midpoint $(p_c,z_c)$, $d_c=p_c z_c$. It is positive.
+Round $-\ln x_0$ up. Concavity and $x\ge0$ give an upper bound
+even at $x=0$.
+\item Replace each positive square by $x_0(2x-x_0)$.
+\end{itemize}
+The image of the rectangle is the trapezoid
+$p_0\le p\le p_1$, $z_0p\le d\le z_1p$. Test its four vertices,
+where the chord simply uses the corresponding endpoint. Thus the
+test includes every real transition, including the edges. On failure
+bisect both coordinates and test the four children.
+
+Multipliers are in millionths. For each first numerator from $0$
+to $350000$ in steps of $250$, binary search for a second numerator
+satisfying the first inequality of \eqref{dualtest}, checking the
+result by integer powers. A lower convex hull search chooses a pair
+using approximate midpoint capacities. Only the two certified
+inequalities matter for correctness. The terminal counts are
+\[
+\begin{array}{c|rrrrrr|r}
+\text{bisections}&1&2&3&4&5&6&\text{total}\\ \hline
+\text{cells}&25&92&140&148&214&104&723 .
+\end{array}
+\]
+The smallest certified vertex lower bound divided by $p$ exceeds
+$10^{-4}$. This finishes the proof of Lemma~\ref{dual}.
+
+\paragraph{Log enclosures.}
+The verifier represents density coordinates in units of $2^{-56}$,
+checking divisibility for products. For $0<x\le1$ write
+$x=2^{-k}u$, $1\le u\le2$. Put $y=(u-1)/(u+1)$. Then
+\[
+ 0\le\ln u-2\sum_{j=0}^{24}\frac{y^{2j+1}}{2j+1}
+ \le\frac{2y^{51}}{51(1-y^2)}\le y^{51}.
+\]
+It rounds each power and series term outwards in units of $2^{-72}$
+and uses the same series for $\ln 2$.
+
+\section{From the cover to sorting}
+We use the conditional transfer of \cite{reserve}, Section 1.
+For clarity we record how its cost depends on the compressor.
+At a dyadic $r\ge2^{R+18}$ the two cover bounds of
+Theorem~\ref{main} are exactly its hypotheses. Write $P$ for gates
+per wire of the compressor. Put
+\[
+ J_*=2^{20},\qquad B_*=R-80,\qquad
+ t_*=\ceil{(B_*+6)/4}.
+\]
+The cost calculation in that proof gives the leading coefficient
+\begin{equation}\label{price}
+ \frac{(1+9/J_*)P+(1+8/J_*)1.794350R+
+              420+(2+264t_*)/J_*}{B_*}.
+\end{equation}
+The two printed cases of the transfer theorem use larger $P$.
+We use its proof before that rounding.
+
+Here are the ingredients of the substitution. For a current error
+allowance $E$ (ones before the true cut), let $E'=E/2^{B_*}$,
+$W=J_*^2 E$. A period uses whole $W$-blocks padded to windows
+of $J_* W$ wires, while $E\ge r$ and $E'\ge2^{20}$.
+Tiling any such window by our fixed tree gives a product cover
+with log size at most $2^{-34}E'$ and radius at most $2^{-38}E'$,
+since $J_* W=2^{B_*+60}E'$. The same bounds hold for smaller
+tiled sets. Directed disagreement cannot increase under a common
+network, by comparison with the image of the coordinatewise
+minimum and conservation of weight.
+
+The gathering and promotion argument of \cite{reserve} uses 210
+rounds of two extrema per group in each block. It places all but
+$E'k/(64E)$ bits of either minority of load $k\le E$ in a fixed
+reserve of size $W/J_*$. The sweeps of \cite{sweep}, Section 4,
+on those reserves leave at most $E'/64$ reserve ones in a prefix
+ending at a block boundary at least $W$ before the cut and likewise
+for zeros on the right. The nonreserve contribution is at most
+$E'/64$ by summation. A second tiling on reserves alone preserves
+these whole-block bounds. This gives a new cover on the reserves
+independently of their travel. The remaining positions use the
+projection of the original cover after gathering.
+
+The combined cover has log size at most $2^{-33}E'$ and radius at
+most $2^{-37}E'$. The prescribed-family theorem of \cite{polar}
+applies with $T=E'/64$ since $J_*W\le2^R T$ and the log size is
+at most $8T$. It costs $1.794350R$ per wire. The local error on
+actual words is below $E'/32$. Fresh tilings and the same theorem
+on windows of length $8W$ about junctions handle cuts too near the
+first window ends. As in \cite{reserve}, carrying index labels and
+deleting the final permutation makes the junction operation
+increasing, at most doubling its local error. The chosen window
+has both exterior loads at most $E'/32$, so the global error is
+below $E'$. The reserve and junction fractions are $1/J_*$ and
+$8/J_*$, giving \eqref{price}.
+
+Use $P=D/2$. Rational substitution gives \eqref{price} strictly
+below $7.324475$. Starting $E$ with the least power of two at least
+$N$, geometric padding costs $O(N)$ in total, and the number of
+periods is at most $(\lgx N)/B_*+O(1)$. On exit the error is bounded
+by a constant depending on $r$. Sorting blocks of a fixed size at
+least that bound and merging adjacent sorted blocks in a forward
+and a backward sweep costs $O_r(N)$, as in \cite{reserve}.
+Thresholding gives sorting on arbitrary keys. Since $r$ is fixed,
+this proves Theorem~\ref{main}. No bound of $7.324475N\lgx N$
+without the additive term is claimed.
+
+\section{Reproduction and adversarial checks}
+Run from the repository root
+\begin{center}\small
+\verb|python3 -O paper/anc/subtree_budget.py paper/anc/subtree_budget.json|
+\end{center}
+Omit the last argument to emit the certificate. The script uses
+integer and rational arithmetic and explicit failure checks.
+It certifies the new continuous inequality, depth, union bound,
+cover parameters and transfer arithmetic. The prior mathematical
+lemmas are invoked as proved in the cited notes.
+
+As an independent check, the script enumerates all binary words
+of even lengths through 16 and compares actual split counts with
+the type formula. It also maximizes leaf impurity over integer
+split profiles, imposing $C_v\le H(p_v)$ at every node for this
+diagnostic only. With leaf width two, the results are
+\[
+\begin{array}{c|rrrrrr}
+ \text{root width}&4&8&16&32&64&128\\ \hline
+ \text{largest total minority}&2&4&7&13&24&44 .
+\end{array}
+\]
+For each weight and impurity it keeps the smallest $\exp(nC)$.
+By \eqref{charge} a join multiplies the child values by $\exp(nI)$,
+so discarding larger values is exact. All these exponentials are
+rational by the integer type counts. This tests the adversarial
+freedom to assign very different costs to siblings. The proof for
+large widths allows positive slack and uses Lemmas~\ref{all}
+and~\ref{decay} independently of this diagnostic.
+
+\begin{thebibliography}{9}
+\bibitem{reserve} SortForge, \emph{A reserve for exceptional positions},
+Round 15, \texttt{reserve\_lift.tex}.
+\bibitem{polar} SortForge, \emph{Polarization with a moving reserve},
+Round 14, \texttt{polar\_sweep.tex}.
+\bibitem{sweep} SortForge, \emph{What survives a zoom in a sorting network?},
+\texttt{exch\_sort.tex}.
+\end{thebibliography}
+\end{document}

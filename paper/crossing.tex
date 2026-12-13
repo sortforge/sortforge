@@ -1,0 +1,644 @@
+\documentclass[11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage{mathpazo,microtype,amsmath,amssymb,amsthm,booktabs}
+\usepackage[a4paper,textwidth=6.52in,vmargin=0.93in]{geometry}
+\usepackage[colorlinks=true,linkcolor=blue,citecolor=blue]{hyperref}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newcommand{\lgx}{\log_2}
+\newcommand{\E}{\mathbb E}
+\newcommand{\Prb}{\mathbb P}
+\title{Crossing an old cut in a sorting network\\
+\large Paired tournaments in a moving buffer and finite bounds for every width through $2^{66}$}
+\author{SortForge research draft \quad Round 13}
+\date{}
+\begin{document}
+\maketitle
+\begin{abstract}
+A one-way sweep can use a rectangular paired tournament to protect
+a moving buffer. Its opening costs $71B$ comparisons in place of
+$105B$. A different argument for finite widths uses a single global
+shuffle and recurses on the error allowance. The resulting size
+coefficient is below eight through $2^{42}$ and below ten through
+$2^{66}$. The unrestricted coefficient is still above twelve.
+We also give adversarial inputs for local overlapping passes, including
+a schedule with two tournament rounds across each old boundary.
+\end{abstract}
+
+\begin{theorem}\label{main}
+For every integer $N\ge1$ a fixed comparator network sorts all inputs.
+Its size is at most $cN\lgx N$ with the following choices of $c$.
+\[
+\begin{array}{ll}
+1\le N\le 2^{42} & 7.918992\\
+1\le N\le 2^{66} & 9.970403\\
+\text{all } N & 417130996803/34359738368 < 12.140110 .
+\end{array}
+\]
+\end{theorem}
+The construction is existential. All random choices can be fixed by
+finite enumeration with binary tests. We give no efficient search or
+depth guarantee. We use the small sorters, lane estimates and parts of
+the period of \emph{Sorting with split runs}~\cite{sr}. The accompanying
+program checks the numerical hypotheses again, including the finite
+gate lists. We make no crossover claim.
+
+Write $Z$ for the number of zeros, $P_j$ for ones through position $j$,
+and $S_j$ for zeros after $j$. The error $e=P_Z=\max_j\min(P_j,S_j)$
+since $S_j-P_j=Z-j$. Increasing-index gates only decrease it.
+Changing at most $v$ bits in each direction changes the error by at
+most $v$, even after a common circuit. Its output on the coordinatewise
+minimum is below both outputs and differs from each in at most $v$
+places by conservation. Apply the max-min formula. Fixed permutations
+are free. High sentinels have fixed paths and may be erased after
+wiring. Deleting their output ones cannot increase error. A threshold
+commutes with comparators, so binary correctness suffices. Logs written
+$\ln$ are natural.
+
+\section{How far can a forced one travel?}
+A set of inputs forced to one can guarantee a one on a specified
+intermediate wire, irrespective of all other inputs. Call its size the
+wire's score. Start at one. From scores $a,b$ propagate $a+b$ to
+the minimum and $\min(a,b)$ to the maximum, using a union and the
+cheaper witness respectively. Overlaps only help.
+
+The paired halver~\cite{ph} sorts quartets, sends the lower two
+outputs left and the higher two right, then uses tuple sizes
+$3,4,6,7,9$ with up to one extra wire per tuple. It compares each
+left maximum with its paired right minimum, sending the smaller left.
+The original uniform witness costs at most
+$4\cdot5\cdot6\cdot8\cdot9\cdot11=95040$ inputs per output.
+Indeed the cross minimum can be forced by one left and all right
+inputs to that tuple pair. Thus at half-width $m\ge2^{40}$ one can
+force $\lfloor m/95040\rfloor>m/(5\cdot2^{15})$ left ones and
+fill to $m$ input ones. Later disjoint work preserves this population.
+
+\paragraph{The strip test.}
+Even after the two child halvers each output costs at most $95040^2$.
+At $m\ge2^{41}$ choose one output outside the proposed middle strip
+in the left half, force it, and fill to $m$ ones. Any circuit confined
+to the strip leaves an inversion. The same argument applies to
+any fixed number of bounded-size tournament stages for large enough
+width. After \emph{exactly sorting} the two halves, a strip of
+$\lceil m/5\rceil$ on each side does contain all median errors.
+But a recursive sorter charged on that strip in addition to the two
+half sorts has child volume at least $1.2N$. Substitution of
+$cN\lgx N$ in this recurrence already overspends the leading term.
+
+\begin{lemma}\label{mean}
+Using a serial fold for the right minimum, a paired round at most
+doubles the sum of scores. A sorted $K$-tuple multiplies that sum
+by at most $(K+1)/2$ when the scores are assigned from its sorting
+guarantee. In particular a paired halver multiplies it by at most 80.
+\end{lemma}
+\begin{proof}
+A gate adds $\min(a,b)$ to the sum. In a maximum tournament the
+increments sum to at most the initial left sum minus the final
+maximum's score. Indeed at each gate the increment is at most the
+discarded score $\max(a,b)$ in the list of contenders. In a serial
+minimum tournament each increment is at most the new entrant's
+score. The final cross gate adds at most the left winner's score.
+For a sort use the $j$ cheapest witnesses to force the $j$th
+largest output. Their sum is at most $j/K$ times the whole sum.
+Sum over $j$. Thus quartets and five rounds cost a factor
+$(5/2)2^5=80$. These fold choices have exactly the count transitions
+used in the halver proof.
+\end{proof}
+
+\begin{theorem}\label{brick}
+Start with one dyadic block of $W\ge2^{42}$ wires. At each zoom
+split each parent with the paired halver, then run $a$ paired rounds
+on each disjoint pair across old cuts, with arbitrary permutations
+within participating children. Use the folds of Lemma~\ref{mean}.
+Only the first two zooms need these precise operations.
+Thereafter allow arbitrary gates and permutations inside each parent
+followed by arbitrary exchanges across the same disjoint child pairs.
+For $a=0,1,2,5$ respectively the final error can exceed $W/2^R$
+for every $R\ge16,17,18,21$ respectively, regardless of the number
+of later zooms.
+\end{theorem}
+\begin{proof}
+After two zooms the first quarter has average score at most
+$4\cdot80^2 2^a$. There is no old cut on the first zoom.
+The cheapest $\lfloor W/(51200\cdot2^a)\rfloor$ outputs there
+can be forced together with at most $W/2$ input ones. Fill to
+$W/2$. From child block $i$ (zero based), the largest possible
+next index is $2i+2$. Starting at zero, after $s$ further steps
+the right edge is at most $(2^{s+1}-1)W/2^{s+2}\le W/2$.
+Track ones bijectively through each gate. The forced count exceeds
+the stated target including the floor loss.
+\end{proof}
+
+A weaker conclusion allows arbitrary networks, including multiway
+sorts, in the first two zooms. Suppose these cost at most $16W$
+in total. The sum of base-two log scores increases by at most one
+per gate since $(a+b)\min(a,b)\le 2ab$. Among the first half more
+than $W/128$ wires have scores at most $2^{33}$, since
+$33(1/2-1/128)>16$. Force $W/2^{35}$ of them and fill to $W/4$
+ones. Starting now at index one, the same movement calculation gives
+right edge at most $3W/4$, the true cut. This violates the target
+for $R\ge36$. None of these arguments restricts a sweep visiting
+overlapping neighbors in sequence. Such a sweep can move a one
+arbitrarily far.
+
+\section{A rectangular paired tournament}
+\begin{lemma}\label{tour}
+Let $B$ be dyadic, $B\ge2^{42}$. A network on a source of $7B$
+and receiver of $5B$ uses $71B$ gates. Source population never
+increases from input to output. At joint load at most $2.3B$, the
+output source contains at most $0.33B$ ones. A specified $6B$
+fresh subset of the source, when full, fills the receiver.
+\end{lemma}
+\begin{proof}
+Sort $3B$ pairs and $2B$ triples. Give each group one receiver
+wire and at least one fresh wire. Its maximum goes to the receiver.
+This costs $9B$. In each subsequent round uniformly and independently
+permute the pools, form $B$ copies of the displayed group list and
+compare left maxima with right minima as in Section 1. Each pair
+$(l,h)$ costs $l+h-1$. The prices after the opening sum to
+$9+10+10+11+11+11=62$ per unit of $B$.
+\[
+\begin{array}{clrrr}
+\toprule
+i & (l,h) &10^4 u_i&10^4 v_i&10^4 M_i\\
+\midrule
+1&(2,1),(2,2),(3,2)&31655&8020&6811\\
+2&(3,2),(4,3)&57369&8381&6582\\
+3&(3,2),(4,3)&71261&7793&5792\\
+4&(7,5)&69963&9239&6457\\
+5&(7,5)&104199&7633&4678\\
+6&(7,5)&121835&7309&4442\\
+\bottomrule
+\end{array}
+\]
+It suffices by monotonicity to consider $k=\lfloor2.3B\rfloor$.
+At the opening use $A=0.5455,V_0=0.2923,r_0=A/V_0$.
+The sum of $r_0^L$ over distinct opening outputs of weight $k$,
+where $L$ counts source ones, is at most $C^B V_0^{-k}$ with
+\[
+ C=(1+V_0+AV_0)^3(1+V_0+AV_0+A^2V_0)^2 .
+\]
+This follows by summing weights $A^L V_0^{k-L}$ over all group
+populations. Put $V_i=V_{i-1}v_i$ and $r_i=r_{i-1}u_i/v_i>1$.
+
+For a round starting with $L=tB$ source ones use independent
+bits of biases $p=t/7$ and $q=(k/B-t)/5$. Conditioning on the
+two totals gives exactly the two permutations and costs at most
+$(7B+1)(5B+1)$ by the binomial mode bound. Write
+\[
+ P=(1-p)^l,\quad H=(1-p+u_i p)^l,\quad
+ G=(1-q+v_iq)^h,\quad D_0=(v_iq)^h .
+\]
+The moment of the input weights $u_i,v_i$ per one, multiplied by
+$1/r_i$ for a correction, is
+\[
+ F_{l,h}=PG+(H-P)\bigl(G/r_i+(1-1/r_i)D_0\bigr).
+\]
+Indeed a nonempty left group corrects once unless the right group
+is full. For the new count $L'$ this gives
+\[
+ \E[r_i^{L'}\mid L]\le (8B)^2 r_{i-1}^{L} v_i^{-k}
+                     \left(\prod_{(l,h)} F_{l,h}\right)^B .
+\]
+Only $0.33\le t\le2.3$ matters since the source count cannot rise.
+
+\paragraph{Rounding the total.}
+The table caps the product at $q_*=(2.3-t)/5$. Decreasing $q_*$ by
+less than $1/(5B)$ multiplies the product by at most
+$(1+1/(2B))^5$ since every term in the underlying expectation
+has nonnegative weight, each right one probability only decreases,
+and $1-q_*\ge0.54$. Across six rounds and $B$ copies the
+inflation is at most $\exp(15)$. Also $V_6<1$, so $V_6^{-k}$
+can use $2.3B$.
+
+For the caps, write the degree-twelve polynomial in $t$ in the
+Bernstein basis on $[0.33,2.3]$. A power of an affine form with
+endpoint values $a,b$ has binomial-weighted coefficients
+$\binom di a^{d-i}b^i$. Convolve to multiply and remove the final
+binomial weights. The unweighted coefficients bound the polynomial
+by convexity of the basis average. Bisect by midpoint averaging
+until each cap holds. The six checks take $5,1,1,1,1,3$ terminal
+intervals. The rational test is
+\[
+ 100\left(C\prod M_i\right)^{100}<99 V_6^{230} r_6^{33}.
+\]
+Discard paths at or below the target, iterate the conditional bounds,
+and divide by $r_6^{0.33B}$. The probability of any failure is below
+$(8B)^{12}\exp(15-B/10000)<1$. Check the last inequality at
+$2^{42}$, then use its decreasing log derivative. Fix a successful
+wiring. The two other conclusions hold for every wiring.
+\end{proof}
+
+\section{Putting the tournament into a sweep}
+We specify our changes to the period of~\cite{sr}, Sections 3--5.
+Here $D=2^{50}$, $Q=4096$, $\rho=23/2560$, $M\ge D$ is dyadic,
+$B=M/256$ and $E=\rho M=2.3B$. Pad the array high to whole blocks
+of width $M$. The contract is $e\le E$ on entry and $e\le E/Q$ on exit.
+
+\paragraph{Rank trees.}
+Use the two-resolution runs of length $R=2^{20}$, with the same
+36 truncations, $K=6144$, stride 2048 and packet size 16384.
+Change the joined length at each end of each half to $49\cdot2048$.
+Merge lists of length 49 in each residue, then keep the same eleven
+repairs through rank $9K+2048$. The two ends are disjoint.
+The residue counts of two sorted ends still have range at most two,
+so the exactness through $9K$ and the support bound with one
+stride of slack in~\cite{sr} apply unchanged.
+
+In the main tree use tilt $2.86$, description parameter $x=0.664$
+and quotas
+\[
+ (16,16,20,25,37,60,107,200,384)
+\]
+at node sizes $64,128,\ldots,16384$. Keep the buffer tree unchanged.
+For clarity we detail which estimates are needed when shortening
+the join. For the profiles $(m,d)$ of a half in~\cite{sr}, a
+population $w$ has support within $w+d$ ranks for some $m\le w$.
+Include $(0,0)$ and for each truncation $L_{k,h}$ use
+$(L_{k,h}+1,k(256+h))$. For pairwise sums of profiles with
+$m\le 2C_0$, $C_0=49\cdot2048$, the check is
+$16(d+2048)\le\max(m,9K)$. For $9\le j\le181$ put
+\[
+ w_j=\left\lfloor\frac{16(j+1)K-1}{17}\right\rfloor,\quad
+ A_j=w_j+\max_{m\le w_j}d,\qquad
+ e_j=2\left\lceil\frac{(A_j-C_0)_+}{(j+1)K-A_j}\right\rceil .
+\]
+All denominators are positive. These are precisely the extra labels
+for an overflowing half, by grouping its possible lengths in intervals
+of that denominator. Use the resulting $\sum e_j x^j$ in the
+main description count. No dense image term depends on the join
+length beyond exactness at $9K$.
+
+We invoke the sparse and shifted-cut estimates of~\cite{sr} with
+these inputs. The program checks the profile tests, both antichain
+moment bounds for each tree, the weighted image bound and the
+leaf deviations. The guarantees used below are as follows.
+On a block with $u\le E$ ones the main tree leaves at most
+$17u/(48Q)$ outside the high strip of size $6B$, and dually for
+zeros and the low strip. For $7B$ source wires of load
+$w\le0.33B$ the buffer tree leaves at most $w/(40Q)$ ones
+outside a reserve of size $B$. Each buffer-tree input first goes
+through full sorts of length $U=2^{22}$. These sorts also bound
+the number of possible emissions in the later lane argument.
+
+\paragraph{A cheaper recursive contraction.}
+On $V=2^j$ work wires with at most $0.33V$ ones and $5V$
+protected wires with joint load at most $2.3V$, halve the work count.
+For $j<17$ sort the union, with work first. Otherwise use the
+core of~\cite{sr} with the following graphs. A graph compares
+every edge once, sending minima to the source. A rectangle $(x,y)$
+excludes a source set of size at least $xn$ with at most $yn$
+neighbors for $n$ target wires. A slope $(w,\alpha)$ leaves at
+most fraction $\alpha$ of the total ones on the source for load
+through $wn$.
+\[
+\begin{array}{lrrl}
+\toprule
+ & \text{source}/n &\text{degree}&\text{condition}\\
+\midrule
+\text{first peel}&1&8&\text{slope }(0.66,0.265)\\
+\text{cross}&1/10&20&\text{rectangle }(0.033,0.427)\\
+\text{both drains}&1&3&\text{rectangle }(0.394,0.46)\\
+\text{second peel}&1&6&\text{slope }(0.33,0.278)\\
+\bottomrule
+\end{array}
+\]
+Peel the work into its second half, freezing the first. Cross
+the active half into all protected wires. Drain the first protected
+half into the second. Recurse on the active work and first protected
+half. On this reduced pair peel and drain again by halves and recurse
+on the new active pair. The cross leaves at most $0.165V$ active
+ones since surviving sources have only final ones as neighbors.
+Indeed, more survivors would leave fewer than
+$(2.3-0.165)V=0.427(5V)$ receiver ones.
+In either reduction, if the new joint load exceeded half the old
+allowance, the first protected half would exceed density $0.394$
+while the second would be below $0.46$, contradicting the drain.
+The first recursion supplies the halved active cap for the second
+reduction. The final work fraction is at most
+$0.265+0.735(0.278+0.722/2)/2\le1/2$.
+
+\paragraph{Graph certificate.}
+Here $n\ge2^{15}$ is a multiple of $2^{13}$. With source ratio
+$\kappa$ and degree $d$, match half-edges uniformly to right
+degree $d\kappa$. For fixed integer sizes the expected count of
+bad pairs is at most $(30n+1)\exp(nG)$, where $H$ is binary
+entropy in nats and
+\[
+ G(x,y)=(1-d)\kappa H(x/\kappa)+H(y)+d\kappa yH(x/(\kappa y)).
+\]
+Indeed multiply the two binomial choices by the containment
+probability $\binom{d\kappa yn}{dxn}/\binom{d\kappa n}{dxn}$
+and use the mode bound. For rectangles round $x$ down and $y$
+strictly up on the $2^{-13}$ grid. In each case $G<-0.001$.
+
+For a slope include its endpoint rectangle
+$(x_0,y_0)=(\alpha w,(1-\alpha)w)$. At smaller $x=i/n$ use
+$y=\lfloor Li\rfloor/n$, $L=(1-\alpha)/\alpha$. Failure implies
+such a bad pair or the endpoint rectangle by the final-neighbor
+argument. Rounding $y$ down helps since $y_0<1/2$. The derivative
+of $G(x,Lx)/x$ has the sign of
+$\ln(1-Lx)-(d-1)\ln(1-x)$, positive through $x_0$ by the endpoint
+check and the affine numerator of its derivative, positive at zero.
+Thus $G(x,Lx)/x<-0.06$. For $x>0.03$ sum at most $n$ such
+bounds. This and the rectangle estimate each give less than $1/100$
+at the minimum width and decrease thereafter. For $x\le0.03$
+the binomial estimate $\binom ni\le(\exp(1)n/i)^i$ and containment
+probability at most $(Lx)^{di}$ give a bound
+$[\exp(1+L)(Lx)^{d-L}/x]^i<4^{-i}$ by checking $x=0.03$.
+Summing gives existence.
+
+The core cost per work wire obeys
+\[
+ C_j=3(j+3)(j+4)/2\quad(j<17),\qquad
+ C_j=(43+C_{j-1})/2+(21+C_{j-2})/4\quad(j\ge17)
+\]
+as upper bounds, using layers on $8V$ padded wires in the base.
+The two charges are $8+20+15$ and $6+15$. Direct substitution
+at $42,43$ and induction give $C_j\le109$ for $j\ge42$.
+
+\paragraph{The moving buffer.}
+Initialize with the first high strip. At each visit to a fresh high
+strip use the buffer's $B$ work wires and the $6B$ fresh wires
+as source in Lemma~\ref{tour}. The other $5B$ buffer wires are the
+receiver. Run the buffer tree on the output source. Its reserve
+becomes the new work, the other $6B$ positions the emission.
+On the test of empty incoming buffer and full fresh strip exactly
+$B$ ones remain in the source. Fix a matching from the emitted
+ones of that test into its work zeros and apply it on every input,
+maxima to work. Emit into the preceding block and apply the core
+to the outgoing buffer. Sort $U$-runs on the terminal buffer.
+Use the reflected and complemented sweep on low strips.
+
+The test and monotonicity ensure zero emission from a zero buffer
+and full outgoing buffer from a full fresh strip. Under prefix
+load at most $E$, incoming work load $b$ and fresh load $y$ give
+source load at most $\min(0.33B,b+y)$ after the tournament.
+Thus the emission has at most $(b+y)/(40Q)$ ones, while the
+new work has at most $(b+y)/2$. Summing the geometric series
+bounds emissions by $u/(20Q)$ for total prefix population $u$.
+This argument needs no designated permutation of the $B$ test ones
+before the buffer tree. Its sparse estimate holds on every source
+and its emission is determined by the sorted source runs.
+
+\paragraph{Why the period still closes.}
+Choose a block containing the true cut. Let $u,v$ be the original
+ones strictly to its left and zeros strictly to its right, and
+$l=\max(u,v)$. Clear the exterior main-tree leaks before transport
+and the emitted leaks beyond the two immediate neighbors afterwards.
+By the preceding properties only the center and its neighboring
+strips can now be nonconstant. Restoring the changes through any
+common suffix costs at most $(17/48+1/20)l/Q=97l/(240Q)$ in
+error. Comparing with a constant exterior leaves only permutations
+within the center's two strips in the reference output. The shifted
+cut calculation of~\cite{sr} gives error below
+$(0.028+10^{-6})M+(u+v)/2$ on the cleared word. Its hypotheses
+are the same main-tree prefix bound, conservation, monotonicity,
+and the two extreme buffer tests proved above.
+
+For precision, in a budget with $a/100\le(u+v)/E\le b/100$ the
+log count per location of these cleared words is bounded by
+\[
+ \ln(4M)+A_*+M\bigl[I_0(2-a/100)+(28/256)\ln(U+1)/U\bigr].
+\]
+Here $A_*$ is the exempt packet charge and $I_0$ the weighted
+interior count of~\cite{sr}, Section 3, with $J=2050$. Four
+strips contribute at most $28B/U$ run counts, even with the new
+opening. The certificate rechecks this bound against all eleven
+lane budgets. Use the same 25 pairs of sweeps with independent
+assignments repeated every $3M$ wires. The constant exterior is
+inert. The twelve location cases and the eleven budgets fit the
+union bound of~\cite{sr}, Section 5. Each certified target plus
+$(97/240)\min(1,b/100)E/Q$ is at most $E/Q$. This proves the
+contract.
+
+\begin{center}
+\begin{tabular}{lr@{\qquad}lr}
+\toprule
+Operation & cost per wire & Operation & cost per wire\\
+\midrule
+Partial runs & $2457911/32768$ & Packet ranks & $12620597449/8589934592$\\
+Main tree & $90431/8192$ & Tournaments & $71/128$\\
+Buffer runs & $52214729/8388608$ & Buffer tree & $137655/262144$\\
+Repairs & $1/128$ & Cores & $109/128$\\
+Lane pairs & $50$ & Total & $1251392990409/8589934592$\\
+\bottomrule
+\end{tabular}
+\end{center}
+The two visits per block account for the factor $2B/M=1/128$.
+The partial-run calculation replaces $J_2(63)$ by $J_2(49)$
+in the two end merges of~\cite{sr}, where $J_2$ is the odd-even
+merge cost for equal lists. At main node size $L$ charge
+$2J_2(b_{L/2})/L$ for child quota $b_{L/2}$.
+The total is $12c$ for the unrestricted $c$ of Theorem~\ref{main}.
+
+\section{A global contraction for finite widths}
+At finite widths we can afford to count all the sorted runs in
+the array at once. This removes moving buffers entirely. We use
+only the first of the eleven lane tables, sometimes dropping its
+last row in file order. The scaling below can be less than one.
+
+\begin{lemma}\label{finite}
+Let $N>2^{33}$, $P=2^i\lceil N/2^i\rceil$. For each row below
+there is a network of cost at most $pP$ with output error less
+than $sTP/D$, where $T=2220073068$.
+\[
+\begin{array}{rrrrr}
+\toprule
+i&g&j&s&p\\
+\midrule
+19&16&24&19/5&71755519/524288\\
+20&32&25&8/5&157699583/1048576\\
+19&32&24&29/10&72820479/524288\\
+20&64&25&29/20&160239103/1048576\\
+\bottomrule
+\end{array}
+\]
+\end{lemma}
+\begin{proof}
+Pad to $P$. Sort runs of length $2^i$, shuffle uniformly, sort
+groups of $g$ and transpose by reading each rank across all groups.
+Use $j$ lane pairs specified below. The run cost per wire is
+\[
+ A(i)=133582/4096+(i(i-1)-132)/4-2^{-i}
+\]
+using the 4096-sorter of~\cite{sr} and further odd-even merging.
+The group costs are $60,185,525$ gates respectively for
+$g=16,32,64$. Add $2j$ per wire. There are at most
+$\exp(P I)$ possible shuffle inputs, $I=\ln(2^i+1)/2^i$.
+
+Fix one such input of one fraction $z$. Generate independent bits
+of bias $z$ and condition on their total, costing at most $P+1$.
+For group $h$ let $Y_h$ count ones and $r_h$ count its positions
+in the target one suffix. The $r_h$ differ by at most one with mean
+$gz$. The conditioned error equals $\sum_h|Y_h-r_h|/2$.
+Before conditioning the mean of this statistic is at most
+$P\sqrt{g+1}/(4g)$ by Cauchy--Schwarz, using variance at most
+$g/4$ and mean squared rounding error at most $1/4$.
+A single bit changes the statistic by at most $1/2$.
+The bounded-difference inequality therefore gives tail
+$\exp(-8P\delta^2)$ at excess $\delta P$, $\delta=0.003$.
+Since $P(8\delta^2-I)>\ln(4(P+1))$, the probability of any
+opening failure is below $1/4$.
+
+\paragraph{Lane calculation.}
+In each pair, assign wires independently to uniform lanes. Within
+each lane sweep adjacent gates forward and back in physical order.
+Each lane containing both a prefix one and a suffix zero corrects
+at least one error. The forward sweep carries a prefix one to the
+cut, where it crosses or waits for the backward sweep to bring a zero.
+For completeness, write
+\[
+ f(t)=2e^t-1+v(e^t-1)^2,\quad
+ \Phi(w,b,y,a,v)=2b(1+\ln a)-w\ln f(ab/w)+(b-y)\ln v .
+\]
+At error $x<b$, the probability of reaching error at least $y<b$
+is at most $8b\exp(-\Phi)$ for $w$ lanes, $a>0$, $0<v<1$.
+Indeed the two sets of $x$ positions have independent assignments.
+Their joint exponential generating function gives each double hit
+weight $v$, and on the diagonal its single-lane factor is $f$.
+Evaluate at $ax/w$ to bound the coefficient, multiply by
+$(x!)^2/w^{2x}$ and divide by $v^{x-y}$. The trapezoid bound
+$\ln(x!)\le x\ln x-x+1+\frac12\ln x$ gives the prefactor.
+Replacing $x$ by $b$ works since $f'/f\ge1+\sqrt v$
+by expanding $(1-\sqrt v)(1-\sqrt v(e^t-1))^2\ge0$.
+This makes $\partial_b\Phi\le2+2\ln a-a(1+\sqrt v)+\ln v\le0$.
+The case $x<y$ is immediate.
+
+In file order start with 314 thresholds all $T$. A row with
+width $w$ and decreasing thresholds $b_i$ is checked against the
+old thresholds $y_{l+1}$ for $0\le l<i\le314$. Whenever
+$b_i>y_{l+1}$ the verified tilt has $a\le2$ and
+$\Phi(w,b_i,y_{l+1},a,v)\ge(i-l)H/314$, $H=10687130376$.
+Apply the first $j$ rows in reverse order. Scale all thresholds by
+$\sigma=sP/D$ and use $W=\lceil\sigma w\rceil$ lanes. The last
+thresholds of rows 24 and 25 before scaling are $21402570160202$
+and $36008842843285$. In each option their respective scaled value
+strictly exceeds $P(\sqrt{g+1}/(4g)+\delta)$.
+
+To keep the same evaluation point scale the tilt to $aW/(\sigma w)$.
+Relative to the linearly scaled exponent the change is
+\[
+ 2\sigma b_i\ln(W/(\sigma w))-(W-\sigma w)\ln f(ab_i/w)
+ \ge -4 b_i/w\ge-24.
+\]
+We used $f(t)\le e^{2t}$ and the checked bound $b_1/w<6$.
+Classify each result by its largest satisfied strict threshold index,
+or zero if none. A decrease from $i$ to $l$ costs exponent at least
+$\sigma(i-l)H/314-24$ by the row test. If the starting threshold
+does not exceed the destination threshold this decrease is impossible.
+Increases can use the trivial bound one. Failure goes from 314 to
+zero. By conditioning on current words and summing index paths, its
+probability on any fixed opening output satisfying the start bound
+is at most
+\[
+ \exp(-\sigma H)\,[315\cdot32P\cdot\exp(24)]^j ,
+\]
+since every scaled threshold is at most $4P$. The checker uses
+$P(sH/D-I)>25(\ln(32P)+\ln315+24)+\ln4$.
+Both numerical probability tests follow at $P=2^{33}$, then by
+monotonicity after division by $P$. The lane failure probability
+over all run outputs is below $1/4$. Thus common choices exist.
+Erase padding.
+\end{proof}
+
+\section{Finishing and accounting for every integer}
+If $e\le G=2^b$, pad high to groups of size $G$, sort each group,
+then merge consecutive groups in a forward sweep and a reverse sweep.
+At internal boundaries indexed in groups, induction gives
+$P'_j=(P_{j+1}-G)_+$ after the forward sweep, and
+$S''_j=(S'_{j-1}-G)_+$ after the reverse. The first identity also
+holds at zero since $P_1\le G$. For $jG\le Z$ we have $P_j\le G$,
+and otherwise $P_j\le G+jG-Z$. Hence $S''_j=(Z-jG)_+$, proving
+sorting since each group remains sorted. The two sweeps cost at
+most $2b+2/G$ per padded wire by odd-even merging.
+
+\paragraph{Finite recursion.}
+Let $V_k$ denote an upper cost per wire at $2^k$, with $V_0=0$.
+For general width put $k=\lceil\lgx N\rceil$ and split its range
+into $(l2^k/64,(l+1)2^k/64]$ for $32\le l<64$. Write
+$L,U'$ for the endpoints. For dyadic evaluation use $L=U'=2^k$
+separately. Minimize the following valid per-wire charges.
+\begin{itemize}
+\item Batcher layers cost $k(k+1)/4$ after sentinel pruning.
+At powers use also $k(k-1)/4+1-2^{-k}$. The additional option
+$A(k)$ is available at powers with $k\ge12$.
+\item At $k\ge21$ and at $N=2^{20}$ use the initialization of
+\cite{sr}, Section 2. Pad to a multiple of 512. The charge per
+padded wire is $26833955969269/682665984000$ and the resulting
+error satisfies $e<2^{k-8}$.
+Charge its rate multiplied by $1+512/L$ and finish at $b=k-8$.
+\item At $k\ge34$ use each option of Lemma~\ref{finite}, at
+rate $p(1+2^i/L)$. Take the least $b\ge0$ with
+$2^b\ge(sT/D)2^i\lceil U'/2^i\rceil$.
+\end{itemize}
+For either contraction add the finish
+$(1+2^b/L)(V_b+2b+2^{1-b})$. At powers set every padding multiplier
+to one. The recursion always uses $b<k$. For nonpowers divide
+the result by $k+\lgx(l/64)$, a lower bound for $\lgx N$.
+The closed upper endpoints cover powers too. Handle $N=1,2$
+directly. The largest certified ratios rounded up in millionths are
+$7918992$ through $k=42$ and $9970403$ through $k=66$.
+These are upper bounds for this menu. No optimality is intended.
+
+\paragraph{Unbounded widths.}
+For $k\ge67$ use the same initialization at cost below 40 per real
+wire, then the period starting at $M=2^{k-1}$. Its hypothesis holds
+since $\rho\ge1/128$. Divide $M$ by $Q$ after each period while
+the starting width is at least $D$. With $t$ periods write
+$\ell=k-1-12t\in[38,49]$. The error is now at most $2^{\ell-6}$
+since $\rho<1/64$.
+
+In a period, each lane traversal after deleting sentinels charges
+at most once per real wire, by exposing one new position at a time.
+Only runs totaling less than $N+R$ wires need to be paid for at
+the start. Thus the extra charge beyond $12cN$ is at most
+$(12c-A_0-50)M+A_0R<22M$ with $A_0=2457911/32768$.
+The widths sum to less than $NQ/(Q-1)$. For $b=\ell-6$
+the last group size is below $N/(64Q)$. The certificate verifies
+for every one of the twelve residues that
+\[
+ 40+22Q/(Q-1)+(1+1/(64Q))(V_b+2b+2^{1-b})<c\ell .
+\]
+Adding $12ct$ gives less than $c(k-1)$ per wire. This proves
+Theorem~\ref{main}.
+
+\section{Scope and reproducibility}
+The paired opening saves $34B$ per visit. Even eliminating the entire
+transport would leave the partial runs and 25 pairs alone at
+$(2457911/32768+50)/12>10$ in this accounting. On the finite side,
+the term $2b$ for the final sweeps grows with the remaining width.
+The collector of~\cite{ex} has a limiting rate
+$63/(16\lgx3)$, but its transfer theorem also requires a local
+error guarantee over an entire period. Theorem~\ref{brick} explains
+why the stated adjacent passes do not provide it. An unrestricted
+coefficient below ten remains open here.
+
+Run \verb|python3 -O paper/anc/crossing.py| with the companion JSON.
+Only Python 3.10 or later and its standard library are needed.
+The inputs \texttt{seeds}, \texttt{opening}, \texttt{cuts},
+\texttt{cases}, \texttt{widths} are the corresponding certificate
+data from~\cite{sr}. The program uses its integer log and exponential
+enclosures, finite seed tests, and lane and tree checks. In particular
+the lane tilts are found by integer bisection and then checked with
+outward rounding. The \texttt{round13} record is recomputed with
+exact fractions and integers, including all dyadic rates and the
+worst interval at each exponent through 69. The byte digest binds
+the entire certificate. The small replay uses five zooms on 4096
+wires with two cross rounds and identity tuple order. It unites
+actual input masks at the second zoom and checks the resulting
+balanced input by forward simulation. It tests the forcing argument
+only. The large-width claims use the proofs above, independent of
+that example. The verifier checks finite inequalities and circuits.
+The general deductions are mathematical proofs in this paper.
+
+\begin{thebibliography}{9}
+\bibitem{sr} SortForge, \emph{Sorting with split runs}, Round 10,
+\texttt{splitruns.tex}, with \texttt{anc/splitruns.py}.
+\bibitem{ex} SortForge, \emph{What survives a zoom in a sorting network?},
+\texttt{exch\_sort.tex}, Theorems 3 and 4.
+\bibitem{ph} SortForge, \emph{An existential two-sided $1/5$-halver
+at $2897/504$ per wire plus five gates}, Round 12,
+\texttt{anc/paired\_halver.py}.
+\end{thebibliography}
+\end{document}

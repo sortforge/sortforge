@@ -1,0 +1,555 @@
+\documentclass[11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage{mathpazo,microtype,amsmath,amssymb,amsthm,booktabs}
+\usepackage[a4paper,textwidth=6.55in,vmargin=0.92in]{geometry}
+\usepackage[colorlinks=true,linkcolor=blue,citecolor=blue]{hyperref}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newcommand{\lgx}{\log_2}
+\newcommand{\E}{\mathbb E}
+\newcommand{\ceil}[1]{\left\lceil #1\right\rceil}
+\title{A reserve for exceptional positions\\
+\large Transferring a binary cover to a sorting network\\
+and a bound below ten through $2^{80}$ wires}
+\author{SortForge research note \quad Round 15}
+\date{}
+\begin{document}
+\maketitle
+\begin{abstract}
+A monotone map with few stray outputs at bounded load has a small
+fixed set of positions outside which the leakage is proportional to
+the load. This lets a local compressor pay for both the distant
+errors and the moving cut. For the cover in Round 14 the additional
+leading cost drops below $1.795$ comparisons per wire per bit,
+including transport. The required cheap compressor remains open.
+Separately, sorting the two ends of each sorted block together
+across the array gives a less expensive exact finish. Combined
+with longer global contractions, this gives a coefficient below
+eight through $2^{43}$ and below ten through $2^{80}$.
+\end{abstract}
+
+Let $S(N)$ count the fewest comparators in a fixed network sorting
+$N$ keys. Fixed permutations are free. All logarithms denoted by
+$\lgx$ are base two. Write $e$ for the number of ones before the
+true cut, immediately after position $z$ on a word with $z$ zeros.
+It equals the number of zeros after the cut. For any cut let $P$
+count preceding ones and $S$ following zeros. Then $e=\max\min(P,S)$
+over cuts, since $S-P$ is $z$ minus the cut index. Thus deletion
+cannot increase error. Write $\Delta$ for the larger directed
+disagreement count of two words. Each count is nonincreasing under
+a common network by comparing both images with that of their
+coordinatewise minimum, using conservation and monotonicity.
+The cut formula gives $|e(x)-e(y)|\le\Delta(x,y)$.
+Thresholds commute with gates, so binary correctness suffices.
+High sentinels can be erased along their fixed paths.
+
+\begin{theorem}\label{main}
+For every integer $N\ge1$, $S(N)\le cN\lgx N$ with
+\[
+\begin{array}{lr}
+\toprule
+\text{Range}&c\\ \midrule
+N\le2^{43}&7.938921\\
+N\le2^{80}&9.983046\\
+\text{all widths}&12.133736\\
+\bottomrule
+\end{array}
+\]
+\end{theorem}
+The improvement at unbounded widths is small. It comes from using
+a cheaper exact sorter inside the buffer of~\cite{cr}. The larger
+finite gains come from changing both the entrance and the finish.
+The networks are existential and there is no efficiency claim for
+choosing the wirings.
+
+\section{Paying for transport out of a cover}
+\begin{lemma}\label{promote}
+Let $F$ be a monotone binary map. Suppose that on every input
+of weight at most $2E$ at most $t$ outputs in a specified set $A$
+are one. There is a fixed $B\subseteq A$, $|B|\le t$, such that
+every input of weight $k\le E$ has at most $tk/E$ ones in
+$A\setminus B$.
+\end{lemma}
+\begin{proof}
+Start with the empty set. While there is a violation, add all its
+one positions in $A$ to $B$ and record the witnessing input.
+If the sum of recorded weights first exceeds $E$, it is at most
+$2E$. The bitwise union of those inputs forces every recorded
+position, more than $t$ in total, a contradiction. At any earlier
+stage the same union shows $|B|\le t$. Each addition grows the set.
+\end{proof}
+For zeros apply the lemma after complementing input and output.
+An absolute error allowance per block need not sum to anything
+useful on a long array. The proportional allowance does.
+
+\begin{theorem}[Conditional transfer]\label{lift}
+Put $R=2^{208}$. Suppose at a single dyadic width $r\ge2^{R+18}$
+a network of size at most $aRr$ has its binary image covered by at most
+$\exp(r/2^{R+14})$ balls in $\Delta$ of radius $r/2^{R+18}$.
+Then $S(N)\le cN\lgx N+O_r(N)$ with the following choices.
+\[
+\begin{array}{c|cc}
+a&6.20&8.20\\ \hline
+c&7.994480&9.994498
+\end{array}
+\]
+\end{theorem}
+\begin{proof}
+We use Theorem 1 of~\cite{ps} in its prescribed-family form.
+On $n\le2^R T$ wires it brings every member of any given family
+of size at most $\exp(8T)$ to error at most $T$ at cost
+$1.794350Rn$. The gates put minima at earlier physical indices.
+We also use the reserve sweep lemma in Section 4 of~\cite{ex}.
+
+Take a dyadic error allowance $E$ and set
+\[
+ b=R-80,\quad D'=E/2^b,\quad J=2^{20},\quad W=J^2 E,\quad V=W/J.
+\]
+Assume $E\ge r$ and $D'\ge2^{20}$. Pad high to a multiple of
+$JW$. Our goal is error at most $D'$ whenever the initial error
+is at most $E$. Tile each $W$-block by the compressor. A product
+cover on any tiled $n\le JW$ wires has log size at most $2^{-34}D'$
+and radius at most $2^{-38}D'$.
+
+\paragraph{Gathering on a block.}
+Take $g=2^{32}$. In each of 210 rounds randomly partition the
+active positions by a uniform permutation into groups of sizes
+$g$ to $2g$, absorbing a remainder into the last group.
+Extract a maximum, then a minimum of the rest, freezing both.
+These outputs occupy fixed ports. The frozen fraction is at most
+$420/g\le1/(2J)$, and each round costs at most two gates per wire.
+
+Test just the cover centers with at most $2E+2^{-38}D'$ ones,
+and their zero counterparts. For the one test use the bounds
+\[
+ a_i=\max(D'/128,\ 4E\,2^{1-2^i})\qquad (0\le i\le210).
+\]
+Here $a_0=4E$, $a_{210}=D'/128$, and $a_i^2\le8Ea_{i+1}$.
+With $k\le a_i$ active ones, expose their slots successively.
+Each repeat of a previously hit group has conditional probability
+at most $4gk/W$ since at least $W/2$ slots remain. The next
+active count is at most the number of repeats. For
+$l=\ceil{a_{i+1}}$ the failure probability is at most
+\[
+ \binom{k}{l}(4gk/W)^l
+ \le (12g k^2/(Wl))^l\le 2^{-l}.
+\]
+An impossible event has probability zero. The same holds for
+zeros because both extremes are taken. Since
+$420\exp(2^{-34}D')2^{-D'/128}<1$, common choices work.
+Every actual input of weight at most $2E$ now has at most
+$D'/64$ ones off the frozen set by nonexpansion. The dual
+statement holds as well.
+
+Apply Lemma~\ref{promote} to the entire block map, including the
+compressor, for each sign. Include both exceptional sets in the
+frozen set and pad the union to $V$ positions. This fits because
+$420W/g+2D'/64\le V$. On a block of either minority load $k\le E$
+the load off its reserve is now at most $D'k/(64E)$.
+
+\paragraph{Travel and recompression.}
+Run the forward and reflected backward sweeps of~\cite{ex} on the
+reserves with $t=\ceil{(b+6)/4}$. At a boundary at least $W$
+before the true cut, the old prefix through the next whole block
+had at most $E\le V/5$ ones. The swept reserve prefix therefore
+contains at most $16^{-t}E\le D'/64$ ones. The unswept part adds
+at most $D'/64$ by summing the proportional guarantee. The reflected
+suffix estimate holds for zeros. Only whole-block counts matter
+here. Tile the reserves alone again by the compressor, preserving
+those counts. This second tiling removes any need to describe the
+history of the moving buffer.
+
+On a first window of $J$ blocks the unswept positions have a cover
+obtained by applying the gathering maps to the original centers
+and projecting. Combine it with the new cover of its reserves.
+The product has log size at most $2^{-33}D'$ and radius at most
+$2^{-37}D'$. Use the prescribed-family theorem on those centers
+with $T=D'/64$, since $JW=2^{b+60}D'\le2^R T$. Local error on
+actual words becomes at most $D'/64+2^{-37}D'<D'/32$.
+
+\paragraph{Window junctions.}
+After the disjoint first windows, at each internal junction take
+a window of length $8W$ centered there. On it use a fresh tiling
+and the prescribed-family theorem with the same $T$. Together
+these give local error below $D'/32$ for every input. To make
+this whole operation increasing in physical order, route the
+index labels through its gates, sending the smaller label to
+the minimum port. Delete the final permutation. The physical
+network fixes every sorted word, and before deletion both the
+actual and sorted inputs of the same weight had error below
+$D'/32$. Their distance in $\Delta$ is unchanged by deleting
+the permutation. Thus the physical error is below $D'/16$.
+No relabeling is needed for the first prescribed-family network.
+
+Choose the first window containing the cut if it has margin $W$
+at its internal ends, otherwise the junction window. At the time
+of its increasing operation the two exterior loads are at most
+$D'/32$ each, since increasing gates cannot increase a prefix
+one count or a suffix zero count. Sorting the window perfectly
+would leave error equal to the larger exterior load by conservation.
+The local error adds at most $D'/16$. Later operations preserve
+the result. This proves the claimed contraction.
+
+\paragraph{Cost.}
+The cost per padded wire divided by $b$ is at most
+\[
+ \frac{(1+9/J)aR+(1+8/J)1.794350R+420+(2+264t)/J}{b}.
+\]
+The three compression charges are the original tiling, reserves
+and junctions. The last term pays for the actual long sweeps.
+The two upward roundings are those in the theorem.
+Start at the least dyadic $E\ge N$ and divide by $2^b$ after each
+period while the size hypotheses hold. The sum of window padding
+lengths is $O(N)$ since they are at most $J^3 E$ per step. The
+number of periods is at most $(\lgx N)/b+O(1)$. At exit the
+allowance is bounded in terms of $r$ and the ordinary exact finish
+below costs $O_r(N)$.
+\end{proof}
+
+The cover is the same one as in the final paragraph of~\cite{ps}.
+We have spent 80 bits of the period to accommodate the windows.
+The theorem supplies neither a compressor at those prices nor a
+bound below ten on widths below the starting threshold.
+
+\section{A limit on replacing the lanes directly}
+For the rest of the paper use $D=2^{50}$, $Q=4096$ and
+$\rho=23/2560$. The period of~\cite{cr} spends 50 comparisons
+per wire on 25 pairs of lane sweeps. Consider a separate tree
+on $n\ge D$ positions whose two inputs at each gate are independent
+under independent uniform real inputs. Suppose at every binary
+threshold the expected error under this input law is at most
+$n\rho/Q$. This includes a uniform shuffle and a guarantee in
+expectation for every fixed weight. It is a stronger requirement
+than working only on the partially ordered words of the period.
+
+\begin{lemma}
+Such a tree costs more than $26.9$ gates per wire.
+\end{lemma}
+\begin{proof}
+Write $Y(u)$ for the output on wire $\ceil{nu}$, $0<u\le1$.
+At threshold $x$ the random fraction of inputs below $x$ has
+mean $x$ and variance at most $1/(4n)$. The output threshold word
+differs from its sorted version on expected measure at most
+$2\rho/Q$, and that sorted version differs from the step at $x$
+on expected measure at most $1/(2\sqrt n)$. Integrating thresholds,
+\[
+ \int_0^1\E|Y(u)-u|\,du\le d=2\rho/Q+1/(2\sqrt n).
+\]
+Relative entropy against the Laplace density
+$\exp(-|y-u|/d)/(2d)$ gives average marginal differential entropy
+at most $\lgx(2\exp(1)d)$. Since $6d<2^{-15}$, the summed marginal
+information has increased by more than $15n$ bits from the uniform
+inputs. The independent comparison theorem of~\cite{ki} bounds
+each increase by $2-1/\ln2$. Now $15>26.9(2-1/\ln2)$.
+\end{proof}
+The non-lane cost below plus $26.9$ exceeds $120$ per twelve bits.
+Thus even an optimal stopping rule under these assumptions would
+overspend. Using the existing order at the start, or allowing
+dependent comparisons, changes the question.
+
+\section{An exact finish using the ends of sorted blocks}
+Let $V_j$ bound the cost per wire of an exact sorter at $2^j$.
+The ordinary finish of~\cite{cr} for $e\le 2^b$ pads to whole
+$2^b$-blocks, sorts them, then merges consecutive blocks in a
+forward and a backward sweep. Its rate per padded wire is
+\[
+ F(b,0)=V_b+2b+2^{1-b}.
+\]
+Indeed for block size $A$ the prefix ones at boundary $j$ after
+the forward sweep equal $(P_{j+1}-A)_+$ at internal boundaries,
+by induction from the left. The reflected sweep gives suffix zeros
+$(S'_{j-1}-A)_+$ using the counts after that first sweep. The first
+formula holds also at zero. For $jA\le z$ we have $P_j\le A$,
+and for $jA\ge z$ we have $P_j\le A+jA-z$. Substitution gives
+exactly $(z-jA)_+$ suffix zeros after both sweeps. The argument
+works for every integer $A\ge e$ and for already sorted blocks.
+
+\begin{lemma}\label{strip}
+Let $e\le g$ with $2^{b-1}<g\le2^b$ integral, and $h\ge2$.
+On padding to a multiple of $L=2^{b+h}$ a valid finishing rate is
+\[
+ F_g(b,h)=V_{b+h}+\frac{b+1}2+1+
+ \min\left\{
+ \frac4{2^h}(b+1+2^{-b-1})-\frac2{2^h},
+ \frac{4g(b+1)+2}{L}
+ \right\}.
+\]
+\end{lemma}
+\begin{proof}
+Sort the $L$-blocks. Take the first and last $a$ wires of each,
+where $a=g$ or $2^b$, leaving its middle untouched. Concatenate
+the ends in physical order. This subsequence still has error at
+most $a$ by deletion and each block contributes a sorted $2a$-list.
+Run just the two sweeps on these lists. Finally merge each block's
+now sorted $2a$-list with its sorted middle.
+
+To see why each total is right, choose a block containing the true
+cut at offset $r_0\in[0,L]$. All blocks strictly to the left have
+constant zero middles, since there are at most $g$ ones there
+in total. The reflected claim holds to the right. The chosen
+block has $y=r_0+u-v$ zeros, with $u,v\le g$ the two exterior
+loads. Its middle has $c=\min(L-2a,(y-a)_+)$ zeros. Thus
+$0\le r_0-c\le2a$. The sorted subsequence fills the earlier ends
+with zeros, gives precisely $r_0-c$ zeros to this block and fills
+the later ends with ones.
+
+An odd-even merge of lists of length $m$ costs at most
+$m\ceil{\lgx m}+1$ by the recurrence of~\cite{sr}. The two sweeps
+therefore cost at most $4a(b+1)+2$ per block. For the last merge,
+recurse on parity for $b+1$ levels, costing at most $L/2$ per
+level. At each split the two even-sublist zero counts together
+exceed the odd total by zero, one or two. Interleaving and comparing
+the adjacent odd-even pairs therefore suffices. Here both lengths
+at the first split are even. At later splits lengths can be odd,
+so if there are two extra even items append the last one at the end.
+It can be zero only if both lists were all zero. In all cases the
+repair count is at most half the total length. Empty lists may
+bypass the merge. At the bottom every end sublist has at most one
+item. Insert it by a linear scan costing at most the length of the
+other list. This costs at most $L-2a$ in total. Credit that saving
+for $a=2^b$, and simply bound it by $L$ for $a=g$.
+\end{proof}
+
+\section{Global contractions with longer runs}
+We use the first lane table of~\cite{cr}, including its threshold
+rows, reproduced as \texttt{lanes} in the certificate. Write
+\[
+ T=2220073068,\qquad H=10687130376,\qquad m=314.
+\]
+Let $A_j$ be the last entry of row $j$ in file order. Put
+$k=\ceil{\lgx N}$, $18\le i\le28$, $k\ge\max(34,i+14)$,
+$P=2^i\ceil{N/2^i}$ and $M=2^{\max(33,i+13)}$.
+Sort runs of $2^i$ on the padded array, giving at most $\exp(PI)$
+states with $I=\ln(2^i+1)/2^i$.
+
+\paragraph{Opening.}
+Uniformly shuffle, sort groups of size $g$ and transpose by reading
+each rank across the groups. We use the following gate counts
+from~\cite{sr} and upper bounds on the expected discrepancy before
+conditioning, rounded up in millionths.
+\[
+\begin{array}{c|rrrrr}
+g&4&8&16&32&64\\ \hline
+C_g&5&19&60&185&525\\
+10^6\mu_g\ \text{rounded up}&103925&72518&50806&35766&25273
+\end{array}
+\]
+For a fixed state of one fraction $p$, first generate independent
+bits of bias $p$, then condition on their total, costing at most
+$P+1$ in probability by the binomial mode bound. Each group's
+target ones $r$ in the sorted suffix are one of the two integers
+bracketing $gp$, with the correct average. After conditioning,
+error is half the sum of absolute deviations from these targets.
+Before conditioning its expected value divided by $P$ is
+$\E|Y-r|/(2g)$ with $Y$ binomial of parameters $g,p$ and $r$
+independently rounded from $gp$ without bias. This function is
+one-Lipschitz by coupling both variables monotonically, and symmetric
+about $1/2$. Take $\mu_g$ to be the maximum on the half grid
+$p=0,1/2048,\ldots,1/2$ plus $1/4096$.
+
+A single bit changes the unnormalized statistic by at most $1/2$.
+Take $\delta$ the first positive multiple of $10^{-5}$ with
+$M(8\delta^2-I)>\ln(4(M+1))$. Bounded differences and the union
+bound imply error at most $P(\mu_g+\delta)$ for all states except
+with probability below $1/4$. The numerical test extends from $M$
+to $P\ge M$ by division by the width.
+
+\paragraph{Scaling the table.}
+For $22\le j\le41$ let $d=\min(j,25)$ and $q=j-d$. Choose $s$
+as the larger of the following two quantities, each rounded up to
+a millionth and then increased by one millionth, discarding $s>4$:
+\[
+ (I+1800/M)D/H,\qquad
+ (\mu_g+\delta)D(613/1000)^q/A_d .
+\]
+Apply $q$ auxiliary lane pairs as described below, then the first
+$d$ table rows in reverse order, scaling thresholds by $\sigma=sP/D$
+and rounding each scaled lane count up. Each pair assigns positions
+independently to uniform lanes and sweeps consecutive positions
+in each lane forward and backward. Each lane hit by errors of both
+signs corrects at least one, since a prefix one reaches the cut
+and either crosses or waits there for a returning zero.
+
+For clarity, the scaled row estimate used here is that of the finite
+contraction lemma of~\cite{cr}. Given error below $\sigma A_d$,
+failure to reach error below $\sigma T$ has probability at most
+\[
+ \exp(-\sigma H)\,[315\cdot32P\cdot\exp(24)]^d .
+\]
+Here are the hypotheses behind this use. For row width $w$,
+threshold $b_i$ and preceding row threshold $y_{l+1}<b_i$,
+$0\le l<i\le m$, the certificate checks at some $0<a\le2$, $0<v<1$,
+\[
+ 2b_i(1+\ln a)-w\ln\!\left(2e^t-1+v(e^t-1)^2\right)
+ +(b_i-y_{l+1})\ln v\ge(i-l)H/m,\qquad t=ab_i/w .
+\]
+The initial preceding row is constant $T$. The single-pair estimate
+in~\cite{cr} bounds the probability by $8b_i$ times the negative
+exponential of the left side. Scaling $a$ by
+$\ceil{\sigma w}/(\sigma w)$ keeps $t$ fixed, losing at most
+$4b_i/w<24$ from the scaled exponent. Every scaled threshold is
+at most $4P$. On a path of largest satisfied threshold indices
+from $m$ to zero the downward changes sum to at least $m$.
+Summing the paths gives the stated bound. Since
+$\ln(32M)+\ln315+24<70$ and $M(sH/D-I)>25\cdot70+\ln4$,
+the table failures over all run states have probability below
+$1/4$, again using monotonicity after division by width.
+
+\paragraph{Auxiliary pairs.}
+For $q>0$ start with bound $B=\sigma A_{25}(1000/613)^q$.
+Use $\ceil{4B/5}$ lanes and multiply $B$ by $613/1000$ after
+each pair. Every entering bound exceeds $10000$. For actual load $x<B$ the expected residual bound is
+\[
+ f(x)=x-w(1-(1-1/w)^x)^2,\qquad w=\ceil{4B/5}.
+\]
+It is nondecreasing on integers since the expected increment in
+double hits is $2u(1-u)+u^2/w\le1$ for $u=(1-1/w)^x$.
+At $\lfloor B\rfloor$ the expected number of double hits exceeds
+$0.8B(1-\exp(-1.249))^2>0.405B$, since
+$\lfloor B\rfloor/w\ge (B-1)/(0.8B+1)>1.249$.
+Hence $f(x)\le0.595B$. Changing one of the $2x$ actual throws
+changes the double hit count by at most one. Bounded differences
+give failure probability at most $\exp(-0.00031B)$, including
+the trivial zero case. As $0.00031 A_{25}>H$ and
+$M(sH/D-I)>\ln64$, the union over up to sixteen pairs and all
+run states costs less than $1/4$. Conditioning on the current
+state at each step suffices. Together the three probability bounds
+give common choices. The resulting price and error are
+\[
+ P(V_i+C_g/g+2j),\qquad e<sTP/D.
+\]
+
+\section{Accounting for every integer}
+We use two previously proved network constructions as inputs.
+First, Section 2 of~\cite{sr} at $N=2^{20}$ or $N>2^{20}$
+costs $A=26833955969269/682665984000$ per wire padded to a
+multiple of 512, and gives $e<2^{k-8}$. For $0\le k\le33$
+take $V_k$ to be the minimum of the applicable rates
+\[
+ \frac{k(k-1)}4+1-2^{-k},\quad
+ Y_k=\frac{133582}{4096}+\frac{k(k-1)-132}{4}-2^{-k}
+ \ (k\ge12),\quad A+F(k-8,0)\ (k\ge20).
+\]
+The first two are the odd-even and 4096-based sorts in~\cite{sr}.
+
+Second, Section 3 of~\cite{cr} on dyadic blocks of width $2^m\ge D$
+brings $e\le\rho 2^m$ to $e\le\rho 2^{m-12}$. Use its exact
+same circuit except for the full $2^{22}$-sorts on the buffer
+sources. Replace them by the preceding $V_{22}=A+Y_{14}+28+2^{-13}$
+sorters. Each has the identical sorted output, including for
+terminal uses. Their combined charge was $14/256$ times
+$B_0=3639/256+133581/4096+1998303/65536+73/2$ per wire.
+The new period rate is
+\[
+ p=12\,\frac{417130996803}{34359738368}
+       -\frac{14}{256}(B_0-V_{22})
+   =\frac{7444849500758745199}{51130511917056000}.
+\]
+After high padding and deletion the total charge is at most
+$pN+22\cdot2^m$. Indeed the 50 lane traversals charge each real
+position at most once per traversal, and only the initial partial
+runs containing real wires need be kept. The excess per block
+width is at most $p-50-(2457911/32768)(1-2^{20}/D)<22$ as
+in the padding calculation of~\cite{cr}.
+
+\paragraph{Finite calculation.}
+Use the established $7.918992$ through $2^{42}$ from~\cite{cr}.
+For $34\le k\le89$ compute dyadic $V_k$ in order. For $43\le k\le89$
+also compute a bound over each $(L,U]$ with
+$L=l2^{k-7}$, $U=(l+1)2^{k-7}$, $64\le l<128$. At powers in the
+dyadic calculation set $L=U=2^k$. Use the following menu.
+\begin{enumerate}
+\item Charge the chosen global contraction rate times
+$1+2^i/L$, and set $X=(sT/D)2^i\ceil{U/2^i}$.
+\item With $m_0=\ceil{\lgx(X/\rho)}$ take from zero through
+$\max(0,1+\lfloor(m_0-39)/12\rfloor)$ periods. Start with $m=m_0$.
+Before each period raise $m$ to at least 50. Add $p+22\cdot2^m/L$,
+subtract 12 from $m$ and put $X=\rho 2^m$. Raising the block
+size preserves the entry condition.
+\item Put $b=\ceil{\lgx X}$ and $g=\ceil X$. Finish with $h=0$
+or $h=2,3,4,5$ subject to $b+h<k$. Charge the appropriate rate
+$F(b,0)$ or $F_g(b,h)$ times $1+2^{b+h}/L$.
+\end{enumerate}
+At powers both multiplicative padding factors become one.
+Minimize the total. For intervals divide by $k+\lgx(l/128)$
+using a lower bound for the denominator. The upper endpoint
+includes the dyadic width. The verifier discards dominated options
+only when both cost and load are no better for a common run
+exponent before the periods, or a common $b$ at the finish.
+For the two last successful exponents the worst intervals use
+\[
+\begin{array}{c|rrrrrrrr|r}
+ k&l&i&g_{\rm opening}&j&s&\text{periods}&b&h&
+ \text{ratio rounded up}\\\hline
+43&92&22&16&27&15123/25000&0&23&0&7.938921\\
+80&106&23&8&29&322329/10^6&2&36&3&9.983046
+\end{array}
+\]
+The maxima over all preceding exponents in each range are no
+larger. The next exponents fail these tests for eight and ten
+respectively. This is a statement about the menu alone.
+
+\paragraph{Unbounded widths.}
+For $k\ge81$ use the initializer at cost below 40 per real wire,
+then periods starting at $m=k-1$ and decreasing by 12 while
+$m\ge50$. The entry condition holds since $\rho\ge1/128$.
+After $t$ periods write $\ell=k-1-12t\in[38,49]$.
+The sum of starting widths is below $NQ/(Q-1)$. Now
+$e\le2^{\ell-6}$ and $2^{\ell-6}/N\le1/(64Q)$.
+For every such $\ell$ the verifier checks
+\[
+ 40+22Q/(Q-1)+(1+1/(64Q))F(\ell-6,0)<p\ell/12 .
+\]
+Adding $pt$ bounds the rate by $(p/12)(k-1)$.
+As $p/12<12.133736$, this completes Theorem~\ref{main}.
+
+\section{Reproduction and scope}
+Run \verb|python3 -O paper/anc/reserve_lift.py|. The only data
+file read is the matching JSON. The verifier recomputes the scaled
+menus, the dyadic choices and each exponent's worst interval.
+The tuple following a dyadic price or interval index is
+$(i,g_{\rm opening},j,s,t,b,h)$. The record \texttt{independent}
+contains the information floor in bits, the gate floor in tenths
+and the sum of that gate floor and the non-lane charge divided
+by twelve, rounded up in millionths. The last number describes
+the accounting calculation only. The strip check tests 3489
+admissible small count profiles in addition to the general proof.
+The option \verb|--emit| regenerates the record using the pinned
+lane data.
+
+The integer lane routines of~\cite{cr} use scale $2^{80}$.
+Logarithms use range reduction to $[1,2]$ and the odd atanh
+series through degree 59. The argument is at most $1/3$.
+For integers below $2^{256}$ the geometric tail and integer
+truncations cost less than $2^{16}$ scale units, allowing for
+the repeated $\ln2$ term. In detail the initial argument error
+is below one unit, each subsequent odd power error is at most
+one ninth of the previous error plus three units, and each
+series has fewer than 300 units of rounding loss, with the
+$\ln2$ series alone losing at most 30 plus one for the tail.
+Exponentials use 25 Taylor terms after division by 32, one
+extra unit for the tail and five upward squarings. The tilt
+search supplies candidates only. Substitution uses interval
+bounds, including the slope in the threshold difference when
+a tilt is reused. All comparisons remain active under optimization.
+
+The cited results supply the initializer, finite sorters, original
+period, early finite range, prescribed-family theorem and sweep
+lemma. The certificate checks the new
+numerical deductions and the lane inequalities used here.
+It does not formally verify those papers or construct the
+hypothetical cover. The unconditional bound remains above ten.
+
+\begin{thebibliography}{9}
+\bibitem{cr} SortForge, \emph{Crossing an old cut in a sorting network},
+Round 13, \texttt{crossing.tex}.
+\bibitem{sr} SortForge, \emph{Sorting with split runs},
+Round 10, \texttt{splitruns.tex}.
+\bibitem{ps} SortForge, \emph{Polarization with a moving reserve},
+Round 14, \texttt{polar\_sweep.tex}.
+\bibitem{ex} SortForge, \emph{What survives a zoom in a sorting network?},
+\texttt{exch\_sort.tex}.
+\bibitem{ki} SortForge, \emph{How much rank information can a comparator
+produce?}, \texttt{kernel\_information.tex}.
+\end{thebibliography}
+\end{document}

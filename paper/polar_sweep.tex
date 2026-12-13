@@ -1,0 +1,460 @@
+\pdfoutput=1
+\documentclass[11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage{mathpazo,microtype,amsmath,amssymb,amsthm,booktabs}
+\usepackage[a4paper,textwidth=6.55in,vmargin=0.93in]{geometry}
+\usepackage[colorlinks=true,linkcolor=blue,urlcolor=blue]{hyperref}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{corollary}[theorem]{Corollary}
+\newcommand{\E}{\mathbb E}
+\newcommand{\F}{\mathcal F}
+\newcommand{\lgx}{\log_2}
+\newcommand{\cost}{\operatorname{cost}}
+\title{Polarization with a moving reserve\\
+\large Contracting a prescribed binary image below two gates per wire per bit}
+\author{SortForge research note \quad Round 14}
+\date{}
+\begin{document}
+\maketitle
+\begin{abstract}
+An adaptive comparator tree can be stopped by inspecting its output
+laws at design time. A shuffle then makes it an approximate sorter for
+each fixed word. To control fluctuations at successively smaller
+scales, we gather both sparse tails by tournaments, sweep only a
+small reserve, and use the tree on overlapping windows. For a prescribed
+family of at most $\exp(8T)$ words the cost of reducing error from
+$2^R T$ to $T$ is at most $1.794350\,RN$ for $R\ge 2^{208}$,
+uniformly in the array length and target. The limiting upper rate is
+$1/(2-1/\ln 2)$. The family restriction matters. We give the remaining
+compression budget for sorting unrestricted inputs.
+\end{abstract}
+
+Write $\log=\lgx$ and use $\ln$ for natural logarithms. A binary
+word $x$ with $z$ zeros has error $e(x)$ equal to the number of ones
+in its first $z$ places, or half its Hamming distance from
+$s_z=0^z1^{N-z}$. Gates send the minimum to the earlier physical
+position unless other ports are explicitly specified.
+
+\begin{theorem}\label{main}
+Let $N,T$ be positive integers, $R\ge0$ an integer, and
+$\F\subseteq\{0,1\}^N$ any prescribed family with
+\[
+ |\F|\le\exp(8T),\qquad e(x)\le 2^R T\quad(x\in\F).
+\]
+There is a single increasing-index comparator network on $N$ wires
+giving $e\le T$ on $\F$. Its cost per wire is at most
+\[
+ 1.79434975(R+1)+2^{15}d+2^{111}b,\qquad
+ b=2^{64},\quad d=8b(b+129).
+\]
+In particular the cost per wire is at most $1.794350R$ for
+$R\ge 2^{208}$. Uniformly in $N,T,\F$, the leading coefficient can
+be taken arbitrarily close from above to $1/(2-1/\ln 2)$.
+\end{theorem}
+
+The numerical scale buys a simple proof. It is far too large to
+replace a dozen-bit table by numerical substitution. The quantifiers
+allow $N$ arbitrarily large compared with $2^RT$ and even $T=1$.
+The construction knows the family but never which member arrives.
+All random choices are fixed before execution.
+
+\paragraph{Where the saving comes from.}
+The information calculation for independent comparisons in~\cite{ki}
+suggests quantizing a continuous input and polarizing the resulting
+law. Low average entropy alone would leave too many errors. We stop
+only when both tails outside one bin are very small, and bound the
+extra gate count by a second potential. A single global use would
+still have fluctuations on the square-root scale of the entire array.
+Instead we repeat a fixed, long contraction at successively smaller
+widths. Only one window has to succeed at the true cut. Far from the
+cut, fresh random groups square a bound on the \emph{total} uncollected
+load. The sequential sweep of~\cite{ex} handles the collected load.
+Neither argument pays a probability factor for the number of blocks.
+
+\section{A stopped tree for a fixed word}
+For now use any even $m\ge64$. Put
+\[
+ b=2^m,\quad h=b+2m,\quad K=2^h,\quad d=8b(h+1),\quad
+ \gamma=1-\frac{1}{2\ln 2}.
+\]
+We first price a tree on independent, continuously uniform inputs.
+Divide $[0,1]$ into $K$ consecutive equal bins. At a node with
+cumulative distribution $F$, compare two independent copies. The
+two children have distribution functions $F^2$ and $2F-F^2$.
+A uniformly sampled output follows a fair branch. Stop a node when
+some bin has probability at most $1/K$ on each side of it, or after
+$d$ levels. Here and below a tail means the entire mass strictly
+outside the bin on that side. The rule depends only on the node.
+
+\begin{lemma}\label{tree}
+The fraction reaching the depth cutoff without meeting the tail test
+is at most $1/K$. The gate cost per wire is at most
+\[
+ p=\frac{h+3\cdot2^{17}}{2\gamma}
+      +6(m+1)(1+2^{19}) .
+\]
+\end{lemma}
+\begin{proof}
+First omit the cutoff. The following time bounds hold from any
+starting distribution on the bins. A bin of mass $u$ occupies an
+interval $[a,a+u]$ on the probability axis. Put $c=a+u/2$ and
+$\delta=2c-1$. Its new mass is $u(1\pm\delta)$ with equal
+probabilities. Thus masses are martingales.
+
+If $u\le31/32$, the expected increase of this squared mass over
+two unrestricted steps is at least $2^{-16}u^2$. The first step
+alone suffices for $|\delta|\ge1/256$. Otherwise both child masses
+are at least $u/2$. Their center parameters are
+\[
+ \delta\ \pm\ (1-\delta^2-u^2)/2 ,
+\]
+of absolute value at least $1/64$. Use the second step's conditional
+variance. Summing over bins and telescoping separately on even and
+odd times, using $\sum u^2\le1$, gives
+\[
+ \sum_{j\ge0}\E\left[{\bf1}_{\{\max u\le31/32\}}\sum u^2\right]
+ \le 2^{17}.                                                   \tag{1}
+\]
+Here we may extend every stopped path by fair steps and drop
+nonnegative terms. In particular at most $2^{19}$ visits in
+expectation have $1/2<\max u\le31/32$.
+
+The conditional expected decrease of entropy in bits is at least
+$\gamma-3\sum u^2$. Indeed for $\phi(v)=v\log v$ the decrease
+is the sum over intervals of $u$ times the average of
+$\phi(2c),\phi(2-2c)$. Replacing these midpoint terms by the
+corresponding integrals gives $\int_0^1\phi(2x)\,dx=\gamma$.
+For either affine density $V$ on a uniform point of the interval,
+the gap is bounded by
+\[
+ \E\phi(V)-\phi(\E V)
+ \le\frac{\operatorname{Var} V}{\E V\,\ln2}
+ \le\frac{2u}{\ln 2}.
+\]
+Use $\ln x\le x-1$ and the oscillation $2u$, dropping empty bins.
+The expected decrease is always nonnegative by concavity of
+entropy. Hence (1) bounds the expected number of active steps
+with $\max u\le31/32$ by $(h+3\cdot2^{17})/\gamma$.
+
+For the remaining steps give a tail of size $a$ score
+\[
+ L(a)=\log\min\{h,\max(1,\tfrac12\log(1/a))\},\qquad L(0)=\log h .
+\]
+Use the sum of the two scores of the unique bin of mass above
+$1/2$, and zero when there is no such bin. Freeze the score
+upon stopping. It lies between zero and $2(m+1)$. At mass above
+$31/32$ the same bin stays above $1/2$ on both branches. Each
+tail either squares or grows by at most two, with equal branch
+probabilities. Growth loses at most $\log(5/4)<1/3$ in score.
+On an active step at least one tail exceeds $1/K$. Its
+$\log(1/a)$ lies between $5$ and $h$, so squaring earns a full
+unit even near the stopping threshold. The other tail cannot
+lose on squaring.
+The expected gain is then at least $1/2-1/3=1/6$.
+Negative changes elsewhere are possible only on the intermediate
+visits counted above.
+
+Telescoping this score bounds the expected number of remaining steps by
+$12(m+1)(1+2^{19})$. All telescopes hold first to any finite time.
+
+The resulting expected stopping time is at most $2p<4b$.
+For the strict inequality divide by $b$ and check $m=64$,
+since $(m+1)/2^m$ decreases.
+Conditional on any unfinished node, the same bound applies to
+the remaining time. Markov's inequality in successive intervals
+of $8b$ steps gives unfinished probability at most $2^{-(h+1)}$
+at depth $d$. To realize the tree use $2^d$ inputs, pairing
+independent copies of each node with identical histories. At
+each node those copies depend on disjoint input sets, by pairing
+consecutive copies at every step. A stopped branch bypasses
+further comparisons. A visited level costs half a gate per wire,
+giving the stated price.
+\end{proof}
+
+\begin{lemma}\label{local}
+On $n$ wires divisible by $2^d$ there is a distribution of
+increasing-index networks at cost at most $pn$ such that, for
+each fixed binary word and $s>0$,
+\[
+ \Pr\{e_{\rm out}>2(4n/K+\sqrt n+s)\}\le 2\exp(-2s^2/n).
+\]
+\end{lemma}
+\begin{proof}
+Use disjoint copies of the tree and order all outputs by their
+predicted bin, assigning any bin to unfinished outputs. Precede this
+by a uniform permutation. First allow arbitrary port labels.
+For independent uniform real inputs, threshold at $z/n$, with
+values below the threshold called zeros. The predicted bins strictly
+before the bin containing the threshold predict zero, all others
+one. This is a sorted template. The expected number of disagreements
+is at most $4n/K$ by counting unfinished outputs, values outside
+the predicted bin on finished outputs, and actual values in the
+threshold bin. The last count uses conservation. Endpoints can use
+the adjacent bin. Error is at most the distance to any sorted
+template, by the triangle inequality and the change in weight.
+
+Couple the threshold inputs to a uniform word with exactly $z$
+zeros by correcting the surplus at uniformly selected positions.
+The expected number of changes is at most $\sqrt n$ by the
+binomial variance. Each flip changes output error by at most one
+by monotonicity and conservation. Exposing a permutation sequentially,
+two choices at one exposure couple by a transposition. The resulting
+errors differ by at most one, since a swap changes at most one bit
+of each sign even after a common network. The latter follows by
+comparison with the coordinatewise minimum. The martingale
+bounded-difference inequality with conditional ranges of length one
+gives the single exponential bound.
+
+Route the physical labels through the network, sending the smaller
+label to each minimum port. This implements increasing gates followed
+by a fixed output permutation $\pi$. The physical part fixes $s_z$.
+Before deleting $\pi$, test both the given word and $s_z$ with the
+same random network. Their two distances to $s_z$ bound their
+mutual distance, which is unchanged on deleting $\pi$. This proves
+the claimed factor two and the probability bound.
+\end{proof}
+
+\section{A contraction across arbitrarily many blocks}
+Let $T_0$ be a positive power of two and $|\F|\le\exp(16T_0)$.
+Suppose the current dyadic allowance is $E\ge2^dT_0$. Write
+\[
+ D=2^{-b}E,\quad g=2^m,\quad J=2^{m/2},\quad W=4096gE,\quad
+ A=JW/E=2^{3m/2+12}.
+\]
+Pad high to a multiple of $JW$. All the following gates can be
+implemented in increasing order, so high sentinels can be deleted.
+
+\begin{lemma}\label{step}
+There is a common network reducing $e\le E$ to $e\le D$ on this
+family. Its cost per padded wire is at most
+\[
+ P_m=2(m+2)+\frac{2(1+132\lceil(b+3)/4\rceil)}J
+            +(1+8/J)p .
+\]
+\end{lemma}
+\begin{proof}
+Fix one input and its true cut. The whole $W$-blocks before it
+contain at most $E$ ones in total. The whole blocks after it have
+the reflected bound for zeros. A block straddling the cut is
+excluded from both statements.
+
+\paragraph{Gathering both signs.}
+In each block initially all wires are active. In each of $m+2$
+rounds randomly partition the active wires into groups of sizes
+from $g$ to $2g$ by a uniform permutation, absorbing a remainder
+in the last group. Use independent choices across blocks and
+rounds. Extract a maximum by a tournament, then a minimum of the
+remaining wires. Freeze both outputs. A group costs fewer than
+twice its size. Both tournaments can put the extrema at fixed
+physical endpoints. At most $2(m+2)W/g\le W/J$ wires per block
+are frozen. At all times at least $W/2$ wires are active before
+the next round. Pad the frozen set to a common reserve of $W/J$
+wires by taking any further positions at the end.
+
+Here is the bound for all the whole blocks before the cut together.
+If there are $k$ active ones in $r$ occupied groups, the new
+active count is at most $X=k-r$. This is bounded
+by the number of pairs of ones in common groups. Each same-block
+pair collides with probability at most $2g/(W/2-1)\le 8g/W$.
+Thus $\E X\le4gk^2/W$. Conditional on the entering word, expose
+the $k$ marked slots without replacement within their blocks.
+A transposition changes the occupied group count by at most one.
+Consequently $\Pr(X>\E X+s)\le\exp(-2s^2/k)$ for $k>0$.
+Zero load needs no test.
+
+Set $a_i=\max(D/8,E\,2^{1-2^i})$ for $0\le i\le m+2$.
+Then $a_0=E$, $a_{m+2}=D/8$ and
+$a_i^2\le2E a_{i+1}$. On entry at most $a_i$ the mean is at
+most $a_{i+1}/2$. Failure at this step therefore costs probability
+at most $\exp(-D^2/(128E))$. The same proof applies to zeros
+after the cut, since a minimum is also extracted. Thus apart
+from probability $2(m+2)\exp(-D^2/(128E))$, the two respective
+exterior loads off the reserves are at most $D/8$ each.
+
+\paragraph{Transport.}
+Use the two sweeps of~\cite{ex}, Section 4, on the reserves
+alone, with $t=\lceil(b+3)/4\rceil$.
+We recall the precise input to this application. On consecutive
+dyadic sets of size $V$ a matching followed by $t$ applications
+of the $132V$ source reduction leaves at most $16^{-t}$ times
+the fresh right population in the left set when joint load is at
+most $V/5$. Indeed the matching bounds the initial survivors by
+the fresh count. Sweeping forward and summing disjoint fresh
+populations gives prefix load through $i$ at most $16^{-t}$
+times the old prefix through $i+1$, when the latter is at most
+$V/5$. The reflected backward sweep does the same for suffix
+zeros. Neither sweep can increase the opposite whole-set counts.
+Internal port permutations can be absorbed within each reserve.
+The combined cost is at most $2(1+132t)$ per reserve wire.
+
+Here $V=W/J\ge5E$. At each block boundary at distance at least
+$W$ to the left of the cut, the reserve prefix through one
+additional block had at most $E$ ones. Hence the total prefix
+now has at most $D/8+16^{-t}E\le D/4$ ones. The suffix bound
+is identical. This is the only operation requiring unbounded
+travel relative to $W$.
+
+\paragraph{The moving cut inside the window.}
+Apply Lemma~\ref{local} on disjoint windows of length $JW$,
+then on disjoint windows of length $8W$ centered at the internal
+junctions. A cut at distance at least $W$ from the internal
+ends of its first window uses that window. Otherwise use the
+second window about the nearby junction. Array endpoints need
+no margin. All window gates preserve the exterior bounds by
+their physical orientation.
+
+For the chosen window of length $n$, condition on the current
+word before drawing that window's network. We have $2^d\mid n$,
+$n\le AE$, $4n/K\le D/64$ and $\sqrt n\le D/64$. Use $s=D/64$
+in Lemma~\ref{local}. Except with probability at most
+$2\exp(-D^2/(2048AE))$, local error is at most $D/8$.
+If the exterior contains $u$ ones on the left and $v$ zeros on
+the right, perfect sorting in the window leaves global error
+$\max(u,v)$ by conservation, including a shift of the local
+cut by $u-v$. Thus actual error is at most $D/4+D/8<D$.
+Later gates preserve this. We have tested just one window for
+this word, even if it is in the second pass.
+
+The total failure probability after a union over the family is at most
+\[
+ 2(m+3)\exp\bigl(16T_0-D^2/(2048AE)\bigr)<1 .
+\]
+Indeed $D^2/(2048AE)\ge 2^{d-2b-3m/2-23}T_0\ge (m+32)T_0$.
+The three displayed charges in $P_m$ now follow by adding the
+tournament visits, the reserve sweeps and the two window passes.
+\end{proof}
+
+\section{Small allowances and the total cost}
+\begin{lemma}\label{end}
+For $w\ge T_0$ integral and at most $\exp(16T_0)$ words of error
+at most $2w$, a common network of at most $2^{15}N$ comparators
+brings error down to $w$.
+\end{lemma}
+\begin{proof}
+Use $2^{14}$ rounds. Each assigns positions independently to $w$
+uniform lanes, and sweeps consecutive positions in each lane
+forward and backward. In a lane with a prefix one and a suffix
+zero there is a correction. The forward sweep carries a prefix
+one to the cut. If it does not cross, it waits there for a zero
+from the return sweep. Other gates cannot increase error.
+
+While error exceeds $w$, mark $w$ errors of each sign. The number
+of lanes hit by both marked sets has mean
+$w(1-(1-1/w)^w)^2\ge w/4$. Changing one lane choice changes
+that number by at most one. By bounded differences the probability
+of fewer than $w/8$ such lanes is at most $\exp(-w/64)$.
+Eight successes suffice. On a failing path all but at most seven
+rounds failed, so conditioning successively and allowing seven
+exceptional positions bounds the family failure probability by
+\[
+ \exp(16T_0)(2^{14})^7\exp(-(2^{14}-7)w/64)<1 .
+\]
+Each round costs at most $2N$.
+\end{proof}
+
+\begin{proof}[Proof of Theorem~\ref{main}]
+If $T\ge N$ do nothing. Otherwise take $T_0$ the greatest
+power of two at most $T$. Begin with
+$2^{R+1}T_0$, halving for free whenever the new allowance is
+still at least $N$. The first paid allowance is at most $2N$.
+Use Lemma~\ref{step} while $E\ge2^d T_0$. Each use spends $b$
+bits of allowance. At each step take the family of current outputs,
+whose size cannot increase. Finish with fewer than $d$ uses of
+Lemma~\ref{end}. The sum of the large-step allowances is at most
+$4N$, so padding costs at most $4A P_m N$ extra. We obtain
+\[
+ \frac{\cost}{N}\le (P_m/b)(R+1)+2^{15}d+4AP_m.                 \tag{2}
+\]
+At $m=64$, the certificate gives $P_m/b<1.79434975$,
+$A=2^{108}$ and $P_m<2b$, proving both numerical statements.
+For increasing even $m$, $P_m/b\to1/(2\gamma)$, and each
+additive constant is independent of $N,T,R$. This proves the
+uniform limiting assertion.
+\end{proof}
+
+\section{What this supplies for an unrestricted sorter}
+The first budget in~\cite{sr}, Section 5, has
+$H/T=10687130376/2220073068<8$. Theorem~\ref{main} permits
+that entropy per target error even on an arbitrarily long array.
+It uses a different law from assigning every wire to a fresh
+independent uniform lane at every step. Only the bounded final
+part uses such assignments. The theorem does not show how to
+produce the prescribed family at a low price.
+
+\begin{corollary}[Conditional budget]\label{transfer}
+Put $R=2^{208}$, $J_*=4096$. Suppose that for all sufficiently
+large dyadic $W$, on both $n=J_*W$ and $n=8W$ wires, a network
+costing at most $aRn$ has at most $\exp(8T)$ outputs on all
+binary inputs, where $T=W/2^{R+5}$. Then the leading sorting
+coefficient for arbitrary widths is below $8$ if $a=3.70$ and
+below $10$ if $a=5.70$, with an additive $O(N)$ in either case.
+\end{corollary}
+\begin{proof}
+Use Theorem~\ref{main} with $R+17$ bits, since $n\le2^{R+17}T$.
+The combined network has error at most $T$ on all inputs. Route
+physical labels through it as in Lemma~\ref{local}, now testing
+every sorted word for free by the universal guarantee. Error is
+at most $2T\le W/(10\cdot2^R)$ after removing the permutation.
+Thus the local coefficient in Theorem 4 of~\cite{ex} is at most
+$a+1.794350(1+17/R)$. In the notation of that theorem the total
+coefficient is at most
+\[
+ (1+8/J_*)\bigl(a+1.794350(1+17/R)\bigr)+C(R+1)/R .
+\]
+Using equation (3) of~\cite{ex} and $\log 3>15849/10000$ gives
+$C(R+1)/R<2.484384$. The two totals are respectively below
+$7.98947$ and $9.99338$.
+\end{proof}
+
+\paragraph{It suffices to cover one fixed gadget.}
+Here is a weaker hypothesis for the same conclusion. For binary
+words define $\Delta(x,y)$ to be the larger of the two directed
+disagreement counts. A common circuit cannot increase either
+count, by applying it also to the coordinatewise minimum.
+Moreover $|e(x)-e(y)|\le\Delta(x,y)$. Indeed error equals the
+maximum over cuts of the smaller of prefix ones and suffix zeros,
+since the counts cross at the true cut. Each of those counts
+changes by at most $\Delta$.
+
+Take any one dyadic width $r\ge2^{R+18}$. It suffices to build
+one network of size $aRr$ or less whose binary image is covered by
+\[
+ \exp(r/2^{R+14})\quad\text{balls of radius}\quad r/2^{R+18}
+ \quad\text{in }\Delta .
+\]
+Tile each window once $W\ge r$. The product cover has at most
+$\exp(n/2^{R+14})\le\exp(8T)$ centers. Its radius is at most
+$n/2^{R+18}\le T/2$. Apply the contraction
+to the centers. Every actual output has error at most $3T/2$,
+hence at most $3T\le W/(10\cdot 2^R)$ after physical relabeling.
+The centers need not be reachable. For example $r=2^{R+224}$
+permits $\exp(2^{210})$ centers and radius $2^{206}$. This is
+a sufficient target, with no construction assumed for free.
+
+This leaves two distinct requirements for a literal all-$N$ result.
+One needs the compressor in the corollary or another way to restrict
+the possible words. One also needs to absorb the additive term
+uniformly, for example within the remaining coefficient margin
+above an explicit crossover and with an independent bound below it.
+No unrestricted sorting coefficient is claimed here.
+
+\paragraph{Verification.}
+Run \verb|python3 -O paper/anc/polar_sweep.py| from the repository
+root. The program checks the numerical implications with integer
+and rational arithmetic, keeping large powers symbolic by comparing
+exponents. It also checks small instances of the tree, permutation
+removal, the collision bound, window selection and the lane argument
+by enumeration. It compares with the accompanying JSON. The analytic
+probability arguments and the prior sweep and transfer lemmas are
+mathematical inputs to these checks.
+
+\begin{thebibliography}{9}
+\bibitem{ki} SortForge, \emph{How much rank information can a comparator
+produce?}, Section 2, companion manuscript.
+\bibitem{ex} SortForge, \emph{What survives a zoom in a sorting network?},
+Sections 4--5, companion manuscript.
+\bibitem{sr} SortForge, \emph{Sorting with split runs},
+companion manuscript, \texttt{splitruns.tex}.
+\end{thebibliography}
+\end{document}

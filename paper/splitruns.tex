@@ -1,0 +1,1588 @@
+\documentclass[11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage{mathpazo,microtype,amsmath,amssymb,amsthm,booktabs}
+\usepackage[a4paper,textwidth=6.55in,vmargin=0.98in]{geometry}
+\usepackage[colorlinks=true,urlcolor=blue,linkcolor=blue]{hyperref}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newcommand{\lgx}{\log_2}
+\newcommand{\E}{\mathbb E}
+\newcommand{\Prob}{\mathbb P}
+\title{Sorting with split runs\\
+\large A two-resolution merge and a limit on lane certificates}
+\author{SortForge research draft \quad Round 10}
+\date{}
+\begin{document}
+\maketitle
+\begin{abstract}
+A pair of partial sorters can share a short exact boundary while
+keeping separate interiors. We merge 63-element lists on each of
+2048 residues and refine the result only near the ends. For sparse
+inputs a small family of intervals describes overflow past the
+merge. This reduces the main run cost from just over 76 to below
+75.4 comparators per wire. We also give a converse to the probability
+calculation. Even arbitrary real widths and tilts cannot certify the
+first of our eleven budgets with 24 pairs of sweeps. The construction
+uses 25. For the two-axis cost model stated below we exclude a
+coefficient of eight at every dyadic period length, even granting
+free completion of the runs after sorting both axes.
+\end{abstract}
+
+\begin{theorem}\label{main}
+For every integer $N\ge1$ a fixed comparator network sorts all
+inputs using at most
+\[
+ c N\lgx N,\qquad
+ c=\frac{1256865508553}{103079215104}=12.19320022261429\ldots .
+\]
+For every $N\ge2^{20}=1\,048\,576$ the same family uses strictly
+fewer gates than odd-even mergesort padded at the high end to the
+next power of two (itself at powers), deleting comparisons involving
+sentinels. At $2^{20}$ the lane construction uses at most
+$100\,481\,763$ gates against $100\,663\,295$.
+\end{theorem}
+
+The construction is existential. The finite choices can be found by
+enumeration and binary testing. We give no efficient search or depth
+bound. The crossover is for the stated switch and benchmark. We do
+not claim a minimum possible switch or a comparison to a balanced
+recursion at nonpowers. We develop the rank-tree and lane methods
+of earlier drafts~\cite{v3,v4,r7,r8,r9} below, including all finite
+ingredients. The verifier needs only the accompanying JSON and the
+Python standard library.
+
+\paragraph{Conventions.}
+Logarithms other than $\lgx$ are natural. Fixed permutations are free.
+Thresholding commutes with every comparator, so it suffices to sort
+bits. High sentinels, tagged above all keys and ordered among
+themselves, have fixed paths. Erase their comparisons and wire the
+remaining paths accordingly. In a threshold test the sentinels can
+first be treated as ones and then deleted. For a fixed number $N$ of
+real paths, any layer of disjoint gates retains at most $N/2$ gates.
+
+For a word with $Z$ zeros write $P_j$ for ones in the first $j$ positions
+and $S_j$ for suffix zeros after $j$. Its error is
+$e=P_Z=\max_j\min(P_j,S_j)$ since $S_j-P_j=Z-j$.
+Deletion cannot increase $e$. Changing at most $d$ bits in each
+direction changes $e$ by at most $d$, even after a common network.
+Indeed the image of the coordinatewise minimum lies below both
+images, differing from each in at most $d$ positions by conservation.
+Apply the max-min formula. In particular these estimates also hold
+for networks with fixed internal or output permutations.
+
+\paragraph{Outline.}
+One initialization gives $e<2^{k-8}$ for $k=\lceil\lgx N\rceil$,
+$N\ge2^{20}$. Through $k=50$ we finish directly. Above that range a
+period shrinks the error allowance by $4096$ at a cost of $12c$
+per padded wire. We first prove the common probability argument, then
+the initialization and period. The last sections construct the
+finite sorters, bound padding, and describe the numerical checks.
+
+\section{One certificate method for both scales}
+A pair assigns positions independently and uniformly to $W$ lanes.
+In each lane sweep adjacent positions in physical order forward and
+back, omitting the repeated turning comparison. Minima go left.
+Use fresh assignments for every pair. In the period we need independence
+only in a specified interval with constant zeros before it and
+constant ones afterwards. All exterior comparisons are then inert.
+
+At the cut after the last zero of the sorted word, each lane hitting
+both a prefix one and a suffix zero corrects at least one error.
+The forward sweep carries a one to the last position on the left.
+If it does not cross, it stays until a zero arrives on the reverse
+sweep. If the crossing is the turning comparison, the suffix has
+just one lane position and the exchange already occurred.
+For $x$ errors and $J$ such hits, independent assignments of the
+two sets of $x$ positions give
+\[
+ \E v^J=\frac{(x!)^2}{W^{2x}}[t^xu^x]f(t,u)^W,\quad
+ f(t,u)=e^t+e^u-1+v(e^t-1)(e^u-1).
+\]
+Each lane contributes the two exponential series for its counts
+with weight $v$ exactly when both are positive. For $0<v<1$ put
+\[
+ \Phi(W,b,y,a,v)=2b(1+\log a)-W\log f(ab/W,ab/W)+(b-y)\log v .
+\]
+For $x<b$, $b>y>0$ and $a>0$ the next error satisfies
+\[
+ \Prob(e_{\rm next}\ge y)\le8b\exp(-\Phi(W,b,y,a,v)).
+\]
+Indeed for $x\ge y$ evaluate the positive series at $ax/W$ in both
+variables and apply Markov's inequality at $v^{x-y}$. The trapezoid
+bound for the integral of the concave logarithm gives
+$\log(x!)\le x\log x-x+1+\frac12\log x$ and $e^2<8$.
+To replace $x$ by $b$ note that $\partial_1\log f(t,t)\ge
+(1+\sqrt v)/2$ by expanding
+$(1-\sqrt v)(1-\sqrt v(e^t-1))^2\ge0$. The derivative of $\Phi$
+in $b$ is therefore at most
+$2+2\log a-a(1+\sqrt v)+\log v\le0$ by maximizing over $a$.
+The case $x<y$ is automatic.
+
+\paragraph{Rows and widths.}
+Fix a unit width $D_0$, an error target $T$ at unit scale, a budget
+$H$, and a bin count $m$. Start with $m$ thresholds all equal to $T$. In file order each row
+gives $w$ and a new nonincreasing list $b_1,\ldots,b_m$.
+For $1\le i\le m$, $0\le j<i$, take $y$ to be old entry $j+1$.
+Whenever $b_i>y$ the verifier supplies positive $a$ and $0<v<1$ with
+\[
+ \Phi(w,b_i,y,a,v)\ge(i-j)H/m,\qquad 0.9999\le a\le2 .
+\]
+Write $t=ab_i/w$. For scale $s\ge1$ use $W=\lfloor sw+1/3\rfloor$. Multiply all thresholds by $s$.
+The exponent scales exactly for width $sw$. For actual width $W$
+change $a$ to $aW/(sw)$, keeping $t$ fixed. The resulting change
+in exponent is
+\[
+ 2s b_i\log(W/(sw))-(W-sw)\log f(t,t).
+\]
+Here $t\le\log f(t,t)\le2t$. If rounding down by $d\le2/3$,
+use $\log(1-h)\ge-h/(1-h)$ and $t\ge0.9999 b_i/w$ to bound the loss by
+$d(b_i/w)(1.0001+2/(w-1))$. If rounding up by $d\le1/3$,
+use $\log(1+h)\ge h-h^2/2$ and $t\le2b_i/w$ to bound it by
+$(2d+d^2/w)b_i/w$. Since $w\ge1600$, charge
+$0.67b_1/w$ per row in either case. For integer scales no rounding charge is needed.
+
+\paragraph{Combining the rows.}
+Rows execute in reverse file order. After reading any number of rows, for current error strictly below
+scaled entry $i$ the failure probability of the corresponding suffix
+is at most $\exp(-siH/m)$ times the product over those rows of
+\[
+ (m+1)\,8s b_1\,\exp(0.67 b_1/w).
+\]
+For the empty suffix failure means error at least $sT$, so this is
+immediate. After the new pair classify the result by the largest
+old index $j$ whose scaled strict threshold holds, using zero if
+none holds. For $j<i$ one must reach scaled old threshold $j+1$.
+This is impossible if $b_i\le y$, and otherwise the new test
+pays for the exponent difference. For $j\ge i$ the old bound
+suffices. For $j=0$ use the trivial conditional bound one.
+Sum over the classes. Fresh assignments justify conditioning on
+the actual word.
+
+
+\section{Initialization at a million wires}
+Put $D_0=2^{20}$, $T=4096$, $m=480$, $H=6347T/2000$ and
+$M=512\lceil N/512\rceil=sD_0$. Pad to $M$, sort the 512-wire
+runs and apply a uniform permutation. On consecutive 64-wire
+groups apply the following partial sort. For bits $i=0,\ldots,5$
+of the zero-based wire index compare each index having bit $i$
+clear with its mate having it set, minima to the first.
+After these 192 gates perform the following directed comparisons
+in order, sending the minimum to the first index.
+\begin{center}\small\ttfamily
+\begin{tabular}{rrrrrr}
+(26,37)&(49,14)&(44,3)&(60,19)&(9,38)&(25,54)\\
+(3,60)&(6,5)&(58,57)&(5,3)&(60,58)&(10,44)\\
+(19,53)&(3,60)&(14,13)&(50,49)&(13,46)&(17,50)\\
+(41,14)&(49,22)&(33,28)&(35,30)&(22,35)&(28,41)
+\end{tabular}
+\end{center}
+Read the output ranks of this network, called
+\texttt{OPT32\_HC6+24}, in the following order.
+\begin{center}\small
+$\begin{array}{rrrrrrrrrrrrrrrr}
+0&32&16&8&4&2&48&1&40&24&36&20&12&34&18&10\\
+33&56&17&6&52&9&44&50&28&5&42&26&49&3&38&41\\
+22&25&60&14&37&21&58&35&13&19&54&11&57&46&7&30\\
+53&45&29&51&43&27&39&23&62&15&61&59&55&47&31&63
+\end{array}$
+\end{center}
+Transpose by reading the first rank of all groups in order, then
+the second rank of all groups, and so on. The network commutes with
+reversal and complementation together. Each cube layer does, each
+extra gate is either fixed or adjacent to its disjoint dual
+$(63-b,63-a)$, and opposite entries of the order sum to 63.
+Reversing the groups as well preserves the uniform law. Thus we
+can bound the opening error $X$ for zero fraction $z\le1/2$.
+
+\paragraph{Counting every input.}
+Let $C_{h,a,f}$ count 64-bit inputs of weight $a$ with $f$ ones
+in the first $h$ ranks. Start with the two one-bit states of
+multiplicity one. For each of five layers join all ordered pairs
+of states $u,v$ by concatenating $u\mathbin{\&}v$ and
+$u\mathbin{|}v$, multiplying their multiplicities and adding
+equal results. This gives 7581 states of total multiplicity $2^{32}$.
+They are monotone on the five-cube since the last layer takes the
+meet and join of two monotone functions. Every monotone word is fixed.
+Repeat once, applying the extra gates and output order before counting.
+Weight is preserved. The verifier packs the second states in
+32-bit fields, doing Boolean operations simultaneously. For each
+fixed first-half weight $j$ and prefix extension it accumulates
+multiplicities of transitions $f\to f+1$. Each field is bounded by
+$\binom{32}j<2^{32}$, preventing carries. Multiply by second-half
+multiplicities after unpacking. Starting with
+$C_{0,a,0}=\binom{64}a$, these transitions reconstruct the full
+tables through $h=33$.
+
+\paragraph{Exponential moments.}
+For $p=1-z$, $j=\lfloor64z\rfloor$, $t=64z-j$, fractions $1-t,t$
+of the groups contribute $j,j+1$ ranks. Put
+$S_h(u,v)=\sum_{a,f} C_{h,a,f}u^f v^a$. For $u>1,v>0$ the sum of
+$u^X$ over all words of weight $pM$ is bounded above by
+$v^{-pM}(S_j^{1-t}S_{j+1}^t)^{M/64}$, by retaining one coefficient
+of a nonnegative polynomial. The binomial mode bound
+$\binom M{pM}p^{pM}z^{zM}\ge1/(M+1)$ therefore gives
+\[
+ \Prob(X\ge xM)\le(M+1)e^{-M(x\log u-C)},\quad
+ C=\frac{(1-t)\log S_j+t\log S_{j+1}}{64}
+      +p\log p+z\log z-p\log v .
+\]
+Use the 12 rational $u$ values
+$1.04,1.08,1.14,1.20,1.28,1.38,1.50,1.64,1.80,1.98,2.20,2.48$.
+Each has one bound $C_u$ and a separate rational $v$ on each
+$[i/512,(i+1)/512]$, $18\le i<256$. With the left endpoint's $j$,
+the formula holds through both endpoints, allowing $t=1$.
+It is convex in $z$ on the interval, because only the negative
+entropy is nonlinear. The verifier checks $C\le C_u$ at both ends.
+
+\paragraph{Nine pairs.}
+The unit widths in file order are
+\[
+ 1631,\ 2059,\ 2690,\ 3839,\ 5510,\ 8122,\ 13253,\ 20248,\ 42000 .
+\]
+For the last row $b_m>18D_0/512$, so $z\le18/512$ is automatic
+since $X\le zM$. For $0\le j<m$ the verifier checks
+$\max_u(b_{j+1}\log u-D_0 C_u)\ge(m-j)H/m$.
+Group by the largest strictly satisfied index as before, paying
+$(m+1)(M+1)$ for the opening. Since there are at most
+$513^{M/512}$ sorted-run outputs and
+\[
+ H-2048\log513-\log(D_0+1)-10\log(m+1)
+ -\sum_{\rm rows}(\log(8b_1)+0.67 b_1/w)>14 ,
+\]
+the probability of any failure is below $e^{-14}<10^{-6}$.
+Indeed each logarithmic overhead at scale $s$, divided by $s$,
+is nonincreasing for $s\ge1$.
+
+\paragraph{Paying only for occupied lanes.}
+A lane with $h\ge2$ wires uses $2h-3$ gates. A singleton uses
+zero. Thus relative to $2M$ the expected saving is
+\[
+ 3W(1-(1-1/W)^M)-M(1-1/W)^{M-1}.
+\]
+Here $24(w+1)\le D_0$, so $M/W\ge24$ and $W\ge2$.
+The normalized loss from $3W/M$ is at most
+$(3/24+2)e^{-24}<10^{-9}$ by $1/(1-1/W)\le2$.
+Thus with $B_*=\sum(3(w-1)/D_0-10^{-9})$ the rate including
+runs and opening is at most
+\[
+ L=\frac{9327}{512}+\frac{216}{64}+
+ \frac{18-B_*}{1-10^{-6}}=\frac{26833955969269}{682665984000}<39.31.
+\]
+We divided the expected lane cost by a lower bound on success
+probability. By nonnegativity this bounds the conditional expectation,
+so a successful wiring exists at the floored total. Its output after
+deleting padding has $e<M/256\le2^{k-8}$.
+
+\section{The period}
+Fix
+\[
+ D=2^{50},\quad Q=4096,\quad R=2^{20},\quad U=2^{22},\quad
+ q=3/128,\quad \rho=23/2560.
+\]
+For dyadic $M\ge D$ put $B=M/256$, $F=qM=6B$, $E=\rho M$.
+Starting with $e\le E$, pad high to whole blocks of size $M$.
+Within each block apply the main tree below with strips of width
+$F$ at each end. Sweep the high strips from left to right with a
+moving buffer and do the reflected, complemented operation on the
+low strips. Finally apply the twenty-five pairs of lane sweeps below
+and remove the padding. We prove that the result has $e\le E/Q$.
+The same fixed block and visit networks are reused throughout.
+
+\subsection{Two halves and a join at two resolutions}\label{partial}
+Set $K=6144=3Q/2$, $B_0=R/2$, $C=21K$, $s_0=2048$. The two
+$B_0$-wire halves have independent interiors. We will merge end
+segments of length $C$ only within residues modulo $s_0$, and pay for
+unit resolution only near the outer $9K$ positions. A long tail that
+escapes the join is handled by a family of covers below.
+
+In each half use a rectangle of 1024 rows and 512 columns.
+Sort rows, then columns. Both axes are monotone since order statistics
+are monotone in all inputs. Sort each row residue modulo 16 as one
+list, using the monotonicity on its $64$ by $512$ rectangle as
+described in the finite construction. Read the lists as 16 interleaved
+columns. The remaining half operations put minima earlier.
+
+\paragraph{Full continuation.}
+For $k=16,8,4,2$ there are $k$ sorted columns of height $H=B_0/k$.
+The zero totals are nonincreasing with range at most 512, since each
+original column contributes a difference of at most one to the
+totals of two row residues. Merges preserve the sums on their unions.
+Pair column $i$ with $i+k/2$ for $0\le i<k/2$. For
+$h=256,128,\ldots,1$ in descending powers of two, compare row $j$
+of the second with row $j+h$ of the first for $0\le j<H-h$,
+minima to the second. With zero counts $a\ge b$ the exchanges are
+exactly at $b\le j<a-h$. Each list stays sorted and the difference
+$x=a-b$ becomes $x-2(x-h)_+\in[0,h]$ from $[0,2h]$. Thus the
+interleaved pair is sorted at the next modulus.
+
+\paragraph{Truncated continuation.}
+Keep only comparisons with $j<L/k+256$ or $j+h\ge H-L/k-256$
+where $L=L_{k,h}$. The table gives $L/128$.
+\begin{center}\small
+\begin{tabular}{rrrrrrrrrr}
+\toprule
+$k\backslash h$&1&2&4&8&16&32&64&128&256\\
+\midrule
+2&432&432&432&432&432&432&432&439&450\\
+4&483&496&512&531&552&573&595&616&632\\
+8&676&702&735&773&814&856&899&925&925\\
+16&1024&1065&1131&1206&1288&1373&1416&1416&1416\\
+\bottomrule
+\end{tabular}
+\end{center}
+We check $9K\le L<B_0/2$, $k\mid L$ and $2(L/k+256)+h\le H$.
+Thus the cost is $L+256k$ per pass per half.
+
+\begin{lemma}\label{trunc}
+For either sign with population $w$ in a half, there is a profile
+$(m,d)$ from the list
+\[
+ {\cal P}=\{(0,0)\}\cup\{(L_{k,h}+1,k(256+h)): k,h\text{ as above}\}
+\]
+with $m\le w$ such that all these bits are within the outer $w+d$
+positions at their end. For fixed $w$ the number of outputs is at most
+\[
+ 1+\sum_{L_{k,h}<w} C_{k,h},\qquad
+ C_{k,h}=\min\left\{\binom{512+k-1}{k-1},
+ \binom{512+k/2-1}{k/2-1}(h+1)^{k/2}\right\}.
+\]
+\end{lemma}
+\begin{proof}
+Use the full computation up to the first omitted exchange, or
+$(0,0)$ if there is none. Write $Z$ for the half's zeros. Before
+this pass every pair total $T=a+b$ is a row residue count modulo
+$k/2$, so $|T-2Z/k|\le512$. An exchange has
+$j<T/2$ and $j+h\ge T/2$ since $a-b\le2h$. Thus $Z\le L$ or
+$B_0-Z\le L$ would preclude a miss. Both counts are within
+$256+h$ of $Z/k$. Interleaving the sorted columns gives the
+claimed containment and all later gates preserve it.
+At the start of modulus $k$ the ordered counts are determined by
+their sum and their $k-1$ nonnegative differences summing to at
+most 512. Alternatively encode the $k/2$ ordered pair totals
+that way and then each pair difference with fixed parity in
+$[0,2h]$. These two counts give the minimum. The state before a
+miss determines the final output.
+\end{proof}
+
+\paragraph{Joining the two ends.}
+Work in ranks from one at each end, placing the designated bit
+first (ones at the top, zeros at the bottom). At each end of the
+two halves take the first $C$ ranks, leaving the two central
+pieces untouched. For each of the $s_0$ residues of the rank minus
+one, odd-even merge the two lists of length $C/s_0=63$, then interleave
+the $s_0$ results in residue order. The first $2C$ ranks now refer
+to this combined end. The two central pieces follow in fixed order
+between the ends. Even for unsorted inputs this specifies a network.
+
+On two sorted ends with $a,b$ designated bits the new residue counts
+are nonincreasing with range at most two, by adding the two vectors
+of residue counts. For resolution $r=s_0,s_0/2,\ldots,2$, pair residues
+as above with offset one row, cutting off at the first $9K+s_0$
+positions (both endpoints must be there). The full version merges
+the pair by the difference rule with $h=1$. At every subsequent
+resolution the counts retain the range-two property since sums are
+preserved on residue unions. With at most $9K$ bits in the two
+lists all these full repairs are performed whenever needed. Indeed
+the interleaved support ends by $a+b+s_0$ initially. For residue
+minimum $u$ there are $u$ full rows followed by at most two partial
+rows, the last no longer than the preceding one, giving this bound.
+All repairs move designated bits earlier. Each pass uses at most
+$(9K+s_0)/2$ comparisons at each end.
+
+For a total $w\le9K$ in the run both halves were sorted. The join
+therefore sorts the run, including the opposite end which is constant.
+By monotonicity the first $9K$ ranks are exact for either sign even
+on heavier inputs, by comparison with a subword of that weight.
+The same reasoning applies to sorted dummy halves fed directly to
+the join, independently of the preceding network.
+
+\subsection{Two rank trees}
+Here $n$ is the tree forest width, $r$ the run length, $L_0$ the
+leaf size, $s$ the number of signs, $f$ the reserved fraction per
+sign, $z$ the extreme pool fraction per sign and $a$ the tilt.
+The parameter $p_0$ bounds the density of rounded marks. Put
+$\rho'=17\rho/16$.
+\begin{center}\small
+\begin{tabular}{lrrrrrrrr}
+\toprule
+ & $n$ & $r$ & $L_0$ & $s$ & $f$ & $z$ & $p_0$ & $a$\\
+\midrule
+main & $M$ & $R$ &64&2&$3/128$&$3/512$&$\rho'$&2.85\\
+buffer & $7B$ & $U$ &32&1&$1/7$&$5/128$&$0.33/7$&4\\
+\bottomrule
+\end{tabular}
+\end{center}
+For $L=2^i L_0$ starting at $i=0$ the quotas $b_L$ are
+\[
+\begin{array}{lrrrrrrrrr}
+\text{main}&15&16&19&24&36&59&105&199&384\\
+\text{buffer}&16&21&28&45&80&150&292 .
+\end{array}
+\]
+
+In the main tree use the two-resolution join of Section~\ref{partial} on each run. Group consecutive
+runs into packets of $G=16384$, subdivided into packets of 64
+and then 16. For each rank counted from the top sort that rank
+across the indicated packet size, independently of other ranks.
+Use $G$ through rank $2K-1$, 64 from $2K$ through $4K-1$,
+and 16 from $4K$ through $9K-1$. Repeat at the bottom. Total
+populations on each rank are unchanged.
+
+For the free top pool take all top $K-1$ ranks. In every large
+packet take also the highest output of each rank $K$ through
+$2K-1$, plus the next $G-K$ highest outputs of rank $K$.
+Thus the pool contains exactly $K=zr$ positions per run on average.
+Use the reflected rule at the bottom, taking the lowest outputs
+there. In the buffer tree fully sort the runs and take the top
+$K_b=zr=40Q$ positions of each run as the sole extreme pool.
+In both trees put all other positions in one middle pool.
+
+Shuffle the pools independently and uniformly into prescribed
+leaf slots. For each extreme pool use
+$\lceil izL_0\rceil-\lceil(i-1)zL_0\rceil$ slots in leaf $i$
+starting at one. Thus any node of size $L$ has at most
+$\lceil zL\rceil$ slots per extreme pool. Sort leaves and transpose
+by rank. Form complete binary trees on 256 consecutive leaves
+in the main tree and 64 in the buffer tree. In the main transpose,
+order the second rank from the top with odd-numbered leaves
+nearest the top, and similarly at the bottom. Each extreme strip
+therefore contains the outermost rank of every leaf and the next
+rank of every odd leaf.
+
+Retain the highest $b_{L_0}$ slots of each leaf and, for two signs,
+also the lowest $b_{L_0}$ separately. At each parent merge the
+two high lists in the physical order of their union, retaining the
+highest $b_L$. Do the dual operation on low lists when present.
+Discarded positions stay in place. The quotas fit the lists.
+At every main node the desired strip positions are the most
+extreme ones on that side and number at most $b_L$, since at
+nonleaves exactly half the descendant leaves are odd. Thus they
+survive throughout and fill the root lists. In the buffer tree
+use the entire high root lists and pad from the remaining positions
+to $B$ wires. This is possible since $7\cdot292=2044<2048$.
+
+\begin{lemma}\label{sparse}
+The shuffles can be fixed with the following guarantees.
+For either sign with population $k\le\rho M$ the main tree
+leaves at most $17k/(48Q)$ of that sign outside its reserve.
+For $k\le0.33 B$ ones the buffer tree leaves at most $k/(40Q)$
+ones outside its reserve.
+\end{lemma}
+\begin{proof}
+Consider ones first. Write $K_0=zr$, equal to $K$ or $K_b$.
+In a main run with $u$ ones put
+$j_i=\lfloor17u/(16K)\rfloor$. We describe covers of size at most
+$(j_i+1)K-1$ before packet sorting, including the first $K-1$
+ranks. Covers mark possible one positions and need not be reachable.
+Write $j=j_i$ temporarily. The ordinary cover is the first
+$(j+1)K-1$ positions, clipped at $R$. For $j<9$ this suffices
+since $u<9K$. For $j\ge9$ every additional cover below fills
+the first $9K$ as well.
+
+\paragraph{Coding overflow by intervals.}
+Replace each half output by a sorted upper bound on its ones,
+filling $d_1,d_2$ ranks respectively, where the lengths are
+the half populations plus the corresponding profile errors from
+Lemma~\ref{trunc}, clipped at $B_0$. Apply the join to this upper bound.
+Write $\mathcal P+\mathcal P$ for all pairwise sums $(m,d)$ of profiles.
+For $d_1,d_2\le C$ and $u\ge9K$ the ordinary cover suffices.
+Indeed $u\le2C$ and the verifier checks
+\[
+ 16(d+s_0)\le\max(m,9K)\quad(m\le 2C).
+\]
+Thus $d_1+d_2+s_0\le17u/16$ by $m\le u$, and the coarse join has
+that containment even before the repairs. No ones of the upper
+bound lie outside the joined end. Below $9K$ use exact sorting.
+
+If a length exceeds $C$, put
+\[
+ P_j^*=(j+1)K-1,\qquad w_j=\left\lfloor\frac{16(j+1)K-1}{17}\right\rfloor,
+ \quad A_j^*=w_j+\max_{(m,d)\in\mathcal P+\mathcal P,\ m\le w_j}d .
+\]
+Then $u\le w_j$ and $d_1+d_2\le A_j^*$. The checked step
+$h_j=P_j^*-A_j^*+1$ is positive for every $9\le j\le
+\lfloor17R/(16K)\rfloor=181$. Choose which length exceeds $C$
+and split $[C+1,A_j^*]$ into integer intervals of at most $h_j$
+consecutive values. Use maximal intervals except possibly the last. For interval $[l,r]$ use sorted dummy halves
+with lengths $r,A_j^*-l$ respectively, clipping at $B_0$, and take
+their image under the join as the cover. This covers the actual
+output by monotonicity and uses at most $P_j^*$ bits by conservation.
+The first $9K$ positions are full since one length exceeds $C$.
+The number of extra labels is at most
+\[
+ e_j=2\left\lceil (A_j^*-C)_+/h_j\right\rceil .
+\]
+For either kind of cover, reaching the opposite $2K-1$ ranks
+requires $jK\ge R-3K$. For the dummy halves, if they have at least
+$2K$ zeros in total then at least $2K$ are in the opposite ends
+of length $C$ together, and the join puts zeros in the bottom
+$2K$ by its exactness and monotonicity. For the ordinary cover
+the assertion follows immediately from its length.
+
+Sort the covers by rank as for bits. Monotonicity preserves the
+upper bound. Outside the first $K-1$ ranks each run initially
+uses at most $j_iK$ marks and their total is at most $17k/16$.
+
+
+Record all $j_i\ge9$ individually at their original indices, including the cover labels.
+Record multiplicities of $4,\ldots,8$ in each packet of 16,
+and of $2,3$ in each packet of 64. In each large packet record
+the number $c_1$ of runs with $j_i=1$ only if $c_1\ge2$,
+using zero otherwise. Let $j$ be the sum of the recorded values
+with their multiplicities, so $jK\le17k/16$.
+Here is why dropping a singleton works.
+At each rank $K$ through $2K-1$, the number of sorted marks
+equals the number of runs with $j_i\ge1$. The free pool already
+takes the highest output. Mark the highest remaining positions
+up to the number of recorded nonempty runs, or all remaining
+positions if fewer. These marks cover every nonfree one even
+with the missing singleton. They use at most one position per
+recorded nonempty run at each such rank. At all further ranks
+the description determines the sorted marks exactly. The nested
+packets know the totals at their ranks, and at ranks beyond the
+last band only individual entries can contribute, including in
+the opposite packet sorts. Thus there are at most $jK$ marks
+outside the free pool.
+
+In the buffer case mark a suffix below the top $K_b$ positions
+of length $K_b\lceil(u-K_b)_+/K_b\rceil$ in each fully sorted
+run, again clipping. Write $j$ for the sum in units before
+clipping. Then $jK_b\le k$. For either tree put $pn=jK_0$,
+so $p\le p_0$. When $j=0$ the free pool suffices since
+$b_L\ge\lceil zL\rceil$ at every node.
+
+\paragraph{Description count when $j>0$.}
+For the buffer, weak compositions give at most
+$\binom{n/r+j}{j}\le\exp(j h(z/p))$ patterns with
+$h(v)=\log(1+v)+v\log(1+1/v)$ by the binomial theorem.
+For the main tree put $x=0.684$, $v=\log(p_0/p)$ and
+$y=xe^{-v/2}$. Weight descriptions by $y^j$ and drop consistency
+constraints. Write $E_*(y)=\sum_{j=9}^{181} e_j y^j$ for
+the extra labels. The count is bounded by
+\[
+ y^{-j}\left[(1+y^2/(1-y))^{1/G}
+ \prod_{i=2}^{3}(1-y^i)^{-1/64}
+ \prod_{i=4}^{8}(1-y^i)^{-1/16}
+ (1+y^9/(1-y)+E_*(y))\right]^{n/R}.
+\]
+Using $\log(1+t)\le t$ on the first and last factors leaves
+nonnegative log-series starting in degree at least two. Thus
+the log of the bracket is at most $e^{-v}C_0$ for
+\[
+ C_0=\frac{x^2}{G(1-x)}-\sum_{i=2}^3\frac{\log(1-x^i)}{64}
+ -\sum_{i=4}^8\frac{\log(1-x^i)}{16}+\frac{x^9}{1-x}+E_*(x).
+\]
+For both trees the description count is therefore at most
+$\exp(j(A_0+\beta v))$, with $v=\log(p_0/p)$ and
+\[
+ (\beta,A_0)=
+ \begin{cases}
+ (1/2,-\log x+(z/p_0)C_0)&\text{main},\\
+ (1,h(z/p_0))&\text{buffer}.
+ \end{cases}
+\]
+For the latter use that the derivative of $h(z/p)$ in $v$ is
+at most one.
+
+\paragraph{Loss.}
+Allow every free top slot to be one. Use $W=1-3z$ for the main
+tree and $W=1-z$ for the buffer tree. The marked fraction in the
+middle pool is at most $p/W$ by its size. For the main bottom
+pool the same bound holds. By the cover argument any run reaching
+the bottom $2K-1$ ranks before packet sorting has $j_iK\ge R-3K$
+and is individually recorded. Such runs make up at most
+$jK/((R-3K)(n/R))=p/W$ of all runs.
+At each such rank in each large packet the sorted marks occupy
+the highest positions, whereas the bottom pool uses the lowest
+ones. Thus the marked fraction among the selected outputs there
+is at most the fraction of these long runs in the packet. All
+large packets have identical selection sizes, so the claimed
+bound follows by averaging.
+
+At a node define loss as the original one count on its leaves minus
+the number in its retained high list. This loss equals the maximum
+of the sum of child losses and the actual population minus the quota,
+using zero child loss at leaves. Only the available ones can enter
+the merge, and a low merge cannot return any lost bit to the high
+lists. Thus loss is at most the maximum, over antichains of the
+forest, of the sum of $Y_v-t_L$ over their nodes, where $Y_v$ counts
+marks and $t_L=b_L-\lceil zL\rceil$. Include the empty antichain.
+In any fixed antichain the positions are disjoint. The probability
+of marking any $l$ specified positions is at most $(p/W)^l$ by
+sampling without replacement. Expanding the exponential moment
+in mark indicators therefore bounds it by the product of
+$m_L=e^{-\lambda t_L}(1+(e^\lambda-1)p/W)^L$.
+Sum over antichains, then enlarge the sum of products to all subsets
+of nodes. The moment of the maximum is at most $\exp(\sum_L nm_L/L)$.
+
+Put $\lambda=\log(ac_0)+v$.
+For $j\le4096$ take $(g,c_0)=(32768,8)$ in the main tree
+and $(1024,4)$ in the buffer tree. Otherwise take $g=c_0=1$.
+Then $v\ge\log g$ since $4096gK_0\le p_0 n$.
+The derivative in $v$ of
+$\log(nm_L/(Lj))$ is $1-t_L+Lp/(W+ac_0p_0-p)<0$.
+Markov's inequality at loss $\beta j$ and the description count bound the
+failure probability at $j$ by $e^{-jA}$ with
+\[
+ A=\beta\log(ac_0)-A_0
+ -\sum_L\frac{K_0g}{Lp_0}
+ \frac{(1+(ac_0-1/g)p_0/W)^L}{(ac_0g)^{t_L}} .
+\]
+The verifier checks $A>\log(11/4)$ or $A>\log4$ respectively
+for the small range, and $A>\log(1.003)$ otherwise.
+In the main tree $j=1$ cannot occur. Thus with $d_0=11/4$
+the two small-range geometric bounds are $1/(d_0(d_0-1))$
+and $1/3$. For the large range add
+$(1000/3)(1000/1003)^{4096}$ to each. Even after multiplying by
+$s$ the total is below $1/2$ for each tree. The proof for zeros
+uses the opposite ranks and sends marks to minimum outputs.
+Outside these failure events, positive $j$ gives loss below
+$\beta j$, proving the lemma since $K=3Q/2$ and $K_b=40Q$.
+Padding the buffer reserve can only help.
+\end{proof}
+
+\subsection{Concentration at shifted cuts}
+We need dense control only on reachable main blocks. Call a block
+admissible if for some local cut, the sum of prefix ones and suffix
+zeros is at most $2E$ before the main tree. Every input block of a
+period has this property, using an endpoint on exterior blocks.
+We count the possible inputs to the pool shuffle next.
+
+\paragraph{Counting the interior.}
+Exempt one large packet containing the local cut, with either
+choice at a boundary. Its index and its entire output have at most
+$M\exp(A_*)$ possibilities, where
+\[
+ A_*=2G\log\left((B_0+1)\binom{527}{15}\right).
+\]
+Indeed the 16 sorted residue counts of each half determine its
+output, and the sum and 15 successive differences suffice to
+specify them. For all other large packets count ones on the left
+and zeros on the right, calling these the designated bits.
+Let $w_i$ be their run counts. We give a bound for
+$\sum_i w_i\le d_1 E$ where $0\le d_1\le2$.
+
+Record positive counts through $2K-1$ as a multiset in each
+large packet. Record those in $[2K,4K-1]$ in each packet of 64
+and those in $[4K,9K-1]$ in each packet of 16, again as
+multisets. Record each larger count at its actual index together
+with its partially sorted output. This determines all inputs to
+the shuffle. Indeed for each relevant rank in the three bands,
+the designated count is exactly the number of $w_i$ reaching that
+rank by exactness of the join and monotonicity. Nested packets give
+all such totals. Beyond these ranks only the individual records
+can contribute, so even the packet operations at the far end
+can be simulated. The exempt packet's index determines which
+sign to count in every other packet.
+
+Put $J=2050$, $x=1-1/J$. Weight records by $x^{\sum w_i}$ and
+drop consistency constraints. For the first multiset allow
+unlimited multiplicities of all positive integers. Its log
+generating function is at most
+\[
+ -\sum_{j\ge1}\log(1-x^j)
+ =\sum_{i\ge1}\frac{x^i}{i(1-x^i)}
+ \le J\sum_{i\ge1}i^{-2}<1.65J .
+\]
+Use $x^{-i}\ge1+i/J$ and bound the tail after 20 by an integral.
+For a packet of size $g$ with counts above $b$, subtract $b$
+from each entry. For $i$ entries, sorted in increasing order,
+allow zero parts as well and use successive differences to get
+the upper bound
+\[
+ V(b,g)=\sum_{i=0}^g x^{bi}\prod_{j=1}^i(1-x^j)^{-1}.
+\]
+For one half put $B_*=J\sum_{k,h} C_{k,h}x^{L_{k,h}+1}$.
+By Lemma~\ref{trunc} this bounds its total weight from missed
+exchanges, summing over all counts. A half without a miss has
+total weight at most $J$. For an individual run including absence use
+\[
+ W_*=1+J(9K+1+J)x^{9K}+2JB_*+B_*^2 .
+\]
+Indeed when neither half misses, total $w\ge9K$ has at most
+$w+1$ splits. Summing $(w+1)x^w$ gives
+$Jx^{9K}(9K+1+Jx)$. With one or two misses drop the total
+restriction and multiply the two half bounds. This includes
+simultaneous misses in distinct halves.
+Thus the log count outside the exempt packet is at most $M I_0(d_1)$
+with
+\[
+ I_0(d_1)=
+ \frac{1.65J/G+\log V(2K-1,64)/64+\log V(4K-1,16)/16+\log W_*}{R}
+ +d_1\rho\log(1/x).
+\]
+
+\paragraph{The leaf estimate.}
+Fix an input to the shuffle, of one fraction $p$. Generate
+independent bits at the three pool densities and condition on
+the respective totals, giving the shuffle law. The conditioning
+probability is at least $(M+1)^{-3}$ by the binomial mode bound.
+Write $a_+,a_-,a_0$ for the top, bottom and middle densities.
+Then $a_+\ge p\ge a_-$. To see the first inequality, a run with
+$u<2K$ ones contributes $\min(u,K-1)\ge zu$ ones to the
+outermost $K-1$ ranks in aggregate, since these ranks are exact
+and rank totals are preserved. Each other run contributes $K-1$
+there and counts towards every additional selected rank.
+At each such rank the selected highest outputs have at least the
+packet average density, providing at least one further one per
+such run on average. Apply the dual argument to zeros.
+
+Exactly $3/8$ of the leaves have one slot of each extreme pool
+and the rest have none. Thus the means $\mu_i$ of the leaf one
+counts $Y_i$ before conditioning have average $64p$ and range
+at most
+\[
+ |a_++a_--2a_0|=|a_++a_--2p|/(1-2z)\le1/(1-2z).
+\]
+Their variance over leaves is at most $(15/64)/(1-2z)^2<1/4$.
+For a cut at $j$, let $r_i$ count this leaf's positions among
+the last $M-j$ transposed slots and put $\Delta=M-j-pM$.
+The $r_i$ differ by at most one with mean $64p+64\Delta/M$
+and variance at most $1/4$. For $|\Delta|\le E$ we have
+\[
+ |\mu_i-r_i|\le(5/8)/(1-2z)+1+64\rho<9/4,\qquad
+ \operatorname{avg}_i(\mu_i-r_i)^2\le1+(64\Delta/M)^2
+\]
+by the triangle inequality for standard deviations.
+Write $A_r(u)=\E|\mathrm{Bin}(64,u/64)-r|$.
+For independent bits of given total mean $u$ this bounds the expected
+absolute deviation from $r$. Indeed averaging two biases with
+fixed sum increases the probability of two successes and of zero
+successes by equal amounts, so convexity gives the claim by
+iteratively averaging the largest and smallest biases to equality.
+The function $A_r$ is convex in $u$ since twice differentiating
+the Bernstein polynomial gives a nonnegative multiple of the
+Bernstein average of the second differences of $|k-r|$.
+The verifier bounds
+$A_r(u)\le3.19+(u-r)^2/8$ for $|u-r|\le9/4$ on $[0,64]$.
+It checks the grid of step $1/16$ with constant $3.189$ and uses
+linear interpolation, whose excess for the quadratic is at most
+$1/(8\cdot4\cdot16^2)$.
+
+Before the rank merges the prefix ones are
+$X_j=\sum_i(Y_i-r_i)_+$. The expected signed sum is $-\Delta$,
+so before conditioning
+\[
+ \E X_j\le\frac M{128}\left(3.19+
+ \frac{1+(64\Delta/M)^2}{8}\right)-\frac{\Delta}2 .
+\]
+Use the centered statistic $X_j-(\sum_iY_i-pM)/2$, equal to
+$X_j$ after conditioning and with the same unconditioned mean.
+Changing one bit changes it by precisely $1/2$ in absolute value.
+The conditional expectation increments on revealing successive
+independent bits have mean zero in intervals of length at most
+$1/2$. Their log moments at $t$ are at most $t^2/32$, by integrating
+the tilted variance bound $1/16$ twice. Optimizing the exponential
+bound gives upper tail $e^{-8d^2M}$ at deviation $dM$ for
+$d=0.0012$. Merging in physical order can only decrease prefix ones.
+The verifier checks
+\[
+ (8d^2-I_0(2))M>A_*+5\log(M+1)+\log8
+\]
+at $D$ and hence above it. This covers conditioning, $M+1$ cuts
+and all $M\exp(A_*+MI_0(2))$ admissible shuffle inputs.
+With failure probability below $1/8$, the prefix bound with
+additive $dM$ holds simultaneously, so it coexists with the sparse
+guarantee. Fix such shuffles in both trees.
+
+\section{Transport}
+Initialize with the first high strip as the buffer. At a visit
+split it into $5B$ protected and $B$ working positions. Take the
+working positions and the fresh strip as a source of $7B$ wires,
+and compare into the $5B$ protected receiver by the opening graph
+below. Begin with distinct fresh wires matched into all receiver
+positions. Biregularity gives Hall's condition on the receiver,
+and we label the source accordingly. Put the remaining $B$ fresh
+wires into dedicated whole $U$-runs of the buffer tree on this
+source. Its reserve becomes the new working part and its other
+$6B$ positions are the prospective emission.
+
+Test a zero incoming buffer against a full fresh strip. The receiver
+fills and the source has exactly $B$ ones. Match each remaining
+working zero to a distinct emitted one, sending the maximum into
+the working part. Fix this repair for every input. Emit the $6B$
+positions in the preceding block, then apply the core below from the
+working to the protected part. These parts form the outgoing buffer.
+A full fresh strip always gives a full outgoing buffer by monotonicity.
+A zero buffer gives a zero emission against every fresh strip by
+the same test. Sort $U$-runs on the terminal buffer. Reflect and
+complement for the low strips.
+
+\paragraph{Graphs.}
+For left and right widths $\kappa n,n$ use a biregular graph of
+left degree $d'$, comparing every edge with minima left. Surviving
+left ones have only final right ones as neighbors. Normalize by $n$.
+Put $Z_0=0.46$, $\theta=0.33$ and $r=\theta/5$.
+A rectangle $(x,y)$ forbids a set of size at least $x$ with at
+most $y$ neighbors. A slope $(w,\alpha)$ leaves at most fraction
+$\alpha$ of the total ones on the left up through joint load $w$.
+\begin{center}\small
+\begin{tabular}{lrrl}
+\toprule
+operation & $\kappa$ & $d'$ & test\\
+\midrule
+opening & $7/5$ & 15 & rectangle $(r,Z_0-r)$\\
+first peel & 1 & 8 & slope $(2\theta,0.27)$\\
+cross & $1/10$ & 20 & rectangle $(r/2,Z_0-r/2)$\\
+both drains & 1 & 3 & rectangle $(Z_0-r,Z_0)$\\
+second peel & 1 & 7 & slope $(\theta,0.25)$\\
+\bottomrule
+\end{tabular}
+\end{center}
+We give the existence checks explicitly.
+Here $n\ge2^{22}$ is a multiple of $2^{18}$. Write $H$ for binary
+entropy in nats. A random matching of half-edges bounds the expected
+number of rectangles with the specified integer counts by
+\[
+ (30n+1)e^{nG(x,y)},\qquad
+ G=(1-d')\kappa H(x/\kappa)+H(y)+d'\kappa yH(x/(\kappa y)).
+\]
+Indeed multiply the two binomial choices by the containment
+probability $\binom{d'\kappa yn}{d'xn}/\binom{d'\kappa n}{d'xn}$
+and use the mode bound. Round $x$ down and $y$ strictly up on
+the $2^{-18}$ grid, giving $G<-10^{-5}$.
+For a slope include the rectangle at $x=\alpha w,y=(1-\alpha)w$.
+Below it take $x=j/n$, $C=(1-\alpha)/\alpha$, $y=\lfloor Cj\rfloor/n$.
+Rounding down only helps since $Cx<1/2$. The derivative of
+$G(x,Cx)/x$ has the sign of
+$\log(1-Cx)-(d'-1)\kappa\log(1-x/\kappa)$.
+This starts at zero with positive derivative, has derivative with
+linear numerator and is positive at the endpoint. The endpoint
+ratio is below $-0.06$. For $x>1/4096$ sum the resulting bound over
+at most $n$ sizes. For smaller $x$ use the elementary binomial
+bound and containment probability at most $(Cx)^{d'j}$, giving
+$[(e\kappa/x)(e/(Cx))^C(Cx)^{d'}]^j\le100^{-j}$.
+To see why these tests imply a slope, let $j$ ones survive on
+the left. A violation would give fewer than $Cj$ right ones.
+If $j/n\le\alpha w$ this violates the slope's small-set test.
+Otherwise joint load bounds the right count by $(1-\alpha)wn$,
+contradicting the rectangle. The verifier checks the two polynomial times exponential bounds
+below $1/100$ at the minimum width, after which they decrease.
+Thus all tests on each graph hold simultaneously for some choice.
+
+\paragraph{Core.}
+On widths $V,5V$ with $V=2^j$ assume source and joint counts in
+units of $5V$ at most $r,Z_0$. We halve the source count.
+For $j<24$ sort both parts together. Otherwise peel the source
+into its last half, freezing the first half. Compare the active half
+into the whole receiver by the cross graph. Drain the first receiver
+half into the second and recurse on active source and first receiver
+half. On these two parts peel and drain again by halves, freezing
+the inactive source half, and recurse on the active halves without
+a second cross.
+
+In units of the current receiver, the active source after the cross
+has at most $r/2$. The first recursive call halves the count,
+giving the corresponding bound $r/2$ in the new units before
+the second drain. If a reduced joint load exceeded $Z_0/2$ in
+the pre-reduction units, the first receiver half would hold more than
+$(Z_0-r)/2$ while the second would hold less than $Z_0/2$.
+This contradicts the drain rectangle. The two peel loads in units
+of the peel targets are at most $2\theta,\theta$. Summing the
+frozen and final fractions gives at most
+$0.27+0.73(0.25+0.75/2)/2\le1/2$.
+The minimum graph target is $V/4$. Padding $6V$ to $8V$ and deleting
+sentinel paths gives at most $3V$ gates per layer in the base.
+Thus a cost bound per source wire is
+\[
+ C_j=3(j+3)(j+4)/2\quad(j<24),\qquad
+ C_j=(43+C_{j-1})/2+(22+C_{j-2})/4\quad(j\ge24).
+\]
+The graph terms are $8+20+5\cdot3$ and $7+5\cdot3$.
+Checking $j=42,43$ and substituting the cap gives $C_j\le124$
+for every $j\ge42$, including $V=B$.
+
+\paragraph{Localization.}
+When the total ones in the high strips through the fresh strip are at most $E=5BZ_0$,
+the opening leaves at most $\theta B$ on the source, also at most
+$b+y$ for incoming working count $b$ and fresh population $y$.
+This supplies both the buffer tree and core hypotheses. The repair
+only moves ones from emission to work, so even after repair the
+working count cannot exceed the entire pre-sort source count.
+The emission has at most $(b+y)/(40Q)$ ones, and the next working
+count is at most $(b+y)/2$. Summing over such a prefix with total
+population $u$ gives emissions at most $u/(20Q)$ since initial
+working bits and fresh populations are disjoint.
+
+Choose a central block containing the original cut, allowing either
+choice at a boundary. Write $u,v$ for the original ones in blocks
+strictly to the left and zeros strictly to the right, and $l=\max(u,v)
+\le E$. After the main tree clear left ones outside high strips and
+right zeros outside low strips, costing at most $17l/(48Q)$ changes
+of each sign. Sweep this modified word. Clear the small emissions
+strictly before the left neighbor and their duals strictly after the
+right neighbor, costing at most $l/(20Q)$ further changes per sign.
+On the other side of the cut full fresh strips force full outgoing
+buffers. Thus the surrogate has constant exterior except for the
+central block, the high strip of the left neighbor and the low strip
+of the right neighbor. Missing neighbors are omitted.
+
+\subsection{The shifted cut}
+Let $X$ be the modified input to transport and $X_0$ the word
+with the same central block and constant exteriors. Write
+$Y=T(X)$, $Y_0=T(X_0)$ for the transport outputs before clearing
+emissions. For the coordinatewise minimum $W$ of $X,X_0$,
+$T(W)\le Y,Y_0$ with one-count differences at most $u,v$,
+respectively. Thus at every cut
+\[
+ P_j(Y)\le P_j(Y_0)+u,\qquad S_j(Y)\le S_j(Y_0)+v,\qquad
+ e(Y)\le\max_j\min(P_j(Y_0)+u,S_j(Y_0)+v).
+\]
+In $Y_0$ the exteriors remain constant. From a zero buffer the
+central high strip enters the outgoing buffer in full count.
+A subsequent full strip forces the same count out in the central
+block. Initialization or a terminal sort works at an endpoint.
+By reflection only permutations within the two central strips
+remain. Exterior cuts contribute at most $\max(u,v)$.
+
+Use local coordinates $0\le j\le M$ in the central block and let
+$p$ be its one fraction. The two adjusted counts are equal at
+$j_*=(1-p)M-u+v$. Their minimum is nondecreasing up to that point
+and nonincreasing afterwards, even when it is outside the block.
+If $qM\le j_*\le(1-q)M$, strip permutations are immaterial.
+Here $\Delta=u-v$. The bound for $X_{j_*}$ plus $dM+u$ yields
+\[
+ e(Y)<0.028 M+(u+v)/2 ,
+\]
+since $[3.19+(1+(64\rho)^2)/8]/128+d<0.028$.
+For a maximum in the low strip use $P_j(Y_0)+u\le qM+u$,
+which suffices since $q+\rho/2<0.028$. The high strip is dual.
+Thus the surrogate after clearing emissions has error below
+\[
+ (0.028+10^{-6})M+(u+v)/2
+\]
+since $\rho/(20Q)<10^{-6}$. Restoring both clearings after any
+common network costs at most $(17/48+1/20)l/Q=(97/240)l/Q$
+in error by the common-minimum argument.
+
+\section{Eleven budgets for the same widths}
+It suffices to bin $\alpha=(u+v)/E$ because
+$l/E\le\min(1,\alpha)$ and the preceding error estimate depends
+only on the sum. In particular no choices depend on the input.
+For each consecutive interval $[a,b]$ of percentages in the table
+use $a/100\le\alpha\le b/100$, starting at $a=0$. The target
+$TM/D$ satisfies
+\[
+ T/D+(97/240)\min(1,b/100)\rho/Q\le\rho/Q.
+\]
+\begin{center}\small
+\begin{tabular}{rrrr}
+\toprule
+$b$ & $T$ & $H$ & final threshold at index 314\\
+\midrule
+25&2220073068&10687130376&36008842843285\\
+46&2010465242&9453230989&36231174017670\\
+63&1840782716&8416755504&36107134724980\\
+76&1711025491&7577703921&36200259831235\\
+85&1621193565&6936076239&36922624845560\\
+92&1551324290&6491872460&36919469503185\\
+97&1501417665&6146380631&37278882560265\\
+101&1471473690&5899600754&37950542212753\\
+118&1471473690&5702176852&39548846847218\\
+145&1471473690&4863125269&41778521212226\\
+200&1471473690&3530513931&42921104288193\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{Counting the surrogates.}
+At the original cut the central prefix ones and suffix zeros
+sum to at most $2E-u-v\le(2-a/100)E$. Thus the earlier interior
+count applies with $d_1=2-a/100$. This specifies the central
+interior after the main tree and hence after transport.
+There are at most four surviving strips. Each emission is
+determined by the sorted source runs at its visit since the repair
+uses just that source and the core acts later. A terminal sort
+fits the same bound. Allow each strip $7B/U$ independent run
+counts with no load restriction. Thus an upper bound per location
+case and budget is $4M\exp(A_*+MI)$ with
+\[
+ I=I_0(2-a/100)+\frac{28}{256}\frac{\log(U+1)}U .
+\]
+The factor four allows either boundary convention at the two
+ends of the central block.
+
+\paragraph{Simultaneous contraction.}
+Use scale $s=M/D$, an integer, and $m=314$. In each of 25 rows
+use the same unit width $w$ for every budget. Assign positions
+independently to $sw$ lanes on a period of $3M$ wires and repeat
+these assignments with that period. Each surrogate has independent
+assignments on its at most three active blocks. There are only
+three phases and four choices of missing neighbors. For fixed
+phase, missing-neighbor flags and local word, all additional
+constant exteriors are inert. Apply the lane proof at index 314.
+The last column of the table exceeds
+$D(0.028+10^{-6}+b\rho/200)$ in each case. The verifier checks
+\[
+ H-DI>25(\log(8D)+\log315)+\log(528D)+A_* .
+\]
+This covers all eleven budgets, twelve location cases and the stated
+surrogate count, since every threshold is at most $D$. Overhead
+per wire decreases at larger scales. The union failure probability
+is below one. Fix the assignments and restore both clearings.
+The target inequality proves $e\le E/Q$ for the actual output.
+
+\section{A lower bound for the lane certificate}\label{obstruct}
+There is a limit to optimizing the widths, even with unlimited
+numerical precision. This is a result about the proof by threshold
+rows. It gives no lower bound for arbitrary lane networks.
+
+\begin{theorem}
+For the first budget in the table, at least 25 rows are necessary
+to certify the specified starting error by the tests on $\Phi$.
+This holds for every bin count and all positive real widths, even
+without the restrictions on $a$, integrality or any overhead.
+\end{theorem}
+
+\begin{proof}
+For fractional progress $z=(b-y)/b$ write $t=ab/W$. Maximizing
+over $a>0$ with $t$ fixed gives
+\[
+ \Phi/b\le 2\log\frac{2t}{\log f(t,t)}+z\log v .
+\]
+To upper bound this for all tilts, set $P=10^{14}$. The certificate
+contains 6052 pairs $(V_i,c_i)$ with $V_0=P$,
+$0<V_i\le V_{i-1}$, $P<c_i<2P$. It proves for all $q\ge1$
+\[
+ F_i(q)=2q-1+(V_i/P)(q-1)^2\ \ge\ q^{c_i/P}.
+\]
+Indeed the derivative of $F_i(q)q^{-c_i/P}$ has the sign of
+\[
+ V_i(2P-c_i)q^2+2(P-V_i)(P-c_i)q+c_i(P-V_i).
+\]
+It is positive at one and has positive leading coefficient. Only
+the larger root for positive discriminant needs checking if above
+one. Enclose that root by consecutive multiples $l,r$ of $2^{-80}$
+using integer square root on the scaled discriminant and floor
+division. The verifier checks $\log F_i(l)\ge(c_i/P)\log r$.
+For $V_i/P\le v\le V_{i-1}/P$ take $q=e^t$ and use monotonicity
+in $v$. Thus an upper bound $U(z)$ on $\Phi/b$ is the maximum of
+zero and all lines
+\[
+ 2\log(2P/c_i)+z\log(V_{i-1}/P).
+\]
+Include one last line with $c_i=P$ and the last grid value as
+$V_{i-1}$, using $f(t,t)\ge e^t$ down to arbitrarily small $v$.
+
+Starting from $x_0=T$, put $x_i=x_{i-1}/(1-z_i)$ in file order.
+Take the following $10^6z_i$ in order, followed by six copies of
+408000.
+\begin{center}\small
+\begin{tabular}{rrrrrr}
+46905&65089&91047&126367&170638&220309\\
+269227&311470&344138&367150&382555&392310\\
+398263&401946&404023&405411&406106&406569
+\end{tabular}
+\end{center}
+For $T=2220073068$ and $H=10687130376$ the exact checks give
+\[
+ x_{24}<14500T,\quad
+ x_{24}<D(0.028+10^{-6}+\rho/8),\qquad
+ \sum_{i=1}^{24}x_i U(z_i)<4.70T<H .
+\]
+For any schedule of at most 24 rows let $p_i$ be the largest index whose
+strict threshold holds at $x_i$, using zero if none. Then $p_0=0$.
+On a positive increase, threshold $b$ at $p_i$ exceeds $x_i$,
+while previous threshold $y$ at $p_{i-1}+1$ is at most $x_{i-1}$.
+The test requires $(p_i-p_{i-1})H/m\le\Phi(W,b,y,a,v)$.
+By the monotonicity in $b$ already proved and monotonicity in
+$y$, this is at most $x_i U(z_i)$. Nonpositive increases also
+satisfy that bound. Consequently $p_i<m$ throughout. A last row
+covering the required starting error would have $p_i=m$ because
+$x_i\le x_{24}$ is smaller. This proves the claim.
+\end{proof}
+
+\begin{lemma}\label{floor}
+With any positive budget, starting allowance at least $0.028D$
+and target at most $\rho D/Q$, the row test needs at least 19
+pairs. The conclusion survives even if the budget can be made
+arbitrarily small.
+\end{lemma}
+\begin{proof}
+Put $t=b/W$. Normalize the nonnegative series for $f(t,t)$ at
+$v=1$ to a probability distribution, so that the two counts are
+independent Poisson variables of mean $t$. Tilting each power
+by $a$ and each double hit by $v$, Jensen's inequality gives
+\[
+ \log f(at,at)\ge 2t+2t\log a+(1-e^{-t})^2\log v.
+\]
+Thus $\Phi/b\le (z-(1-e^{-t})^2/t)\log v$ for $z=(b-y)/b$.
+The maximum of $(1-e^{-t})^2/t$ occurs at the unique positive
+root of $e^t=1+2t$, by differentiation and strict convexity.
+That root exceeds $251/200$ by the certified exponential bound.
+At the root the ratio equals $4t/(1+2t)^2$, decreasing in this
+range and already below $0.408$ at $251/200$.
+Use the preceding path argument with $z_i=0.408$ for all 18
+steps. No positive increase is possible and
+$(\rho/Q)(1-0.408)^{-18}<0.028$.
+\end{proof}
+
+\section{Finite sorters and their verification}
+We give details to avoid assuming a finite size record. We use the
+parity split and splice of the companion \emph{Corner Lift} construction,
+adding two explicit repair gates on long slices to simplify verification.
+Wire indices in this section start at zero. The data used by the
+verifier are the 60-gate sorter on 16 wires, the 221-gate Young merger
+on $8$ by $8$ cells and the 835-gate join on four 64-wire columns.
+These lists and the 19-gate sorter on eight inputs are included in
+the JSON. The latter is checked on all 256 inputs. The program checks
+the 16-wire sorter on all words and the 221-gate merger on all $8$ by $8$ binary arrays
+nondecreasing along both axes. Such an array is specified by its
+nondecreasing list of eight row one-counts between zero and eight.
+Adding the row indices gives precisely the eight-element subsets of
+$\{0,\ldots,15\}$. Each word is simulated in its own bit of a Python
+integer.
+
+Sort rows and then columns of a square to get these two monotonicities.
+Column sorting preserves the row inequalities by monotonicity of
+order statistics. For a square of side $2d$ take the four parity
+classes of cells in order $00,01,10,11$, recursively sort their
+$d$ by $d$ arrays and interleave the four lists as columns. Write
+$A,B,C,D'$ for their zero counts and $P=d^2$. Put $\tau(h)=h(h-1)/2$.
+Then
+\[
+ 0\le A-B,A-C,B-D',C-D'\le d,\qquad
+ \min(D',P-A)\ge \tau(|A+D'-B-C|).
+\]
+Indeed each sorted line contributes a parity difference of zero or one.
+Write consecutive row zero-count pairs as $(2q_i+a_i,2p_i+b_i)$
+with $a_i,b_i$ bits. The imbalance is $\sum_i(a_i-b_i)$ and
+$D'=\sum_i p_i$. At least $|A+D'-B-C|$ pairs have
+the same nonzero sign. For the positive sign, a selected even-length
+second row dominates the next selected odd-length first row, so the
+selected $p_i$ strictly decrease. For the negative sign the first
+length is strictly greater than its odd partner, so successive selected
+odd lengths strictly decrease as well. This gives the triangular
+bound. Rotate by $180^\circ$ and complement for the other end.
+
+For side $2^r$, $4\le r\le8$, set $s=2^{r-4}$, $d=8s$, $L=64s$,
+$P=sL$. Independently sort the four interleaved columns in each row
+residue $i$ modulo $s$ by the slice network below. Its input counts
+are $p_i(x)=\lfloor(x+s-1-i)/s\rfloor$ applied to the four counts.
+The linear bounds persist with 8 in place of $d$. For $s=1$ the
+triangular bounds are unchanged. For $s>1$ let the new signed imbalance
+be $\delta$. Write $x=sp_i(x)+r_x$ where $i-s+1\le r_x\le i$.
+For $|\delta|=u+2\ge3$ the original absolute imbalance is at least
+$su+2$ and
+\[
+ 2(\tau(su+2)-s\tau(u+2))=(s-1)(su^2-2)\ge0.
+\]
+Thus both triangular bounds persist. For $\delta=2$, if $p_i(D')=0$
+the original imbalance is at least $2s+i-s+1+D'-2i\ge D'+2$,
+a contradiction. The opposite sign has the dual restriction at the
+high end by rotation, which sends $i$ to $s-1-i$. Hence it suffices
+to relax the lower triangular bound at $\delta=-2$ and the upper
+one at $\delta=2$. For absolute imbalance below two no restriction
+is needed.
+
+For $s=1$ use the 835-gate join directly. Otherwise assign each
+of its gates the earliest layer after its predecessors on either wire.
+In each layer retain gates starting below 64, shift those starting
+at 176 or later by $4L-256$, and translate gates starting at 80 through
+83 by $4i$ for $-4\le i<L-40$, in increasing $i$ and original gate
+order. Append $(5,6)$ and $(4L-7,4L-6)$. The resulting list has
+$14L-59$ gates. To verify each slice, write its profile as
+$(a,b,c,0)+t$ with a common translation $t$. The program enumerates
+all $0\le b,c\le8$, $\max(b,c)\le a\le\min(b,c)+8$.
+The two triangular bounds just proved give an integer interval
+$[\ell,h]$ for $t$. With column offsets $v=a,b,c,0$, the initial
+bits in row $j$ are $[t<j+1-v]$. Comparing the integer thresholds
+by min and max therefore simulates every translation at once.
+Two adjacent output thresholds $x,y$ admit an inversion exactly when
+$\max(\ell,y)<\min(h+1,x)$. All such tests pass.
+
+To combine sorted residue lists, halve the current residue modulus,
+interleaving corresponding rows of each pair. The two sorted lists
+have nonincreasing zero totals differing by at most four, since each
+original column contributes a difference of at most one. Corresponding
+column counts in the sorted lists thus differ by zero or one in the
+same direction. Interleaving gives four sorted columns with
+nonincreasing counts of range at most two. Apply, in order, the
+patterns
+\[
+ (2,2),\ (3,2),\ (1,1),\ (3,1).
+\]
+A pattern $(u,w)$ compares $4j+u$ to $4j+u+w$ whenever both exist.
+The verifier checks every such profile in two rows. All common leading
+zero and trailing one rows are inert, so two rows suffice, padding a
+shorter active segment with ones. This sorts each combined class
+and induction reaches modulus one. If the combined columns have
+height $H$ the cost is $4H-3$. Hence the number $f_r$ of gates
+to sort a monotone square satisfies
+\[
+ f_3=221,\quad f_4=4f_3+835,\quad
+ f_r=4f_{r-1}+s(14L-59)+(r-4)4P-3(s-1)\quad(5\le r\le8).
+\]
+Counting row and column sorts gives $32\cdot60+f_4=3639$ for 256 wires.
+The recurrence gives $f_6=67735$ and $f_8=1998303$.
+
+\subsection{Merges and larger sorts}
+Merge two sorted lists of length $2^b$ by recursively merging the even
+and odd positions separately, interleaving and comparing $(1,2),(3,4),\ldots$
+in zero-based indices. In each list the even zero count exceeds the odd
+one by zero or one, so the two merged zero counts differ by zero, one
+or two in that direction. Only in the last case is a repair needed,
+exactly the adjacent inversion covered by the final comparisons.
+The base $b=0$ uses one gate. The recurrence doubles the preceding
+cost and adds $2^b-1$, giving $b2^b+1$. Thus Batcher sorting on
+$2^j$ wires costs $j(j-1)/4+1-2^{-j}$ per wire and has $j(j+1)/2$
+layers. For equal lists of arbitrary length $n$ the same merge costs
+$J_2(1)=1$,
+$J_2(n)=J_2(\lceil n/2\rceil)+J_2(\lfloor n/2\rfloor)+n-1$
+for $n>1$. For odd $n$ append the last extra even item at the
+end of the interleaving. With two extra even items in total,
+the final even item can be zero only if both lists were all zero,
+so the same $n-1$ repairs suffice. Thus 32 wires cost
+$2\cdot60+J_2(16)=185$ and 64 cost $16\cdot19+221=525$ by the
+eight by eight square. For 512 use two 256-wire sorts
+followed by odd-even merging, giving $9327$.
+
+We reproduce the radix-four step for sixteen sorted lists. For four sorted
+columns whose zero counts are nonincreasing with range at most four,
+in row-major order use the patterns
+\[
+ (2,6),(3,6),(1,3),(3,3),(3,5),(2,2),(3,2),(3,1).
+\]
+Each $(a,b)$ compares $4i+a$ with $4i+a+b$ whenever both exist.
+The verifier exhausts every allowed profile on four rows. Common
+leading all-zero rows and trailing all-one rows are inert, so this
+suffices at all heights. At height $L\ge4$ the cost is $8L-11$.
+For range sixteen at heights divisible by four and at least sixteen,
+first apply this network within each row residue modulo four. Each
+residue has range at most four. The four sorted residue lists have
+nonincreasing zero totals of range at most four, since each initial
+column contributes at most one to a difference. Read each sorted
+list as four columns again. Corresponding column counts are
+nonincreasing across residues and differ by at most one, so restoring
+the rows gives sorted columns. Their range is at most four by
+summing the four within-residue ranges of at most one. Apply the
+same network once more, for a combined $16L-55$ gates.
+
+Writing $J$ here for the sixteen-list merge count, to merge sixteen lists of length $4r$, first merge them separately
+within the four position residues. Their four output lists have
+nonincreasing zero counts of range at most sixteen. Regard these
+as columns of height $16r$ and use the preceding construction.
+At height 16 sort the rows of the already column-sorted square, then apply its Young merger. Thus $J(16)=16\cdot60+1719=2679$, $J(4r)=4J(r)+256r-55$, and
+$16\cdot3639+J(256)=133581$ sorts 4096 wires.
+Further odd-even merging gives rate $A_b-2^{-b}$ per wire for $b\ge12$,
+where
+\[
+ A_b=133582/4096+(b(b-1)-132)/4 .
+\]
+
+\subsection{The two run costs}
+For each main half sort the 16 rectangles of size $64$ by $512$
+in Section~\ref{partial}. Split columns modulo eight, sort each
+monotone square using $f_6$, then halve the modulus three times.
+The zero totals of paired lists differ in the correct direction by at
+most 64, one per original row. The full merge rule of
+Section~\ref{partial} with $h=32,16,\ldots,1$ applies.
+Each merge costs three gates per wire less 63 gates per merge.
+There are seven merges per rectangle. For 1024 wires use two
+512-wire sorts and a merge. The main rate, charging both ends of
+the join, is
+\begin{align*}
+ A={}&2\frac{9327}{512}+\frac{J_2(512)}{1024}
+ +\frac{67735}{4096}+9-\frac{7\cdot63}{32768}\\
+ &+\frac1{B_0}\sum_{k,h}(L_{k,h}+256k)
+ +\frac{2s_0J_2(63)+11(9K+s_0)}R
+ =\frac{2470455}{32768}.
+\end{align*}
+
+For each $U$-wire buffer run use a rectangle with 256 columns
+and $2^{14}$ rows. Sort both axes then sort each monotone square
+of row residues modulo 64 at cost $f_8$. At each of six halvings
+combine paired lists whose zero counts are nonincreasing with
+difference at most 256, one per original column. Use the full
+merge with $h=128,\ldots,1$ in descending powers of two,
+costing at most four gates per wire per halving.
+The first halving omits $32\cdot255$ gates by the boundary shifts,
+covering the $3\cdot256$ unit corrections from merging four
+4096-wire sorts in each column. Thus the buffer run rate is at most
+\[
+ \frac{3639}{256}+\frac{133581}{4096}+\frac{1998303}{65536}
+ +12.5+24 .
+\]
+
+\section{Costs and the two comparisons}
+At each nonleaf tree level of size $L$ charge
+$sJ_2(b_{L/2})/L$ per wire. For the grouped ranks the
+$2(2K-1)/R$ outer fraction uses the 16384-wire sorter of
+size $739127$ by further odd-even merging from 4096.
+The next two fractions $4K/R$ and $10K/R$ use 64-wire and
+16-wire sorts respectively. The transport sweeps together use
+source fraction $14/256$ and working fraction $1/128$.
+Terminal sorts fit the omitted visits. Here are all period charges.
+\begin{center}\small
+\begin{tabular}{lrr}
+\toprule
+operation & per padded wire & divided by 12\\
+\midrule
+partial main runs & $2470455/32768$ &6.282692\\
+grouped ranks & $12620597449/8589934592$ &0.122436\\
+main tree & $44689/4096$ &0.909200\\
+opening graphs & $105/128$ &0.068359\\
+buffer runs & $52214729/8388608$ &0.518707\\
+buffer tree & $137655/262144$ &0.043759\\
+repairs & $1/128$ &0.000651\\
+cores & $31/32$ &0.080729\\
+25 pairs & $50$ &4.166667\\
+\midrule
+total & $1256865508553/8589934592$ &12.193200\\
+\bottomrule
+\end{tabular}
+\end{center}
+\paragraph{What a smaller coefficient would require.}
+Keep the table's charges outside the main runs and pairs fixed. Their
+sum $B_{\rm rest}=12c-A-50$ lies between 20.92 and 20.93. With the first
+budget fixed, the 25-row theorem leaves less than 49.08 for main
+runs to go below ten and less than 25.08 to go below eight.
+Even with arbitrarily cheap input descriptions and no leakage,
+Lemma~\ref{floor} leaves the present runs at a total rate
+$(A+B_{\rm rest}+38)/12>11.19$ under the same two-comparators-per-wire
+charge for each pair.
+
+In fact the two initial axes alone prevent eight in a class of
+variations. Take rectangles of $2^a$ by $2^b$ with $a+b\ge19$,
+and charge full sorts of every line at the rates used here.
+At exponent $i$ these rates are at least $i(i-1)/4-1$. The
+verifier checks through 12 using zero for one wire, ordinary
+odd-even sorting through four wires, the finite sorts for
+$8,16,32,64,256,512,4096$, and one more merge from the previous
+size for $128,1024,2048$. The formula for $A_i-2^{-i}$ proves
+the rest. Minimizing the sum of the two quadratics gives at least
+$38.5$, attained for the lower estimates at $9,10$. Even if the
+entire operation after the axes within each run were free,
+$38.5+B_{\rm rest}+38>96$.
+
+\begin{theorem}[Varying the period]\label{vary}
+Let $Q'=2^d$ for any integer $d\ge1$. Suppose the accounting
+charges both full axes at the rates just specified on rectangles
+of area at least $128Q'$ covering all wires disjointly. Suppose
+it also charges two per pair for a positive-budget row certificate
+from at least $0.028D$ to at most $\rho D/Q'$ and at least 20.92
+per wire in other costs, excluding completion of the runs.
+Then even with free completion the charge divided by $d$ is at
+least $29520941/3686400>8.008$.
+\end{theorem}
+\begin{proof}
+Write $a_i$ for the axis rates. They are nondecreasing. By the
+proof of Lemma~\ref{floor} the number of pairs is at least the
+first $n_d\ge0$ for which $0.028(0.592)^{n_d}\le \rho/2^d$.
+Thus the relaxed charge is at least
+\[
+ \frac{20.92+2n_d+\min_{0\le i\le d+7}(a_i+a_{d+7-i})}{d}.
+\]
+For $1\le d\le63$ the verifier minimizes this expression with
+rationals. The minimum occurs at $d=18$, with $n_d=26$ and
+axis sum $583477/8192$. For $d\ge64$ the quadratic axis estimates
+alone sum to at least $(d+7)(d+5)/8-2$, which divided by $d$
+exceeds $76/8$.
+\end{proof}
+The area cutoff is the ratio of half-run size to $Q$ used here.
+The overhead hypothesis keeps a lower estimate of our present
+non-run, non-lane charges. Neither is a necessity for other
+architectures. The calculation shows why simply shortening the
+period or deleting all final merge passes has limited scope.
+Reusing earlier ordering, reducing the area, or crediting multiple
+corrections per lane would change these hypotheses.
+
+\paragraph{Exact finish.}
+Pad to whole groups of $G=2^b$ when $e\le G$, $b\ge12$, and sort each group.
+Merge consecutive groups in a forward sweep and then a backward
+sweep. Writing $P_j,S_j$ now at boundaries $jG$, the forward sweep
+gives $P'_j=(P_{j+1}-G)_+$ at internal boundaries by induction.
+The reverse sweep gives $S''_j=(S'_{j-1}-G)_+$.
+The formula for $P'_{j-1}$ also holds at $j=1$ since $P_1\le G$.
+If $jG\le Z$ then $P_j\le G$, so $P'_{j-1}=0$.
+If $jG\ge Z$ then $S_j\le G$, giving $P'_{j-1}\le jG-Z$.
+Thus $S''_j=(Z-jG)_+$ in both cases. Every group is sorted,
+which proves exact order.
+
+For $b\ge12$ a rate bound per padded wire is
+$C(b)=A_b+2b+2^{-b}$ by counting two merges per group.
+
+\paragraph{The benchmark.}
+Use zero gates at one wire and the benchmark itself below $2^{20}$.
+At $N=2$ one gate suffices. For $2\le k=\lceil\lgx N\rceil\le20$
+its depth gives rate at most $k(k+1)/4\le c(k-1)$.
+At level $j$
+full groups cost $(j-1)/2+2^{-j}$ per wire. In a partial group
+with $m$ real positions the parity recursion has $2^i$ submerges
+at depth $i$. Each sees a real prefix followed by padding. Its two
+parity counts differ by at most one with the even count larger or
+equal, so after recursive merging interleaving still gives a real
+prefix. The adjacent gates at that depth therefore cost at least
+$m/2-2^i$ for $0\le i\le j-2$. Dropping leaf comparisons loses
+at most $2^{j-1}$ gates against the full rate on those $m$ wires,
+since $m/2^j\le1$. Summing gives the lower rate
+\[
+ B_k=k(k-1)/4-1,
+\]
+Indeed the full rate less the summed loss is at least
+$k(k-1)/4+1-2^{-k}-(2^k-1)/N>B_k$ since $N>2^{k-1}$.
+
+For a sharper check at $k=21$, the exact cost of a submerge
+on $r$ real wires at its adjacent step is
+$g(r)=\max(0,\lfloor(r-1)/2\rfloor)$. At depth $i$ the
+submerge sizes are $\lfloor m/2^i\rfloor$ or one more, with
+$m\bmod 2^i$ of the larger size, by cycling real inputs through
+residues. Leaf gates number $(m-2^{j-1})_+$. This proves the exact
+recurrence used by \texttt{pruned}. It is nondecreasing in $N$
+at fixed padded width since real prefixes grow at every step.
+
+\paragraph{Direct sizes.}
+For $20\le k\le50$ on powers $n=2^k$, put $b=k-8$.
+The bound is
+\[
+ V_k=\lfloor nL\rfloor+nC(b)-2(b2^b+1),
+\]
+using 256 groups and 255 merges per direction. At $2^{20}$ the
+terms are $19\,101\,696$ for runs, $3\,538\,944$ for the cube and
+extra gates, $18\,576\,357$ for lanes, $34\,196\,736$ for group
+sorts and $25\,068\,030$ for both merge sweeps.
+
+For $21\le k\le50$ including nonpowers, the upper rate is
+\[
+ L(1+1024/2^k)+(129/128)C(k-8).
+\]
+Indeed the two paddings add less than 512 and $2^{k-8}$ wires
+respectively and are removed separately. This is below $c(k-1)$
+and, for $k\ge22$, below $B_k$. For $k=21$ the rate is below
+$104.46$. Partition $(2^{20},2^{21}]$ into intervals $(j,j+256]$
+of consecutive integers. The minimum over them of the cost at
+$j+1$ divided by $j+256$ is $116811931/1114624>104.79$.
+Monotonicity certifies every integer in the interval.
+
+\paragraph{Larger sizes.}
+For $k\ge51$ start periods at $M=2^{k-1}$ since
+$\rho\ge1/128$. Divide by $Q$ after each while the starting
+width is at least $D$. There are $t=\lfloor(k-39)/12\rfloor$
+periods leaving $\ell=k-1-12t\in[38,49]$. Finish at $b=\ell-6$
+since $\rho<1/64$. The final group size is less than $N/(64Q)$.
+
+Only a fraction of the period costs apply to padding.
+After sentinel deletion each pair uses at most $2N$ gates,
+because a lane containing $h$ real keys at entry has at most
+$h$ real-real gates per direction. In a forward traversal each
+new comparator encounters a new position, and the same holds
+starting afresh in reverse, with the same number of real keys.
+The first partial run operations touch fewer than $N+R$ wires
+in runs containing real keys. Thus the charge beyond $12cN$
+in a period is at most
+$(12c-A-50)M+AR<22M$ since $M\ge D$.
+The sum of starting widths is below $NQ/(Q-1)$.
+For the final groups use the direct dyadic construction inside
+each group of $2^b$ wires, $b=\ell-6\in[32,43]$, before the two
+merge sweeps. The resulting finishing rate per padded wire is at most
+$C_*(b)=L+C(b-8)+2b+2/2^b$, by the bound on $V_b$.
+The resulting rate is at most
+\[
+ 40+12ct+\frac{22Q}{Q-1}
+       +C_*(\ell-6)\left(1+\frac1{64Q}\right).
+\]
+Here 40 covers initialization. Subtract $c(k-1)$ to cancel $t$.
+All twelve remaining tests are negative. For $k\ge51$ we have
+$ck<B_k$ by checking 51 and increasing differences.
+This proves Theorem~\ref{main}.
+
+\paragraph{Corner Lift proxy.}
+Compare these dyadic budgets with $nP(k)$ for
+$P(k)=k^2/4-0.4136k$.
+\begin{center}\small
+\begin{tabular}{rrrr}
+\toprule
+$k$ & $V_k$ & odd-even & $2^kP(k)$\\
+\midrule
+20&100\,481\,763&100\,663\,295&96\,183\,779.328\\
+21&217\,724\,105&222\,298\,111&212\,995\,984.5888\\
+22&471\,066\,772&488\,636\,415&469\,345\,973.0432\\
+23&1\,017\,565\,226&1\,069\,547\,519&1\,029\,594\,257.8176\\
+\bottomrule
+\end{tabular}
+\end{center}
+The proxy crossover remains $2^{23}$ for this schedule.
+The verifier compares $V_k$ through $k=50$, then $ck<P(k)$
+by increasing differences from 51. The asymptotic formula for
+Corner Lift~\cite{cl} has a linear remainder, so this comparison
+does not determine the cost of the corresponding finite networks.
+
+\section{Checking the certificate}
+Run \verb|python3 -O paper/anc/splitruns.py|. The JSON contains
+the four finite gate lists, the opening specification, histograms,
+rational envelope and nine rows, the 36 cutoffs, 25 common widths and
+eleven sets of threshold rows. It also contains the grid and path for Section~\ref{obstruct}. All certified inequalities use
+integer or rational arithmetic. The program checks the numerical
+parts of the proof. In particular it does not search for actual
+large graphs or random assignments.
+
+\paragraph{Tilt verification.}
+For $S=2^{80}$ the program proposes a
+scaled tilt $t_0$ by bisection. Only the ensuing inequalities matter.
+Set $a=t_0w/(Sb)$ and bound $S\exp(t_0/S)$ above by an integer $A$.
+Evaluate through term 25 at $t_0/(32S)\le1$ with upward rounding,
+add one scaled unit for the tail ($2S<26!$), then square five times
+with upward rounding. For $d=b-y$ take
+\[
+ z=\frac{d(2A-S)S}{(w-d)(A-S)^2}.
+\]
+The verifier checks $0<d<w$ and $0<z<1$ and substitutes $A/S$
+for the exponential in $f$ for a lower bound on $\Phi$.
+
+\paragraph{Logarithms.}
+For positive integers below $2^{256}$, remove powers of two to reduce
+the mantissa to $[1,2]$. Sum the first 30 odd terms of
+$2\operatorname{atanh}((x-1)/(x+1))$ downwards. The argument is at
+most $1/3$, so the omitted tail costs less than one scaled unit.
+Rounding the initial argument costs at most one unit per power by
+$i/3^{i-1}\le1$. With the rounded argument fixed, the power recurrence
+has rounding error bounded by $1+1/9+\cdots$. Each division loses
+less than one further unit. For $\log 2$ directly round down each
+term with argument $1/3$. Even after multiplying this latter error by
+255 the total logarithm error is below $2^{16}$ units. For a test at $d$ the verifier
+subtracts $(4b+8w)2^{16}$ scaled units for all logarithms in a test.
+
+\paragraph{Checking many transitions together.}
+The expression before subtracting the error, in
+unscaled logarithms with $t=t_0$, is
+\begin{align*}
+ &2b(1+\log(tw)-\log(Sb))+d\log d+(w-d)\log(w-d)-w\log w\\
+ &\qquad +(w+d)\log S-(w-d)\log(2A-S)-2d\log(A-S).
+\end{align*}
+With this tilt fixed the exponent at another difference $d'$ is
+bounded below by adding $(d'-d)\log z$ to the lower bound.
+Use the difference of the integer logs of numerator and denominator
+for the slope, subtracting $|d'-d|2^{16}$ scaled units. The verifier
+tests all pending indices against a line, removes only those
+certified, and checks that its chosen index passes. No assumption
+on the shape of the threshold rows beyond their checked ordering
+is needed.
+
+\paragraph{Large integers and packet counts.}
+For larger integers in polynomial evaluations the logarithm routine
+retains the leading 128 bits, rounding the mantissa outwards and
+adding the discarded bit count times the corresponding bound on
+$\log 2$. At rational $u,v$ the opening polynomials are evaluated
+after clearing denominators exactly. In the packet count
+the verifier rounds $x$ and its powers upwards on the $2^{-384}$ grid.
+It computes successive summands of $V(b,g)$ by the ratio
+$x^b/(1-x^i)$ with an upper numerator and positive lower
+denominator, rounding each term up. The square of $B_*$ in $W_*$ also uses an upward product. All comparisons remain active
+under Python optimization.
+
+\begin{thebibliography}{6}
+\small\setlength{\itemsep}{1pt}
+\bibitem{v3} SortForge, \emph{Sorting with rank matching and a
+moving buffer}, \texttt{lanes\_v3.tex}.
+\bibitem{v4} SortForge, \emph{A four-wire opening for random lanes},
+\texttt{lanes\_v4.tex}.
+\bibitem{r7} SortForge, \emph{Two error budgets for one sorting
+network}, \texttt{ranktree\_v2.tex}.
+\bibitem{r8} SortForge, \emph{Sorting with grouped ranks and shifted
+cuts}, \texttt{ranktree\_v3.tex}.
+\bibitem{r9} SortForge, \emph{Sorting with truncated residue merges},
+\texttt{ranktree\_v4.tex}.
+\bibitem{cl} SortForge, \emph{Corner Lift}, \texttt{corner\_lift.tex}.
+\end{thebibliography}
+\end{document}
+
