@@ -1,0 +1,373 @@
+\documentclass[11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage{mathpazo,microtype,amsmath,amssymb,amsthm,booktabs}
+\usepackage[a4paper,textwidth=6.5in,vmargin=0.93in]{geometry}
+\usepackage[colorlinks=true,urlcolor=blue,linkcolor=blue]{hyperref}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newcommand{\T}{\mathcal T}
+\newcommand{\Q}{\mathcal Q}
+\newcommand{\Z}{\mathbb Z}
+\newcommand{\one}{\mathbf 1}
+\title{When local sorting errors cancel\\
+\large A scale transfer theorem for comparator networks}
+\author{SortForge research draft}
+\date{}
+\begin{document}
+\maketitle
+\begin{abstract}
+A short merger specialized to the corner constraints of a Young diagram
+fails when naively replicated on residue classes. We prove that every
+failing class forces a particular state in a partner class. The next
+merge absorbs either exceptional error at zero extra cost. We characterize
+the largest admissible error set for this step at every scale.
+This transfers the entire boundary saving of a finite, nonperiodic merger
+to every dyadic scale. We obtain $S(65\,536)\le 3\,860\,979$, saving
+$3\,288$ comparisons over the previous SortForge bound. For every integer
+$m\ge 1$ the construction gives
+\[
+ S(2^m)\le 2^m\left(\tfrac14m^2+c m+O(1)\right),
+ \qquad -0.413600975270<c<-0.413600975269 .
+\]
+This measures the second term of an explicit quadratic-logarithmic
+construction. It makes no claim of optimality.
+\end{abstract}
+
+\section{What information should pass between modules?}
+A comparator puts the smaller value on its first output. We count gates
+and permit fixed permutations. Thresholding commutes with every gate,
+so it suffices to prove correctness on bits. Write $U_j$ for the sorted
+word with $j$ zeros, with length understood from context.
+
+The motivating distinction is between a list of separate tests and a
+single test on their joint realization. OpenAI's \emph{Arithmetic tensor
+geometry}~\cite{atg}, especially Sections 1--2 and 12--13, illustrates
+this distinction for cut ranks and routing. The proof here uses elementary
+integer geometry and exact comparisons. It requires no tensor restriction
+or approximation theorem.
+
+Let $E$ be the set of jointly possible inputs to a collection of parallel
+modules $P_i$. Partition the modules into groups $G$ followed by disjoint
+maps $H_G$. Suppose the desired intermediate output at each group is
+$H_G((U_{j_i})_{i\in G})$, where $j_i$ is the zero count of input $x_i$.
+Then the exact test for this intermediate specification is
+\[
+  \big((P_i x_i)_{i\in G},(U_{j_i})_{i\in G}\big)
+  \in \{(u,v): H_G(u)=H_G(v)\}
+  \quad\text{for all } x_G\in\mathrm{proj}_G E.
+\]
+Necessity follows by extending a projected input to a witness in $E$.
+Sufficiency follows by concatenating the equalities. Thus one may
+certify a large replacement using only the joint supports on the groups.
+Here the groups have size two. The hard step is proving that the support
+forces exactly the partner needed by a faulty module.
+
+\section{The geometry of a projection}
+A binary Young diagram is sorted along rows and columns. In a $2d$ by
+$2d$ diagram, split cells by the two coordinate parities, obtaining four
+$d$ by $d$ Young diagrams. After they have been sorted independently,
+their zero counts $z=(A,B,C,D)$ determine the entire input to the join.
+Put $R=d^2$, $\Delta=A+D-B-C$ and $\T(h)=h(h-1)/2$. The constraints
+used here, from the SortForge parity-corner argument~\cite{young}, are
+\begin{equation}\label{q}
+ 0\le A-B,A-C,B-D,C-D\le d,\qquad
+ \T(|\Delta|)\le\min(D,R-A),\qquad 0\le D\le A\le R .
+\end{equation}
+Denote this set by $\Q(d,R)$. Adjacent parities in any sorted line
+differ in zero count by at most one. For the quadratic constraint, pair
+consecutive row lengths (numbers of zeros) as $(2q_i+a_i,2p_i+b_i)$,
+with $a_i,b_i$ bits. Then $\Delta=\sum_i(a_i-b_i)$ and $D=\sum_i p_i$.
+At least $|\Delta|$ pairs contribute the same nonzero sign. Along these
+pairs the $p_i$ strictly decrease. For the positive sign, a selected
+odd row has even length and dominates the next selected even row of odd
+length. For the negative sign, each selected even row has strictly
+greater length than its odd partner, so consecutive selected odd lengths
+are distinct odd integers. This proves the lower bound on $D$.
+Rotation through $180^\circ$ and complementation give the other bound.
+
+Let $s$ be an even positive integer, $s\mid R$, $d=bs$, $L=R/s$.
+In each column take rows with index $i\bmod s$, counting from zero.
+The count vector seen by class $i$ is $p_i(z)$, applying
+\[
+ p_i(x)=\left\lfloor(x+s-1-i)/s\right\rfloor,\quad 0\le i<s
+\]
+coordinatewise. For $v=(a,b',c,e)$ in $[0,L]^4$ write
+$\delta(v)=a+e-b'-c$. Define $\Q^+(b,L)$ by relaxing
+\eqref{q} at just two faces. Allow $\delta=-2$ when $e=0$ and,
+dually, $\delta=2$ when $a=L$, retaining the opposite bound and all
+linear bounds.
+
+\begin{lemma}[Rounding a quadratic corner]\label{round}
+If $z\in\Q(bs,R)$ then $p_i(z)\in\Q^+(b,L)$ for every $i$.
+\end{lemma}
+\begin{proof}
+The linear inequalities follow by monotonicity and $p_i(x+s)=p_i(x)+1$.
+Write $x=s p_i(x)+r_x$ with $i-s+1\le r_x\le i$. For $h=|\delta|\ge3$,
+$|\Delta|\ge s(h-2)+2$. For $u=h-2\ge1$,
+\[
+ 2\big[\T(su+2)-s\T(u+2)\big]=(s-1)(su^2-2)\ge0 .
+\]
+Thus $D,R-A\ge s\T(h)$, which suffices. For $h=2$ a violation at the
+low end requires $p_i(D)=0$. If $\delta=2$, then
+$\Delta\ge2s+i-s+1+D-2i\ge D+2$, impossible since
+$\T(D+2)>D$. The high end follows by duality, which also takes
+$i$ to $s-1-i$. For $h\le1$ the quadratic test is automatic.
+\end{proof}
+
+\begin{lemma}[Forced partner]\label{partner}
+If $p_i(z)=(a,u,v,0)$ with $u+v=a+2$ and $t=s/2$, its partner
+in the same class modulo $t$ is
+\[
+ p_{i+t}(z)=(a,u-1,v-1,0)\quad(i<t),\qquad
+ p_{i-t}(z)=(a+1,u,v,1)\quad(i\ge t).
+\]
+Both have zero imbalance. The dual statement holds at the opposite end.
+\end{lemma}
+\begin{proof}
+Write
+\[
+ A=as+i-\alpha,\quad B=(u-1)s+i+1+\beta,\quad
+ C=(v-1)s+i+1+\gamma,\quad D=i-\eta
+\]
+with nonnegative integer offsets. Then
+$|\Delta|=2+\alpha+\beta+\gamma+\eta$.
+Since $\T(t+2)>2t-1\ge D$, each offset is strictly less than $t$.
+Substitution gives both assertions.
+\end{proof}
+
+\section{A finite test that transfers to every scale}
+On $g$ interleaved sorted columns, let $F(g,d)$ denote a cleanup for
+nonincreasing zero counts of range at most $d$. A pattern $(u,w)$
+compares $g j+u$ with $g j+u+w$ for every row $j$ where both exist.
+For $g=4$ use the lists
+\begin{align*}
+ B_2 &= [(2,2),(3,2),(1,1),(3,1)],\\
+ B_4 &= [(2,6),(3,6),(1,3),(3,3),(3,5),(2,2),(3,2),(3,1)] .
+\end{align*}
+These are the existing $F(4,2)$ and $F(4,4)$ of~\cite{periodic}.
+One can verify each on $d$ rows by testing all monotone counts from
+$0$ to $d$. Any common leading all-zero rows and trailing all-one rows
+stay fixed, and the rest lies in a band of at most $d$ rows.
+
+\begin{theorem}[Sharp transfer criterion]\label{transfer}
+Suppose a network $P_L$ on four interleaved columns of length $L\ge 8$
+sorts every profile in $\Q(b,L)$. For any fixed $s=2t$, the following
+conditions are equivalent.
+\begin{enumerate}
+\item On every profile of $\Q^+(b,L)\setminus\Q(b,L)$ with $j$ zeros,
+$P_L$ returns $U_j$ or $U_j$ with positions $j-1,j$ interchanged.
+\item Applying $P_L$ independently in the $s$ residue classes followed
+by $B_2$ with row shifts multiplied by $t$ sorts every class modulo $t$
+on $\Q(bs,sL)$.
+\end{enumerate}
+Under either condition a final $F(4,t)$ completes the join.
+\end{theorem}
+\begin{proof}
+By Lemma~\ref{round} the listed defects exhaust the possibilities.
+For each pair of classes $i,i+t$ the counts $j_i=\sum p_i(z)$ and
+$j_{i+t}$ differ by $0$ to $4$, with the first at least the second.
+If both outputs are sorted, alternating their rows gives four sorted
+columns of range at most two. Indeed the four counts in each sorted
+word are $\lceil(j-c)/4\rceil$ for $0\le c<4$, so corresponding
+counts differ by zero or one. Now apply $B_2$.
+
+For an exceptional low profile $j=2a+2$ is even. By
+Lemma~\ref{partner} the pair has counts $(j,j-2)$ or $(j+2,j)$,
+and the partner is correct. The combined sorted target therefore
+has $4k+2$ zeros for some $k$. Its alternating rows give exactly
+the two ideal words. We compute its preimages under $B_2$ with the
+partner fixed. Number wires relative to $4k$. Undoing the last
+pattern changes nothing since its compared bits agree. Undoing
+$(1,1)$ can only exchange positions $1,2$. Without the exchange
+the first two patterns have unique preimages as well. With it,
+the only remaining optional exchanges are $(-1,1)$ and $(2,4)$.
+If row $k$ belongs to the exceptional class, both must be omitted
+to preserve the partner. Otherwise both must be made. The resulting
+error in the exceptional class is respectively at positions $1,2$
+or $-1,4$ in these relative coordinates. Either is exactly the
+adjacent transposition at its zero boundary. These positions exist
+since $2\le a\le L-1$. Duality exchanges the first two disjoint
+patterns and preserves the other two. This proves sufficiency.
+
+For necessity every exceptional low profile is actually probed.
+Take $z=(as+1,(u-1)s+2,(v-1)s+2,1)$. Then $\Delta=-2$,
+$R-A\ge1$, and $2\le u,v\le b$ with $a-u=v-2$ and $a-v=u-2$.
+Thus $z\in\Q(bs,sL)$ and $p_1(z)=(a,u,v,0)$. The same preimage
+argument forces the claimed alternatives. Apply duality for the high
+end. This necessity concerns sorting the paired classes at this cut.
+
+For the remaining $t$ classes their totals are nonincreasing with range
+at most four by the same count argument. In output column $c$ the class
+counts are consequently nonincreasing with range at most one, so
+interleaving reconstructs a sorted column. Summing over the classes
+gives range at most $t$ across columns. This is the input condition
+for $F(4,t)$, empty for $t=1$.
+\end{proof}
+
+The order matters. For $s=4$, $b=8$ and $z=(9,6,6,1)$, applying the
+usual $B_4$ directly after the slices fails. The binary fold followed
+by $B_2$ succeeds. This is a regression test in the generator.
+
+\paragraph{Finite certificate.}
+Take $b=8$. For $L=64$ use the 835 gates of
+\texttt{Young4\_16x16\_835\_10.json}. For $L\ge128$ use the existing
+splice of this file. Assign each comparator its earliest parallel layer.
+In each layer retain prefix gates with left endpoint below 64, followed
+by the repeated periodic patterns starting at 80 through 83 in rows
+$16,\ldots,L-21$, and finally the suffix gates starting at 176 or later
+translated by $4(L-64)$. In layer 2 four prefix gates share wires
+$\{70,72,74,76\}$ with periodic gates, so the layer is executed in this
+prefix-before-periodic-before-suffix order (periodic and suffix gates
+remain mutually wire-disjoint in every layer). The cost is $14L-61$.
+
+The only erroneous outputs are at $(2,2,2,0)$ and its dual. The first
+has positions $5,6$ interchanged and the other is its reverse complement.
+The ancillary checker verifies the hypothesis of Theorem~\ref{transfer}
+on all $25\,115$ profiles at $L=64$ and $56\,411$ at $L=128$.
+For any larger $L$, an input has at most 16 active rows, from $D$ up
+to but excluding $A$. Gates outside this band and gates touching
+its exterior have no effect. If the band meets the first 16 or last
+20 rows, align that end with the 128-row test. Otherwise translate
+the band into its periodic interior, keeping at least 28 rows clear
+at each end. These translations preserve the constraints since
+$\T(|\delta|)\le28$ and the distant end has ample slack. The induced
+gates coincide layer by layer. This proves the certificate for every
+$L\ge128$. The checker also directly tests $L=256,512,1024$.
+For a fixed shape $(a,b',c,0)$ every possible common translation $D$
+is tested simultaneously. Wire $(j,q)$ has bit $[D<j+1-z_q]$ with
+$z_q$ the untranslated count, so min and max on integer thresholds
+simulate the network exactly.
+
+\section{The construction and its size}
+Let $f_r$ be the cost for a Young square of side $2^r$.
+The $8$ by $8$ base uses 221 gates. The 835-gate join gives
+$f_4=1719$. For $r\ge5$ set $s=2^{r-4}$, $t=s/2$ and $R=4^{r-1}$.
+Apply four recursive mergers to the parity quadrants and use the theorem
+at $L=R/s=64s$. A pattern on four columns costs $R-\lfloor(u+w)/4\rfloor$.
+The sum of these omitted counts for $B_2,B_4$ is $3,11$ respectively.
+A lift multiplies row shifts by its stride, preserving column endpoints.
+For $F(4,t)$ use successive radix-four reductions ending with radix two
+if needed. Each reduction sorts the corresponding residue classes
+and leaves a smaller skew by the last argument of the theorem.
+Thus, with $\sigma(1)=0$,
+\[
+ \sigma(4^j)=11(4^j-1)/3,\qquad
+ \sigma(2\cdot4^j)=2\sigma(4^j)+3.
+\]
+Summing $s$ copies of the splice, the binary fold and the last cleanup gives
+\[
+ f_r=4f_{r-1}+(4r-2)4^{r-1}-B_r,\qquad
+ B_r=61s+3t+\sigma(t).
+\]
+\begin{center}
+\begin{tabular}{rrrrr}
+\toprule
+Side & Join & $f_r$ & Previous join~\cite{young} & Saved per join\\
+\midrule
+32 & 4\,483 & 11\,359 & 4\,509 & 26\\
+64 & 22\,275 & 67\,711 & 22\,331 & 56\\
+128 & 105\,985 & 376\,829 & 106\,105 & 120\\
+256 & 490\,495 & 1\,997\,811 & 490\,743 & 248\\
+\bottomrule
+\end{tabular}
+\end{center}
+Sorting all rows and then all columns produces a Young diagram by
+monotonicity of order statistics. Hence the full cost is
+$512\cdot3639+f_8=3\,860\,979$. The comparator count is the objective.
+The generated depth is 164, one more layer than the old executable's
+$3\,867\,021$-gate construction. The previous mathematical upper bound
+was $3\,864\,267$.
+
+\paragraph{Rectangles.}
+For $k=1,2,4,8$, take $256k$ rows and 256 columns. After line sorts
+take rows modulo $k$, apply $k$ square mergers, then $F(k,256)$.
+Indeed the $k$ class counts are nonincreasing with range at most 256.
+The long line sorter for $k>1$ uses sixteen line sorts of width $16k$
+(costs $185,521,1409$), then $k$ copies of the 2679-gate merger on
+sixteen sorted columns of height sixteen ($16\cdot 60$ row sorts plus
+$f_4=1719$), followed by $F(k,16)$.
+These are the same residue and periodic constructions as in
+\cite{periodic}. For $k=8$ the last $F(8,256)$ uses radices $8,8,4$
+with shift sum $59\cdot32+59\cdot4+25=2149$.
+\begin{center}
+\begin{tabular}{rrrrr}
+\toprule
+Inputs & Long line & Final cleanup & Gates & Depth\\
+\midrule
+65\,536 & 3\,639 & 0 & 3\,860\,979 & 164\\
+131\,072 & 9\,327 & 524\,033 & 8\,770\,535 & 180\\
+262\,144 & 23\,093 & 2\,096\,217 & 19\,725\,605 & 204\\
+524\,288 & 56\,139 & 6\,289\,307 & 44\,096\,051 & 235\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section{All powers of two}
+Define $a_r=f_r/4^r-r^2/2$. Then $a_r=a_{r-1}-B_r/4^r$ for
+$r\ge5$. Since $0<B_r<5\cdot 2^r$, the limit $a$ exists and
+$0<a_r-a<5\cdot2^{-r}$. On exponents $r=4,8,16,\ldots$ start
+with the 60-gate sorter on 16 inputs and recursively square. Write its
+cost per input as $r^2/4+V_r$. We have
+\[
+ V_4=-1/4,\qquad V_{2r}=2V_r+a_r,\qquad
+ c=-1/16+\sum_{r=4,8,16,\ldots}\frac{a_r}{2r}.
+\]
+In particular $V_r=cr-a+O(2^{-r})$ by summing the remaining tail.
+Replacing all $a_r$ after $r=64$ by $a_{64}$ gives an upper estimate
+with error below $5/(128\cdot 2^{64})$. Exact rational arithmetic gives
+the stated interval for $c$.
+
+\begin{theorem}
+The same coefficient $c$ holds with an $O(N)$ remainder for every
+$N=2^m$.
+\end{theorem}
+\begin{proof}
+For $p\le q$ with $p$ a power of two at least four, form a
+$2^q$ by $2^p$ rectangle. Sort its lines and merge $2^{q-p}$
+square residue classes of side $2^p$. The last cleanup costs at most
+$p(q-p)/2$ per input. To see this, repeatedly split the ordered
+columns of skew at most $2^p$ by parity. The two totals differ by at
+most $2^p$ by telescoping the adjacent gaps. After recursively sorting
+both subsequences, $F(2,2^p)$ merges them in $p$ patterns of spans
+$2^p-1,2^{p-1}-1,\ldots,1$ starting on odd wires. Each pattern halves
+the skew bound by reflecting excess across its midpoint.
+This costs at most $p/2$ per input per level.
+Removing the term $(p+q)^2/4$ from the normalized cost now gives
+\[
+ V_{p+q}\le V_p+V_q+a_p.
+\]
+Build the exponent $m$ by adding its nonzero binary digits in descending
+order. The largest contributes $cr-a+O(2^{-r})$ for its value $r$.
+Each subsequent digit $p\ge4$ costs $cp+O(2^{-p})$ since $a_p$
+cancels the constant $-a$. The accumulated error is bounded uniformly.
+The two smallest digits use the same rectangle construction with fixed
+small square sorters at bounded extra normalized cost.
+\end{proof}
+
+\paragraph{Reproduction and scope.}
+From the repository root run the following commands.
+\begin{verbatim}
+cargo run --release -- construct 65536 --out /tmp/square.json
+python3 paper/anc/corner_lift.py /tmp/square.json
+cargo test --release forge::periodic::corner -- --include-ignored
+\end{verbatim}
+The Python certificate reconstructs the square independently, including
+the conversion to increasing wire indices. It compares all gates by
+earliest layer, allowing disjoint gates to commute. A fixed relabeling
+at the output is harmless here. Pushing reversed comparators forward
+leaves a permutation that must be the identity since the resulting
+standard network fixes an already sorted list of distinct keys.
+The rectangle counts use the existing small sorting records and
+periodic templates. The new transfer proof is a mathematical argument
+with finite computer checks. A Lean formalization remains open.
+
+\begin{thebibliography}{3}
+\bibitem{atg} OpenAI, \href{https://github.com/openai/math/tree/main/preprints/Arithmetic-tensor-geometry-December-11-2026}{Arithmetic tensor geometry}, December 11, 2026 edition.
+\bibitem{young} A. Totomanov, \emph{Littlewood $2$-Cores of Young Diagrams
+and a Machine-Checked Improvement to Van Voorhis's Sorting Networks},
+companion manuscript \texttt{paper/main.tex}, especially the parity-corner
+theorem and the Van Voorhis recurrence.
+\bibitem{periodic} A. Totomanov, \emph{Maximizing Boundary Shifts in Periodic Merging Networks},
+companion manuscript \texttt{paper/periodic\_merge.tex}.
+\end{thebibliography}
+\end{document}

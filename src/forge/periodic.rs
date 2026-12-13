@@ -25,6 +25,8 @@
 //! - `F(32, 4)`:  `C = 128`, `sigma =   113` (Method A:  `93`, `+20`)
 //! - `F(32, 16)`: `C = 256`, `sigma =   565` (Method A: `465`, `+100`)
 
+mod corner;
+
 use super::periodic_kernels::{
     build_sort_128_1411_32, build_sort_58_475_19, build_sort_59_484_19, F16_4_55, M4_Q2_8_79_7,
     M8_C8_8_221_13, M8_C8_8_223_9, M8_Q3_4_97_9, SORT_10_29, SORT_10_31_7, SORT_11_35, SORT_12_40_8, SORT_13_46_9,
@@ -1596,16 +1598,21 @@ pub fn build_young_quarter_split_256_min_depth() -> Vec<(usize, usize)> {
 /// 2D Young-Diagram Quarter-Split `Sort_512` (`L = 9,327, D = 49`):
 /// `16 × SORT_32_185 + 2 × M_16(16)[2,679] + F(2, 16; 256)[1,009]` (`-400` vs Batcher).
 pub fn build_young_quarter_split_512() -> Vec<(usize, usize)> {
+    build_young_columns(2, SORT_32_185)
+}
+
+/// Sort 16 columns of height 16*k and merge their k residue classes.
+fn build_young_columns(k: usize, column: &[(usize, usize)]) -> Vec<(usize, usize)> {
     let (sc, sg) = build_m16_young_quarter(8);
-    let mut gates = Vec::with_capacity(2960 + 2 * sg.len() + 1009);
-    let wires: Vec<usize> = (0..512).collect();
-    let (cols, m_gates) = stride_combine_mg(16, 32, 2, &wires, |sw| {
+    let wires: Vec<usize> = (0..256 * k).collect();
+    let (cols, m_gates) = stride_combine_mg(16, 16 * k, k, &wires, |sw| {
         let mut mapped_g = Vec::with_capacity(sg.len());
         apply_on_wires(&sg, sw, &mut mapped_g);
         (map_cols(&sc, sw), mapped_g)
     });
+    let mut gates = Vec::with_capacity(16 * column.len() + m_gates.len());
     for col in &cols {
-        apply_on_wires(SORT_32_185, col, &mut gates);
+        apply_on_wires(column, col, &mut gates);
     }
     gates.extend(m_gates);
     gates
@@ -1745,6 +1752,7 @@ fn compose_multi_way_col_pad(
 #[derive(Clone, Debug)]
 enum UniversalPlan {
     Leaf,
+    CornerLift,
     Young128,
     YoungQuarter256,
     YoungQuarter512,
@@ -1883,6 +1891,10 @@ fn compute_universal_dp_with_parts(
         if n == 512 && young512_len < dp[n] {
             dp[n] = young512_len;
             plan[n] = UniversalPlan::YoungQuarter512;
+        }
+        if let Some(size) = corner::size(n).filter(|&size| size < dp[n]) {
+            dp[n] = size;
+            plan[n] = UniversalPlan::CornerLift;
         }
         // Transition 1: Exact general unequal 2-way Odd-Even Merge M_2(a, b)
         for a in two_way_splits(n, 256) {
@@ -2034,6 +2046,7 @@ fn materialize_from_dp(
     }
     let res = match plan[n] {
         UniversalPlan::Leaf => exact_leaf(n).unwrap().to_vec(),
+        UniversalPlan::CornerLift => corner::build(n),
         UniversalPlan::Young128 => build_young_128(),
         UniversalPlan::YoungQuarter256 => build_young_quarter_split_256(),
         UniversalPlan::YoungQuarter512 => build_young_quarter_split_512(),
@@ -2476,6 +2489,9 @@ pub fn build_universal_sort_mode(n: usize, mode: ConstructMode) -> Vec<(usize, u
 pub fn build_universal_sort(n: usize) -> Vec<(usize, usize)> {
     if n <= 1 {
         return Vec::new();
+    }
+    if corner::size(n).is_some() {
+        return corner::build(n);
     }
     let limit = dp_limit(n);
     let mg_table = MgTable::build(limit);

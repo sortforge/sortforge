@@ -418,7 +418,7 @@ pub fn cmd_construct(args: &[String]) {
                 }
             }
         } else {
-            eprintln!("CaDiCaL verification for N > 256 exceeds u8 CE representation; verified by Lean 4 PeriodicMerge.lean");
+            eprintln!("Verification skipped. The CaDiCaL backend supports at most 256 inputs.");
         }
     }
     if let Some(ref p) = out_path {

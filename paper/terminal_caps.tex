@@ -1,0 +1,472 @@
+\documentclass[11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage{mathpazo,microtype,amsmath,amssymb,amsthm,booktabs}
+\usepackage[a4paper,textwidth=6.5in,vmargin=0.93in]{geometry}
+\usepackage[colorlinks=true,linkcolor=blue]{hyperref}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newcommand{\Q}{\mathcal Q}
+\newcommand{\T}{\mathcal T}
+\newcommand{\ind}{\mathbb I}
+\newcommand{\ceil}[1]{\left\lceil #1\right\rceil}
+\title{Moving comparisons across Young diagram merges\\
+\large Finite terminal certificates and a shorter fold at every scale}
+\author{SortForge research draft}
+\date{}
+\begin{document}
+\maketitle
+\begin{abstract}
+We use two ways of certifying a change across a merge boundary. A
+replacement confined to the first $w$ outputs of a correct network
+can be tested just on diagrams of area below $w$. A comparison with
+the minimum of the second row has an even smaller test, consisting
+of single rows. Together these give shorter rectangular mergers.
+For squares, a triangular corner inequality excludes the unique
+low-end obstruction to pruning a binary fold. The exclusion persists
+through all subsequent folds, including a first fold that must absorb
+two possible sorting errors. For every $m\ge1$ the resulting networks
+satisfy
+\[
+ S(2^m)\le 2^m\left(\tfrac14m^2+cm+O(1)\right),\qquad
+ -0.414194365340<c<-0.414194365339 .
+\]
+The leading coefficient remains $1/4$. The gains below are relative
+to the supplied SortForge constructions.
+\end{abstract}
+
+\begin{center}
+\begin{tabular}{rrrrr}
+\toprule
+Inputs & Previous & Here & Saved & Depth here\\
+\midrule
+512 & 9\,327 & 9\,325 & 2 & 49\\
+1\,024 & 23\,093 & 23\,091 & 2 & 61\\
+2\,048 & 56\,139 & 56\,133 & 6 & 79\\
+4\,096 & 133\,581 & 133\,571 & 10 & 92\\
+65\,536 & 3\,860\,979 & 3\,860\,681 & 298 & 162\\
+131\,072 & 8\,770\,535 & 8\,769\,427 & 1\,108 & 178\\
+\bottomrule
+\end{tabular}
+\end{center}
+The generator also gives $316\,267$ comparisons at $8\,192$ inputs
+and depth 104. We use the previous small sorters and obtain no
+improvement at 64, 128 or 256. We claim upper bounds only.
+
+\section{Small tests for changes across a boundary}
+All indices start at zero. A comparator $(u,v)$ puts the minimum on
+$u<v$. Comparing after thresholding gives the same bits as thresholding
+after comparing. Thus a bad output on any ordered input would give a
+bad binary output by a threshold between inverted values. A binary
+Young diagram has all its zeros at the left of each row and at the top
+of each column. Its area is its number of zeros. Sorting columns and
+then rows produces such a diagram, since every order statistic is
+monotone in all its arguments.
+
+\begin{lemma}[Terminal restriction]\label{cut}
+Let $PH$ sort a family of binary inputs and let $H$ touch only the
+first $w$ wires. Any comparator list $H'$ on those wires can replace
+$H$ if it sorts the projections after $P$ of all inputs with
+fewer than $w$ zeros. For a Young rectangle of height and width at
+least $w-1$, this requires just $\sum_{j=0}^{w-1}p(j)$ diagrams,
+where $p$ counts partitions.
+\end{lemma}
+\begin{proof}
+For at least $w$ zeros the final first $w$ bits are all zero. They
+are already zero before $H$ by conservation. Otherwise the projection
+test applies, and the untouched suffix is correct. The row lengths
+of a diagram form a partition. In smaller rectangles restrict the
+parts and their number to the available dimensions.
+\end{proof}
+To extract $H$, scan the list backwards starting with the first $w$
+wires marked. Retain a gate in $H$ if both endpoints are marked.
+Otherwise assign it to $P$ and unmark both endpoints. Keep original
+order within each list. The only interchanges needed are between
+disjoint gates. The opposite end is handled by reflecting all gates,
+$(u,v)\mapsto(n-1-v,n-1-u)$, without reversing time, and
+complementing the reversed input. We check the second replacement
+on the result of the first.
+
+\begin{lemma}[Second-row minimum]\label{second}
+Suppose wire 1 initially holds cell $(1,0)$ and is touched only as
+the smaller endpoint. Delete or move any of its comparisons, or change
+their larger endpoints. To certify this change on Young inputs it
+suffices to check diagrams supported in row zero.
+\end{lemma}
+\begin{proof}
+If row one contains a zero, wire 1 starts at zero and every original
+and replacement comparison on it does nothing. Otherwise the support
+is in row zero. In either case all other gates keep their relative order.
+\end{proof}
+These tests apply to arbitrary networks satisfying their hypotheses.
+In particular the number of cases in Lemma~\ref{second} is independent
+of the height.
+
+\section{The rectangular rule}
+Write $F(g,d)$ for merging $g$ interleaved sorted columns whose zero
+counts are nonincreasing with range at most $d$. When $d$ is a power
+of two, $F(2,d)$ compares $(2i+1,2(i+h))$ at each successive gap
+$h=d/2,d/4,\ldots,1$ wherever defined. With column counts $a\ge b$ and
+$a-b\le2h$, this exchanges $\max(0,a-b-h)$ pairs. The new columns
+are sorted and their difference is between zero and $h$. This costs
+$R\log_2 d-d+1$ gates on $R$ rows.
+
+For four columns use patterns specified by absolute endpoints in the
+first row and its successors, translating both endpoints by $4i$ for
+all $i\ge0$ that fit. The inherited templates~\cite{periodic} are
+\begin{align*}
+ B_2&=[(2,4),(3,5),(1,2),(3,4)],\\
+ B_4&=[(2,8),(3,9),(1,4),(3,6),(3,8),(2,4),(3,5),(3,4)] .
+\end{align*}
+Testing all 15 and 70 monotone count vectors on two and four rows
+proves these templates. Constant rows preceding and following the
+active band never change. To make $F(4,16)$, multiply the row shifts
+of $B_4$ by four, then apply ordinary $B_4$. The first pass sorts
+the four classes of rows modulo four. Their totals are nonincreasing
+with range at most four, since the four original columns each
+contribute differences of at most one. After each class is sorted,
+its column $j$ has $\ceil{(z-j)/4}$ zeros for total $z$. For fixed
+$j$ these counts are nonincreasing across classes with range at most
+one, so interleaving reconstructs sorted columns. Their range is at
+most four, proving the second pass correct. The cost is $16R-55$
+since the eight row shifts sum to 11.
+
+\paragraph{Layout.}
+In a square of side $2^r$ define
+\[
+ C_3(i,j)=8i+j,\qquad
+ C_r(i,j)=4C_{r-1}(\lfloor i/2\rfloor,\lfloor j/2\rfloor)
+             +2(j\bmod2)+(i\bmod2).
+\]
+For a $16k$ by 16 diagram use
+$kC_4(\lfloor i/k\rfloor,j)+(i\bmod k)$. Let $H_k$ be the size
+of the merger after the lines are sorted. A square of side 16 uses the
+$1\,719$ gates proved in Section~\ref{square}. For $k=2,4$ sort the
+$k$ row residue classes separately using that square. Their totals
+are nonincreasing with range at most 16 by summing the per-column
+differences. Append $F(k,16)$ on 256 rows.
+
+\begin{theorem}[Advancing the minimum]\label{rect}
+For $k=2,4$ perform the following change at each end.
+Extract the terminal list on $8k+1$ wires. For $k=4$ move $(1,16)$ to
+the front of this list. For either $k$, move $(k/2,8k)$ immediately
+before $(4k,8k)$ and delete $(k/2,4k)$. The result sorts every
+Young input. For all powers of two $k\ge2$ the recursive family has size
+\begin{align*}
+ H_2&=4\,445,\qquad H_4=10\,915,\qquad
+ H_8=2H_4+4081-2=25\,909,\\
+ H_k&=4H_{k/4}+1024k-55-2\ind_{\{16,32\}}(k)\quad(k\ge16).
+\end{align*}
+\end{theorem}
+\begin{proof}
+The moved comparison reads rank eight of the first class before
+its insertion comparisons finish. This changes which zero it can
+see. For example, on a single row of length five the first class
+has zeros at ranks $0,1,2,3,8$ just before the insertion into rank
+four in the binary case. Moving the comparison lets the second class
+take the fifth zero immediately. The exact joint check for the
+whole change is as follows.
+\begin{center}
+\begin{tabular}{rrrrrr}
+\toprule
+$k$ & $w$ & Diagrams below $w$ & Projected words incl.\ zero
+ & Old gates & New gates\\
+\midrule
+2 & 17 & 915 & 150 & 28 & 27\\
+4 & 33 & 41\,365 & 1\,773 & 87 & 86\\
+\bottomrule
+\end{tabular}
+\end{center}
+For each row of the table and each end, start with the empty partition
+and budget $w-1$. Emit each current partition, then recurse by appending
+each positive part bounded by 16, the remaining budget and the previous
+part if present. Subtract the appended part from the budget. Set the first
+$j$ cells of each row of length $j$ to zero and all others to one.
+The ancillary program \texttt{rectangle} applies $P$ to these words
+in parallel using integer bit operations. It checks equality on all
+wires between the two continuations and checks every projected
+word for sortedness under the shorter one. The all-zero projection
+completes the test by Lemma~\ref{cut}. Thus two comparisons are saved
+from $k\cdot1719+1009$ or $k\cdot1719+4041$ respectively.
+
+For $k=8$ use two copies of the $k=4$ merger on alternate rows
+followed by $F(2,16)$ on 1\,024 rows. The four gates touching
+wire 1 are $(1,16),(1,8),(1,4),(1,2)$. Replace the first two by
+$(1,64)$ immediately before the first $(4,64)$. Reflect and repeat.
+For $k\ge16$ use four recursive classes modulo four, followed by
+$F(4,16)$ on $64k$ rows. For $k=16,32$ the only gates of this
+composition touching wire 1 are $(1,16),(1,4)$. Replace both by
+$(1,2k)$ immediately before the first $(k,2k)$. Reflect and repeat.
+In all three cases wire 1 is cell $(1,0)$. Lemma~\ref{second} reduces each change to
+the 17 possible first-row lengths. The checker verifies the two old
+gates, the location of the new one and equality of all outputs on
+those inputs separately at both ends. This proves the recurrence.
+\end{proof}
+
+For example, the sorter on $4\,096$ inputs has cost
+$16\cdot3639+256\cdot60+H_{16}=133\,571$. Eight comparisons are
+saved in the four child mergers and two more in the parent.
+For $k=4^j$ the savings over unmodified repeated four-way composition
+are $10\cdot4^{j-2}$ for $j\ge2$. For $k=2\cdot4^j$ they are
+$26\cdot4^{j-2}$ for $j\ge2$, taking the binary step after the
+first four-way join. The improvements therefore persist
+at arbitrarily large heights.
+
+\section{Squares and the inherited corner certificate}\label{square}
+For clarity we give the input geometry and transfer argument from
+the parity and scale constructions~\cite{young,lift}, including the
+details used to shorten every fold. On a $2d$ by $2d$ diagram, split
+by both coordinate parities. After recursively sorting its quadrants,
+let $z=(A,B,C,D)$ be their zero counts in layout order and set
+$R=d^2$, $\Delta=A+D-B-C$, $\T(h)=h(h-1)/2$. The following
+constraints define $\Q(d,R)$ for counts in $[0,R]$.
+\[
+ 0\le A-B,A-C,B-D,C-D\le d,\qquad
+ \T(|\Delta|)\le\min(D,R-A).
+\]
+The linear bounds follow along sorted lines. For the quadratic
+bound write consecutive row lengths as $(2q_i+a_i,2p_i+b_i)$,
+where $a_i,b_i$ are bits. Then $\Delta=\sum_i(a_i-b_i)$ and
+$D=\sum_i p_i$. Among at least $|\Delta|$ pairs contributing the
+same sign, the $p_i$ strictly decrease. For a positive contribution
+the even-length second row dominates the next selected odd-length
+first row. For a negative contribution the first row is strictly
+longer than its odd-length partner and selected odd lengths are
+distinct. Sum the resulting staircase and apply reverse complement
+for the other corner.
+
+Set $d=8s$, with $s$ dyadic, and $L=R/s=64s$. In residue $i$ of
+rows modulo $s$, a column of count $x$ has count
+$p_i(x)=\lfloor(x+s-1-i)/s\rfloor$. Apply $p_i$ componentwise.
+The resulting vector $(a,b,c,e)$ has edge bounds 8. Write
+$\delta=a+e-b-c$. For $s\ge2$ the only relaxations of the triangular
+tests needed are $\delta=-2$ at $e=0$ and its dual.
+Indeed $i-s+1\le x-sp_i(x)\le i$, so for $h=|\delta|\ge3$,
+$|\Delta|\ge s(h-2)+2$. With $u=h-2$,
+\[
+ 2[\T(su+2)-s\T(u+2)]=(s-1)(su^2-2)\ge0 .
+\]
+Thus both end margins suffice. When $e=0$ and $\delta=2$,
+$\Delta\ge s+1-i+D\ge D+2$, contradicting the lower triangle.
+Duality and the trivial $h\le1$ cases finish the argument.
+
+\paragraph{The four-column seed.}
+For $L=64$ use the existing 835-gate join. For $L\ge128$ use its
+ten earliest-execution layers. In each layer emit the prefix gates
+starting below wire 64, then repeat the periodic gates starting at
+$80,\ldots,83$ translated to rows $16,\ldots,L-21$, and finally emit
+the suffix gates starting at or above 176 translated by $4(L-64)$.
+In layer 2 four prefix gates share wires $\{70,72,74,76\}$ with
+periodic gates, so this prefix-before-periodic-before-suffix order is
+required (periodic and suffix gates are mutually wire-disjoint in every
+layer). The cost is $14L-61$. On the relaxed profiles the only
+incorrect outputs are the one for $(2,2,2,0)$, with positions 5 and 6
+interchanged, and its reverse complement. Neither exception occurs on
+an unsliced square.
+
+Here is the finite proof. Subtract the last count and enumerate
+$(a,b,c,0)$ with $0\le b,c\le8$ and
+$\max(b,c)\le a\le\min(b,c)+8$. The common translation $D'$ ranges
+from $\T(|a-b-c|)$ to $L-a-\T(|a-b-c|)$, with the corresponding
+triangle replaced by zero at either relaxed face. A bit at row $j$
+in column of offset $v$ is $[D'<j+1-v]$. Comparing integer thresholds
+computes all translations simultaneously. The target threshold at
+wire $i$ is $1+\lfloor(i-a-b-c)/4\rfloor$. The checker compares
+these predicates throughout every admissible interval, including
+$25\,115$ profiles at 64 and $56\,411$ at 128. For larger $L$ only
+the at most 16 rows between the least and greatest count can change.
+If this band meets the first 16 or last 20 rows, align that end with
+the 128-row test. Otherwise place it in the periodic interior with at
+least 28 rows clear on both sides. Since $|\delta|\le8$, this preserves
+the triangular requirements. The induced gates agree in each layer.
+The checker also tests $L=256,512,1024$ directly.
+
+\section{Pruning repeated folds}
+Pair residues $i,i+t$ for $0\le i<t$, initially $2t=s$. Interleave
+their four-wire rows and apply $B_2$ with its within-row comparisons
+$(1,2)$ omitted in the first and last row of the pair. Continue
+pairing modulo successively smaller powers of two down to one class.
+
+\begin{lemma}[The excluded pair]\label{excluded}
+At \emph{every} such level the two totals cannot both equal one.
+They cannot both be one short of the class length either.
+\end{lemma}
+\begin{proof}
+At modulus $2t$ the totals are sums of the original counts projected
+to the two classes, since all earlier operations preserved these
+totals. If both equal one, monotonicity of the quadrant counts forces
+$A\ge i+t+1$ and $B,C\le i$. Hence
+$\Delta\ge t+1-i+D\ge D+2$, impossible. Reverse complementation
+exchanges the ends and the order of partners.
+\end{proof}
+
+\begin{theorem}[Short binary folds]\label{folds}
+Every paired class is sorted by the shortened fold. For a square of
+side $2^r$ the resulting Young merger size is
+\[
+ f_3=221,\qquad
+ f_r=4f_{r-1}+(4r-2)4^{r-1}-(66\cdot2^{r-4}-5)
+ \quad(r\ge4).
+\]
+\end{theorem}
+\begin{proof}
+The totals $a',b'$ of the two classes obey $0\le a'-b'\le4$ by
+projection. For sorted classes the four interleaved columns are
+sorted with range at most two, by the ceiling formula in Section 2.
+In the first row the comparison $(1,2)$ after $(2,4),(3,5)$ can
+exchange only if $a'<2$ and $b'\ge1$. This forces $(1,1)$ as the
+pair of totals, excluded by Lemma~\ref{excluded}. Duality handles
+the last row. All other comparisons are unchanged.
+
+At the first fold a faulty low class has projected counts $(2,2,2,0)$.
+Let its index be $j$ modulo $s=2t$ and put
+\[
+ A=2s+j-\alpha,\quad B=s+j+1+\beta,\quad
+ C=s+j+1+\gamma,\quad D=j-\eta .
+\]
+All offsets are nonnegative and
+$|\Delta|=2+\alpha+\beta+\gamma+\eta$. Since
+$\T(t+2)>2t-1\ge D$, each offset is below $t$. Substitution gives
+partner $(2,1,1,0)$ when $j<t$ and $(3,2,2,1)$ otherwise.
+The partner is correct. In the first case the two words have totals
+$(6,4)$ and the misplaced bits occupy interleaved positions 9 and 10.
+The within-row comparison there repairs them. In the second case the
+totals are $(8,6)$ and the misplaced bits are at 13 and 14, repaired
+in that row. In both cases the two initial patterns leave the bits
+in place and the combined result is sorted. Duality handles the high
+fault. The checker simulates both orientations and the ordinary small
+pairs. Subsequent folds receive sorted classes.
+
+The four quadrants cost $4f_{r-1}$. With $s=2^{r-4}$ the splices
+cost $14R-61s$. A level with $t$ pairs uses $4R-5t$ gates, as the
+three positive shifts and two end deletions each save one per pair.
+Summing $t=s/2,\ldots,1$ gives $5(s-1)$ omitted gates, proving the
+formula including $s=1$.
+\end{proof}
+\begin{center}
+\begin{tabular}{rrrrr}
+\toprule
+Side & Join & $f_r$ & Prior $f_r$~\cite{lift} & Saved\\
+\midrule
+16 & 835 & 1\,719 & 1\,719 & 0\\
+32 & 4\,481 & 11\,357 & 11\,359 & 2\\
+64 & 22\,269 & 67\,697 & 67\,711 & 14\\
+128 & 105\,973 & 376\,761 & 376\,829 & 68\\
+256 & 490\,469 & 1\,997\,513 & 1\,997\,811 & 298\\
+\bottomrule
+\end{tabular}
+\end{center}
+The excluded pair matters. For totals $(1,1)$ the input zeros at
+positions 0 and 4 would end up at 0 and 2 under the shortened fold.
+The missing comparison would have placed the second zero at 1.
+
+\section{All powers of two}
+Write $S_m$ for the constructed size at $2^m$ and
+$a_r=f_r/4^r-r^2/2$. For $r\ge5$,
+\[
+ a_r=a_{r-1}-(66\cdot2^{r-4}-5)/4^r,\qquad
+ 0<a_r-a<5\cdot2^{-r},\qquad a=\lim a_r .
+\]
+On exponents $4,8,16,\ldots$ start at $S_4=60$ and square, sorting
+both directions and using Theorem~\ref{folds}. With
+$V_m=S_m/2^m-m^2/4$ this gives
+\[
+ V_{2r}=2V_r+a_r,\qquad
+ c=-1/16+\sum_{r=4,8,16,\ldots}\frac{a_r}{2r}.
+\]
+The geometric tail yields $V_r=cr-a+O(2^{-r})$. Replacing all terms
+after $r=64$ by the value $a_{64}$ in their numerators gives an upper
+bound within $5/(128\cdot2^{64})$. The checker uses exact rational
+arithmetic to obtain the interval in the abstract.
+
+For other exponents $m=p+q$ with $p\le q$, use $d=2^p$ columns,
+$h=2^q$ rows and $k=h/d$. Sort the lines, then sort the $k$ square
+classes of rows modulo $k$. Their totals have range at most $d$.
+To finish, separate the even and odd classes recursively, then use
+$F(2,d)$. The difference of the two totals is a sum of alternating
+adjacent gaps bounded by the whole range. This gives
+\[
+ S_m=dS_q+hS_p+k f_p+(q-p)p\,2^{m-1}-(k-1)(d-1).
+\]
+For $p=4$, $k>1$ replace the last three terms by $H_k$. The layout
+is $kC_p(\lfloor i/k\rfloor,j)+(i\bmod k)$, increasing along every
+line. For $p<3$ use row-major squares and insertion sort. The
+implementation uses insertion also for $m\le2$, and existing leaves
+of sizes $19,60,185,521,1409$ for $m=3,\ldots,7$. It takes $p=4$ for $9\le m\le15$,
+$p=8$ at $m=17$, and otherwise takes the lowest set bit of $m$ or
+half of $m$ if $m$ is a power of two.
+
+Except for bounded base choices, this builds $m$ by adding its
+binary digits in descending order. Each addition of $p\ge4$ costs
+at most $V_p+a_p=cp+O(2^{-p})$ in normalized excess. The errors
+sum to a constant and the two small digits contribute bounded cost.
+This proves the all-exponent bound. At $m=16$ the total is
+$512\cdot3639+f_8$. At $m=17$ it is
+$256\cdot9325+512\cdot3639+2f_8+8\cdot65536-255$.
+
+\section{Other routes and scope}
+A direct three-dimensional test gives a useful comparison. Sort lines
+along all axes in a cube of side $2^r=2d$. Monotonicity preserves
+the prior directions. Split by the three coordinate parities and
+sort each octant recursively. Each edge of the count cube has
+nonnegative difference at most $d^2$, one per parallel parity line.
+The alternating sum over the eight octants equals
+$\sum_{i,j}(-1)^{i+j}[h_{ij}\text{ odd}]$ for the column heights
+$h_{ij}$. Its magnitude is at most $2d^2$ and can be quadratic,
+as seen with $h_{ij}=\max(0,2d-i-j)$. A two-dimensional triangular
+constraint on that sum cannot simply be assumed in three dimensions.
+
+Joining along the axes in turn gives exact construction cost
+\[
+ G_0=0,\qquad G_r=8G_{r-1}
+ +\sum_{t=0}^2 2^{2-t}
+ \left[2^td^3(2r-2+t)-2^td^2+1\right].
+\]
+Indeed each pair has length $2^td^3$ per column and skew bound
+$2^td^2$ by adding edge bounds. Including the three sets of line
+sorts gives 543, 9\,727 and 136\,959 gates at widths 64, 512 and
+4\,096. The join contributes $3r-3/2+O(2^{-r})$ gates per wire per
+level, hence $G_r/8^r=3r^2/2+O(1)$. Together with three recursive line
+sorts this retains the leading quarter. This comparison concerns
+independent binary axis joins.
+
+For another concrete screen, a scheme spending ten full matching
+layers at each binary level down to size 16 already uses
+$5(m-4)+60/16$ gates per wire, even if all later repair is free.
+This exceeds the targets at $m=10,12,16$. A bound of the form
+$CNm^{3/2}$ alone would need $C<3\,860\,979/(65\,536\cdot64)$
+to improve the supplied large bound at $m=16$. Neither observation
+excludes other subquadratic constructions. We have no such crossover.
+
+\section{Reproduction}
+Run \texttt{python3 -O paper/anc/terminal\_caps.py} from the repository.
+Add \texttt{--emit} to regenerate the lists, optionally followed by
+specific power-of-two widths. The program uses standard Python and
+reads seven existing JSON inputs. It checks every input to the
+8- and 16-wire leaves, all 12\,870 diagrams of the $8$ by $8$ base,
+and all 735\,471 diagrams of the $8$ by $16$ join used after sorting
+both sets of lines at width 128.
+For 32 wires the first four layers act on disjoint halves, each
+giving 168 words by full enumeration. The checker tests their entire
+product through the suffix. For 64 wires the first two layers order
+four lanes as a diamond, then four identical 16-wire maps preserve
+that order. Their image has 185 words. For middle lanes $b,c$ the
+outer lanes must lie below $b\wedge c$ and above $b\vee c$,
+respectively. All 9\,780\,875 compatible tuples are checked through
+the suffix. These are exhaustive tests on supersets of the reachable
+states.
+
+The checker computes every expected ordered pair from the construction,
+checks endpoints, counts gates and computes the earliest depth on each
+wire. It compares the resulting canonical JSON stream byte for byte,
+including the metadata and end of file, decompressing the largest list
+first. This check is intentionally sensitive to the order of disjoint
+comparators. All predicates remain active under optimized Python.
+\begin{thebibliography}{3}
+\bibitem{young} SortForge, \emph{Young diagram quarter-split construction},
+\texttt{paper/main.tex} and the sorting record archive.
+\bibitem{periodic} SortForge, \emph{Periodic merging templates},
+\texttt{paper/periodic\_merge.tex}.
+\bibitem{lift} SortForge, \emph{When local sorting errors cancel},
+\texttt{paper/corner\_lift.tex}.
+\end{thebibliography}
+\end{document}
