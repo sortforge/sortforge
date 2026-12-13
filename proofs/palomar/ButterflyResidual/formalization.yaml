@@ -98,7 +98,7 @@ review:
   reviewers:
     - "Anton Totomanov"
   notes: >-
-    The author reviewed all 6 trusted definitions (v, step, f, denom, g, Good) and both
+    The author reviewed all 7 trusted definitions (v, step, R, f, denom, g, Good) and both
     theorem statements in proofs/palomar/ButterflyResidual/Challenge.lean, verified verbatim
     correspondence with proofs/ButterflyResidual.lean, built cleanly under Lean 4.35.0, and
     audited #print axioms output. No independent external human peer review has been conducted yet.

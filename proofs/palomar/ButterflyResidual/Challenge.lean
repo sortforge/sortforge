@@ -16,6 +16,10 @@ def v (x : Rat) := x * (1 - x)
 
 def step (h : Rat → Rat) (x : Rat) := (h (x*x) + h (2*x-x*x)) / 2
 
+def R : Nat → Rat → Rat
+  | 0 => v
+  | d+1 => step (R d)
+
 def f : Nat → Rat → Rat
   | 0 => fun _ => 0
   | d+1 => fun x => v x + step (f d) x
