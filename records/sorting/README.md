@@ -16,7 +16,7 @@ The [terminal caps proof](../../paper/terminal_caps.pdf) builds on [scale transf
 | 65,536 | **3,860,681** | 162 | -298 CEs, -2D vs. `corner_lift` (`3,860,979 D=164`) |
 | 131,072 | **8,769,427** | 178 | -1,108 CEs, -2D vs. `corner_lift` (`8,770,535 D=180`) |
 
-Reproduce and verify every leaf certificate, splice profile, and emitted circuit with `python3 -O paper/anc/terminal_caps.py` (`--emit` writes JSONs on demand).
+Reproduce and verify every leaf certificate, splice profile, and emitted circuit with `python3 -O paper/anc/terminal_caps.py` (`--emit` writes JSONs on demand), or check the unconditional Lean 4 formalizations in [TerminalCaps.lean](../../proofs/TerminalCaps.lean) and [CornerLift.lean](../../proofs/CornerLift.lean) (`lake build TerminalCaps CornerLift`).
 
 The [scale transfer proof](../../paper/corner_lift.pdf) (implemented directly in Rust `construct`) gives `3,860,979` (`D=164`) at `65,536`, `8,770,535` (`D=180`) at `131,072`, `19,725,605` (`D=204`) at `262,144`, and `44,096,051` (`D=235`) at `524,288`:
 
@@ -79,10 +79,10 @@ By viewing $N = 256$ as a $16 \times 16$ row-and-column-sorted matrix ($16\,S(16
 | `Young4_16x16_835_10.json` | Coupled Young-Corner $16 \times 16$ 4-quadrant merger | 256 | **835** | **10** | **-32 CEs** vs standard `867` (shatters Van Voorhis 1974!) | `0 / 24,968` fails (exact $\mathcal{R}$) + Lean 4 + $2^{256}$ UNSAT |
 | `Young4_16x16_837_9.json` | Depth-9 Coupled Young-Corner $16 \times 16$ merger | 256 | **837** | **9** | **-10 CEs** vs VV `847` (`Sort_256`: `3,641 D=40`, `3,649 D=38`) | `0 / 24,968` fails + CaDiCaL UNSAT |
 | `Young4_16x16_839_8.json` | Depth-8 Coupled Young-Corner $16 \times 16$ merger | 256 | **839** | **8** | **-8 CEs** vs VV `847` (`Sort_256`: `3,643 D=39`, `3,651 D=37`, `3,683 D=35`) | `0 / 24,968` fails + CaDiCaL UNSAT |
-| `M4_C4_13_150_8.json` | Mirror-sym $M_4^{C_4}(13)$ ($4\times 13$ Young diagrams) | 52 | **150** | **8** | **-2 layers + sym** vs `M4_C4_13_150_10.json` | `0 / 2,380` fails (exact $C_4$ poset) |
-| `M4_C4_14_167_8.json` | Mirror-sym $M_4^{C_4}(14)$ ($4\times 14$ Young diagrams) | 56 | **167** | **8** | **-2 layers** vs prior `D=10` | `0 / 3,060` fails (exact $C_4$ poset) |
-| `M4_C4_15_184_9.json` | Mirror-sym $M_4^{C_4}(15)$ ($4\times 15$ Young diagrams) | 60 | **184** | **9** | **-1 layer** vs `M4_C4_15_184_10.json` | `0 / 3,876` fails (exact $C_4$ poset) |
-| `M4_C4_16_201_8.json` | Mirror-sym $M_4^{C_4}(16)$ ($4\times 16$ Young diagrams) | 64 | **201** | **8** | **-1 layer** vs `D=9` | `0 / 4,845` fails (exact $C_4$ poset) |
+| `M4_C4_13_150_8.json` | Mirror-sym $M_4^{C_4}(13)$ ($4\times 13$ Young diagrams) | 52 | **150** | **8** | **-2 layers + sym** vs `M4_C4_13_150_10.json` | Lean 4 (`M4C4Mergers.lean`) + `0 / 2,380` fails |
+| `M4_C4_14_167_8.json` | Mirror-sym $M_4^{C_4}(14)$ ($4\times 14$ Young diagrams) | 56 | **167** | **8** | **-2 layers** vs prior `D=10` | Lean 4 (`M4C4Mergers.lean`) + `0 / 3,060` fails |
+| `M4_C4_15_184_9.json` | Mirror-sym $M_4^{C_4}(15)$ ($4\times 15$ Young diagrams) | 60 | **184** | **9** | **-1 layer** vs `M4_C4_15_184_10.json` | Lean 4 (`M4C4Mergers.lean`) + `0 / 3,876` fails |
+| `M4_C4_16_201_8.json` | Mirror-sym $M_4^{C_4}(16)$ ($4\times 16$ Young diagrams) | 64 | **201** | **8** | **-1 layer** vs `D=9` | Lean 4 (`M4C4Mergers.lean`) + `0 / 4,845` fails |
 
 ## 3. New Verified Constructive Sorting Networks
 
