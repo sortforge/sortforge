@@ -1,0 +1,14 @@
+{
+  "challenge_module": "SubtreeBudgetSort.Challenge",
+  "solution_module": "SubtreeBudgetSortExport",
+  "theorem_names": [
+    "SubtreeBudgetSortExport.exists_unconditional_7324475_nlogn_sort",
+    "SubtreeBudgetSortExport.exists_unconditional_7324475_pow2"
+  ],
+  "definition_names": [],
+  "permitted_axioms": [
+    "propext",
+    "Quot.sound",
+    "Classical.choice"
+  ]
+}
