@@ -4,12 +4,13 @@ version: "v0.4"
 project:
   name: "Unconditional Sorting Networks of Size 7.324475 N log₂ N + O(N) for All N ≥ 1"
   description: >-
-    We prove unconditionally that there exists a universal constant C such that for every
-    integer N ≥ 1, there is a standard comparator sorting network on N wires with at most
-    7.324475 N ⌈log₂ N⌉ + C N comparators (formally 1000000 * |net| ≤ 7324475 * N * log2Ceil N + C * N),
-    together with the power-of-two specialization for all N = 2^m
-    (1000000 * |net| ≤ 7324475 * m * 2^m + C * 2^m). The proof combines three machine-checked
-    pillars in pure core Lean 4.35.0 with zero Mathlib and zero unproven hypotheses:
+    We prove unconditionally that there exists a universal constant C : Nat such that for
+    every integer N ≥ 1, there is a standard comparator sorting network on N wires satisfying
+    1000000 * |net| ≤ 7324475 * N * log2Ceil N + C * N (that is, at most
+    7.324475 N ⌈log₂ N⌉ + (C / 10^6) N comparators, and hence 7.324475 N log₂ N + O(N) in
+    external real arithmetic since ⌈log₂ N⌉ < log₂ N + 1), together with the power-of-two
+    specialization for all N = 2^m (1000000 * |net| ≤ 7324475 * m * 2^m + C * 2^m). The
+    proof combines three components with no unproven halver or expander hypotheses:
     (1) the subtree-budget Δ-cover compression theorem via binary-tree potential decay,
     (2) the two-sided reserve sweep and conditional transfer lift, and
     (3) the unconditional polar-sweep prescribed-family contractor.
