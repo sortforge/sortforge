@@ -2,21 +2,23 @@ module
 
 public import SubtreeBudget
 public import ReserveLiftTransfer
+public import PolarSweep
 
 /-!
-# `SubtreeBudgetSort`: `7.324475 N log₂ N + O(N)` Conditional Sorting Network Upper Bound
+# `SubtreeBudgetSort`: Unconditional `7.324475 N log₂ N + O(N)` Sorting Network Upper Bound
 
 Pure core Lean 4.35.0 (zero Mathlib, zero custom axioms).
-Wires the unconditional Theorem 1 compression cover (`SubtreeBudget.exists_subtree_budget_delta_cover`)
-and unconditional Lemma 6 two-sided reserve sweep (`ReserveSweep.exists_two_sided_reserve_sweep`)
+Wires the unconditional Theorem 1 compression cover (`SubtreeBudget.exists_subtree_budget_delta_cover`),
+unconditional Lemma 6 two-sided reserve sweep (`ReserveSweep.exists_two_sided_reserve_sweep`), and
+unconditional prescribed-family contractor (`PolarSweep.hasPrescribedFamilyContractor`)
 through Theorem `lift` (`ReserveLiftTransfer.exists_conditional_transfer_sort`) to export:
 
-1. `SubtreeBudgetSort.exists_7324475_nlogn_sort`:
-   Assuming ONLY `HasPrescribedFamilyContractor` (`paper/polar_sweep.tex` Theorem 1), there exists
-   `C : Nat` such that for every `N ≥ 1`, there is a standard sorting network on `N` wires with
-   `1000000 * net.length ≤ 7324475 * N * log2Ceil N + C * N`.
-2. `SubtreeBudgetSort.exists_reserve_lift_7994480` (`paper/reserve_lift.tex` Theorem 2, `a = 6.20`).
-3. `SubtreeBudgetSort.exists_reserve_lift_9994498` (`paper/reserve_lift.tex` Theorem 2, `a = 8.20`).
+1. `SubtreeBudgetSort.exists_unconditional_7324475_nlogn_sort`:
+   Unconditionally, there exists `C : Nat` such that for every `N ≥ 1`, there is a standard
+   sorting network on `N` wires with `1000000 * net.length ≤ 7324475 * N * log2Ceil N + C * N`.
+2. `SubtreeBudgetSort.exists_7324475_nlogn_sort` (parametric over `HasPrescribedFamilyContractor`).
+3. `SubtreeBudgetSort.exists_reserve_lift_7994480` (`paper/reserve_lift.tex` Theorem 2, `a = 6.20`).
+4. `SubtreeBudgetSort.exists_reserve_lift_9994498` (`paper/reserve_lift.tex` Theorem 2, `a = 8.20`).
 -/
 
 @[expose] public section
@@ -116,6 +118,18 @@ theorem exists_reserve_lift_9994498 (hpf : HasPrescribedFamilyContractor)
     rate_reserve_lift_9994498 hcomp_val hcomp_len hC_pos hC_ln hC_cov
   exact ⟨1000000 * C_t, fun N hN => hsort N hN⟩
 
+/-- **Unconditional Headline Theorem (`paper/subtree_budget.tex` + `paper/polar_sweep.tex`):**
+    There exists a constant `C` such that for every `N ≥ 1`, there exists a standard
+    comparator sorting network `net` on `N` wires with
+    `net.length ≤ 7.324475 * N * log2Ceil N + O(N)` (zero unproven hypotheses). -/
+theorem exists_unconditional_7324475_nlogn_sort :
+    ∃ C : Nat, ∀ N : Nat, 1 ≤ N →
+      ∃ net : List (Nat × Nat),
+        IsSortingNet N net ∧
+        1000000 * net.length ≤ 7324475 * N * log2Ceil N + C * N :=
+  exists_7324475_nlogn_sort PolarSweep.hasPrescribedFamilyContractor
+
+#print axioms exists_unconditional_7324475_nlogn_sort
 #print axioms exists_7324475_nlogn_sort
 #print axioms exists_reserve_lift_7994480
 #print axioms exists_reserve_lift_9994498
