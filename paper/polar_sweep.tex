@@ -449,6 +449,15 @@ by enumeration. It compares with the accompanying JSON. The analytic
 probability arguments and the prior sweep and transfer lemmas are
 mathematical inputs to these checks.
 
+\paragraph{Formalization.}
+The $R \ge 2^{208}$ prescribed-family contraction bound of
+Theorem~\ref{main} (for $n \le 2^R T$, at cost at most
+$1.794350\,Rn$) is formalized in Lean~4 in
+\texttt{proofs/\allowbreak PolarSweep.lean}
+(\texttt{PolarSweep.\allowbreak hasPrescribedFamilyContractor}) and combined with
+\texttt{proofs/\allowbreak SubtreeBudget.lean} in
+\texttt{proofs/\allowbreak SubtreeBudgetSort.lean}.
+
 \begin{thebibliography}{9}
 \bibitem{ki} SortForge, \emph{How much rank information can a comparator
 produce?}, Section 2, companion manuscript.

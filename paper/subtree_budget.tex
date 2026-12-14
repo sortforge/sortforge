@@ -357,6 +357,20 @@ freedom to assign very different costs to siblings. The proof for
 large widths allows positive slack and uses Lemmas~\ref{all}
 and~\ref{decay} independently of this diagnostic.
 
+{\emergencystretch=2em
+\paragraph{Formalization.}
+Theorem~\ref{main} is formalized in Lean~4: the compression network and
+$\Delta$-cover are proved in {\small\nolinkurl{proofs/SubtreeBudget.lean}}
+({\small\nolinkurl{SubtreeBudget.exists_subtree_budget_delta_cover}} and
+{\small\nolinkurl{SubtreeBudget.exists_subtree_budget_cover_208}}),
+and the sorting bound is proved in
+{\small\nolinkurl{proofs/SubtreeBudgetSort.lean}} both parametrically
+({\small\nolinkurl{SubtreeBudgetSort.exists_7324475_nlogn_sort}}) and
+unconditionally
+({\small\nolinkurl{SubtreeBudgetSort.exists_unconditional_7324475_nlogn_sort}})
+by combining with
+{\small\nolinkurl{PolarSweep.hasPrescribedFamilyContractor}}.\par}
+
 \begin{thebibliography}{9}
 \bibitem{reserve} SortForge, \emph{A reserve for exceptional positions},
 Round 15, \texttt{reserve\_lift.tex}.
