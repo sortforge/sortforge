@@ -818,8 +818,8 @@ pub fn run_cegis_surf(cfg: CegisSurfConfig) -> Vec<(usize, usize, Vec<CE>)> {
                     if d > max_depth || !pareto.is_potentially_pareto(l, d) {
                         return;
                     }
-                    // Belt-and-suspenders: every reported/saved Pareto record MUST pass exact
-                    // CaDiCaL UNSAT across all slices (both median weight slices for Mode::Median)!
+                    // Belt-and-suspenders: every reported/saved Pareto record MUST pass either
+                    // exact 64-way CG64 verification (for Mode::Median) or exact CaDiCaL UNSAT!
                     if !sat_proven {
                         let full = flatten_ops(prefix, ops);
                         let cg_ok = mode == Mode::Median

@@ -2,9 +2,9 @@
 
 > **Latest Records (+6 Median records, 42 total):** See [`NEW_RECORDS.md`](NEW_RECORDS.md) for `Median_33_132_16`, `Median_51_251_21`, `Median_54_283_19`, `Median_55_288_20`, `Median_57_300_20`, and `Median_59_311_20` (all independently verified by Rust `EXACT_CG64_PASS` + clean-room C++17 `verify_exact_median`).
 
-36 strictly nondominated networks across `N = 29..64` (4 full Sorting networks + 32 Median networks) improving on the public [`bertdobbelaere/SorterHunter`](https://github.com/bertdobbelaere/SorterHunter) archive (91 fewer comparators and 1 fewer global-min-size layer total at equal or lower depth).
+41 strictly nondominated networks across `N = 26..64` (4 full Sorting networks + 37 Median networks) improving on the public [`bertdobbelaere/SorterHunter`](https://github.com/bertdobbelaere/SorterHunter) archive (plus 6 additional records in [`NEW_RECORDS.md`](NEW_RECORDS.md)).
 
-Every file is in SorterHunter JSON format (`{"N", "L", "D", "symmetric", "nw"}`) and verified across all $2^N$ binary inputs by `sortforge verify` plus the standalone C++17 verifier (`scripts/verify_exact_median.cpp`) for all 32 Median networks, and dual CaDiCaL Tseitin UNSAT proofs (`sortforge verify sort` + standalone `scripts/verify_sat.py`) for all 4 Sorting networks and `N = 29..48`.
+Every file is in SorterHunter JSON format (`{"N", "L", "D", "symmetric", "nw"}`) and verified across all $2^N$ binary inputs by `sortforge verify` plus the standalone C++17 verifier (`scripts/verify_exact_median.cpp`) for all 37 Median networks, and dual CaDiCaL Tseitin UNSAT proofs (`sortforge verify sort` + standalone `scripts/verify_sat.py`) for all 4 Sorting networks and `N = 26..48`.
 
 ```bash
 g++ -O3 -std=c++17 scripts/verify_exact_median.cpp -o /tmp/verify_exact_median

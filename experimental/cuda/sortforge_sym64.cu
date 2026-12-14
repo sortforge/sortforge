@@ -866,6 +866,7 @@ __global__ void sym64_kernel(
                     s_hot[slot] = (uint32_t)fail_widx;
                     st->hot_injects++;
                 }
+                __syncwarp();
             }
 
             // Valid duplicate-gate escape staying F==0
@@ -891,8 +892,12 @@ __global__ void sym64_kernel(
                     }
                 }
             }
-            if (__shfl_sync(full_mask, do_esc, 0)) cur_len = __shfl_sync(full_mask, cur_len, 0);
+            if (__shfl_sync(full_mask, do_esc, 0)) {
+                cur_len = __shfl_sync(full_mask, cur_len, 0);
+                __syncwarp();
+            }
         }
+        __syncwarp();
 
         if (lane == 0) {
             st->cur_len = cur_len;
