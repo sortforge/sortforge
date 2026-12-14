@@ -87,6 +87,7 @@ struct SymConfig {
     int n_words;
     int witness_words;
     int catalog_len;
+    int cap_ops;
     uint8_t pref_wl[MAX_N];
     uint8_t pref_base_d;
 };
@@ -162,41 +163,39 @@ __device__ __forceinline__ uint32_t eval_word_lane(
     int op_len,
     int widx,
     int lane,
-    uint32_t smem[MAX_N][WARP_SIZE]
+    uint32_t *smem
 ) {
     const int nw = cfg.n_words, n = cfg.n;
-    for (int b = 0; b < n; b++) smem[b][lane] = __ldg(&states_bp[(size_t)b * nw + widx]);
+    for (int b = 0; b < n; b++) smem[b * WARP_SIZE + lane] = __ldg(&states_bp[(size_t)b * nw + widx]);
     if (!cfg.sym) {
         for (int k = 0; k < op_len; k++) {
             Op op = s_ops[k];
-            uint32_t a0 = smem[op.ai][lane], b0 = smem[op.aj][lane];
-            smem[op.ai][lane] = a0 & b0;
-            smem[op.aj][lane] = a0 | b0;
+            uint32_t a0 = smem[(int)op.ai * WARP_SIZE + lane], b0 = smem[(int)op.aj * WARP_SIZE + lane];
+            smem[(int)op.ai * WARP_SIZE + lane] = a0 & b0;
+            smem[(int)op.aj * WARP_SIZE + lane] = a0 | b0;
         }
     } else {
         for (int k = 0; k < op_len; k++) {
             Op op = s_ops[k];
-            uint32_t a0 = smem[op.ai][lane], b0 = smem[op.aj][lane];
-            smem[op.ai][lane] = a0 & b0;
-            smem[op.aj][lane] = a0 | b0;
-            if (op.ai != op.bi || op.aj != op.bj) {
-                uint32_t a1 = smem[op.bi][lane], b1 = smem[op.bj][lane];
-                smem[op.bi][lane] = a1 & b1;
-                smem[op.bj][lane] = a1 | b1;
-            }
+            uint32_t a0 = smem[(int)op.ai * WARP_SIZE + lane], b0 = smem[(int)op.aj * WARP_SIZE + lane];
+            smem[(int)op.ai * WARP_SIZE + lane] = a0 & b0;
+            smem[(int)op.aj * WARP_SIZE + lane] = a0 | b0;
+            uint32_t a1 = smem[(int)op.bi * WARP_SIZE + lane], b1 = smem[(int)op.bj * WARP_SIZE + lane];
+            smem[(int)op.bi * WARP_SIZE + lane] = a1 & b1;
+            smem[(int)op.bj * WARP_SIZE + lane] = a1 | b1;
         }
     }
     uint32_t vm = __ldg(&valid_masks[widx]);
     uint8_t ck = __ldg(&check_kinds[widx]);
     uint32_t bad = 0;
     if (ck == 0) {
-        for (int b = 0; b < n - 1; b++) bad |= (smem[b][lane] & ~smem[b + 1][lane]);
+        for (int b = 0; b < n - 1; b++) bad |= (smem[b * WARP_SIZE + lane] & ~smem[(b + 1) * WARP_SIZE + lane]);
     } else if (ck == 1) {
         int m = n >> 1;
-        bad = (n & 1) ? smem[m][lane] : (smem[m - 1][lane] | smem[m][lane]);
+        bad = (n & 1) ? smem[m * WARP_SIZE + lane] : (smem[(m - 1) * WARP_SIZE + lane] | smem[m * WARP_SIZE + lane]);
     } else {
         int m = n >> 1;
-        bad = ~((n & 1) ? smem[m][lane] : (smem[m - 1][lane] & smem[m][lane]));
+        bad = ~((n & 1) ? smem[m * WARP_SIZE + lane] : (smem[(m - 1) * WARP_SIZE + lane] & smem[m * WARP_SIZE + lane]));
     }
     return bad & vm;
 }
@@ -210,21 +209,24 @@ __device__ __forceinline__ int eval_hot_failures_warp(
     int hot_words_used,
     const Op *s_ops,
     int op_len,
-    uint32_t smem[MAX_N][WARP_SIZE]
+    uint32_t *smem,
+    int early_limit = 999999
 ) {
     const int lane = threadIdx.x;
     const unsigned full_mask = 0xffffffffu;
-    int cnt = 0;
+    int total = 0;
     for (int base = 0; base < hot_words_used; base += WARP_SIZE) {
         int slot = base + lane;
         int hw = (slot < hot_words_used && slot < cfg.n_words) ? (int)s_hot[slot] : -1;
         uint32_t bad = (hw >= 0 && hw < cfg.n_words)
             ? eval_word_lane(cfg, states_bp, valid_masks, check_kinds, s_ops, op_len, hw, lane, smem)
             : 0u;
-        cnt += __popc(bad);
+        int cnt = __popc(bad);
+        for (int off = 16; off > 0; off >>= 1) cnt += __shfl_down_sync(full_mask, cnt, off);
+        total += __shfl_sync(full_mask, cnt, 0);
+        if (total > early_limit) return total;
     }
-    for (int off = 16; off > 0; off >>= 1) cnt += __shfl_down_sync(full_mask, cnt, off);
-    return __shfl_sync(full_mask, cnt, 0);
+    return total;
 }
 
 __device__ __forceinline__ int full_verify_warp(
@@ -234,7 +236,7 @@ __device__ __forceinline__ int full_verify_warp(
     const uint8_t *__restrict__ check_kinds,
     const Op *s_ops,
     int op_len,
-    uint32_t smem[MAX_N][WARP_SIZE],
+    uint32_t *smem,
     int start_offset
 ) {
     const int lane = threadIdx.x;
@@ -265,7 +267,7 @@ __device__ __forceinline__ bool is_valid_warp(
     int hot_words_used,
     const Op *s_ops,
     int op_len,
-    uint32_t smem[MAX_N][WARP_SIZE],
+    uint32_t *smem,
     int &fail_widx,
     int start_offset
 ) {
@@ -300,27 +302,23 @@ __device__ void sweep_dead_ops_warp(
     Op *s_cur,
     Op *s_cand,
     int &cur_len,
-    uint32_t smem[MAX_N][WARP_SIZE],
+    uint32_t *smem,
     uint64_t &rng
 ) {
     const int lane = threadIdx.x;
-    const unsigned full_mask = 0xffffffffu;
     int idx = cur_len;
     while (idx > 0) {
         idx--;
-        if (lane == 0) {
-            for (int k = 0; k < idx; k++) s_cand[k] = s_cur[k];
-            for (int k = idx + 1; k < cur_len; k++) s_cand[k - 1] = s_cur[k];
+        for (int k = lane; k < cur_len - 1; k += WARP_SIZE) {
+            s_cand[k] = s_cur[k < idx ? k : (k + 1)];
         }
         __syncwarp();
         int fail_widx = -1;
         bool ok = is_valid_warp(cfg, states_bp, valid_masks, check_kinds, s_hot, hot_words_used, s_cand, cur_len - 1, smem, fail_widx, 0);
         if (ok) {
-            if (lane == 0) {
-                cur_len--;
-                for (int k = 0; k < cur_len; k++) s_cur[k] = s_cand[k];
-            }
-            cur_len = __shfl_sync(full_mask, cur_len, 0);
+            cur_len--;
+            for (int k = lane; k < cur_len; k += WARP_SIZE) s_cur[k] = s_cand[k];
+            __syncwarp();
         } else if (fail_widx >= 0 && lane == 0) {
             int slot = rng_int(rng, hot_words_used);
             s_hot[slot] = (uint32_t)fail_widx;
@@ -374,8 +372,6 @@ __device__ void ruin_from_base(
     }
 
     if (cfg.depth_snap && base_depth > cfg.max_depth) {
-        // HARD-DEPTH-RUIN: strip every gate exceeding max_depth so the island starts
-        // STRICTLY inside D <= max_depth, then refill up to target_ce keeping D <= max_depth!
         int island_slack = 0;
         if (cfg.ce_slack > 0) {
             int r_sl = bid % 5;
@@ -384,6 +380,48 @@ __device__ void ruin_from_base(
             else island_slack = 1 + rng_int(rng, cfg.ce_slack);
         }
         target_ce = base_ce + island_slack;
+
+        // 50% of depth-snap islands ((bid & 8) != 0) use SOFT-DEPTH SQUEEZE:
+        // start from valid base (f == 0) with optional slack inserts/perturbations,
+        // and squeeze late gates down via energy penalty without hard-destroying validity!
+        if ((bid & 8) != 0) {
+            int cur_ce = base_ce;
+            // Optional 1..2 critical-path swaps or slack insertions for basin diversity
+            int n_ins = (island_slack > 0) ? (1 + rng_int(rng, island_slack > 4 ? 4 : island_slack)) : 0;
+            int guard = 0;
+            while (n_ins > 0 && cur_ce < target_ce && out_len + 1 < cfg.cap_ops && guard++ < 32) {
+                Op q = (cfg.sym && (target_ce - cur_ce == 1))
+                    ? make_center_op(rng_int(rng, cfg.n / 2), cfg.n)
+                    : catalog[rng_int(rng, cfg.catalog_len)];
+                if (cur_ce + q.nce() > target_ce) continue;
+                int ins = rng_int(rng, out_len + 1);
+                for (int k = out_len; k > ins; k--) out[k] = out[k - 1];
+                out[ins] = q;
+                if (ops_depth_dev(cfg, out, out_len + 1) <= base_depth) {
+                    out_len++;
+                    cur_ce += q.nce();
+                    n_ins--;
+                } else {
+                    for (int k = ins; k < out_len; k++) out[k] = out[k + 1];
+                }
+            }
+            // Drop 1..2 late/critical ops on 50% of soft restarts to kick out of local minima
+            if (rng_int(rng, 2) == 0 && out_len > 6) {
+                int crit[64];
+                int nc = collect_crit_ops(cfg, out, out_len, crit);
+                int kdrop = 1 + rng_int(rng, 2);
+                for (int t = 0; t < kdrop && out_len > 4; t++) {
+                    int pos = (nc > 0 && rng_int(rng, 100) < 75) ? crit[rng_int(rng, nc)] : rng_int(rng, out_len);
+                    if (pos >= out_len) pos = rng_int(rng, out_len);
+                    for (int k = pos; k < out_len - 1; k++) out[k] = out[k + 1];
+                    out_len--;
+                }
+            }
+            return;
+        }
+
+        // HARD-DEPTH-RUIN ((bid & 8) == 0): strip every gate exceeding max_depth so the island starts
+        // STRICTLY inside D <= max_depth, then refill up to target_ce keeping D <= max_depth!
 
         // 1. Strip any gate that pushes any wire past cfg.max_depth (plus 0..2 extra random ops for diversity)
         uint8_t wl[MAX_N];
@@ -424,7 +462,7 @@ __device__ void ruin_from_base(
 
         // 2. Refill up to target_ce while STRICTLY keeping ops_depth_dev <= cfg.max_depth!
         int guard = 0;
-        while (cur_ce < target_ce && out_len + 1 < MAX_OPS && guard++ < 64) {
+        while (cur_ce < target_ce && out_len + 1 < cfg.cap_ops && guard++ < 64) {
             Op q;
             if (cfg.sym && (target_ce - cur_ce == 1)) {
                 q = make_center_op(rng_int(rng, cfg.n / 2), cfg.n);
@@ -483,7 +521,7 @@ __device__ void ruin_from_base(
             out_len--;
         }
         // If sym deleted a 2-CE pair when chasing -1, fill 1 center op so we use the full target_ce budget!
-        if (cfg.sym && cur_ce + 1 == target_ce && out_len + 1 < MAX_OPS) {
+        if (cfg.sym && cur_ce + 1 == target_ce && out_len + 1 < cfg.cap_ops) {
             int ins = rng_int(rng, out_len + 1);
             Op c = make_center_op(rng_int(rng, cfg.n / 2), cfg.n);
             for (int k = out_len; k > ins; k--) out[k] = out[k - 1];
@@ -517,7 +555,7 @@ __device__ void ruin_from_base(
         }
         // Reinsert wire-coupled ops up to target_ce!
         int guard = 0;
-        while (cur_ce < target_ce && out_len + 1 < MAX_OPS && guard++ < 16) {
+        while (cur_ce < target_ce && out_len + 1 < cfg.cap_ops && guard++ < 16) {
             Op q;
             if (cfg.sym && (target_ce - cur_ce == 1)) {
                 q = make_center_op(rng_int(rng, cfg.n / 2), cfg.n);
@@ -558,7 +596,7 @@ __device__ void ruin_from_base(
             out_len--;
         }
         int guard = 0;
-        while (cur_ce < target_ce && out_len + 1 < MAX_OPS && guard++ < 20) {
+        while (cur_ce < target_ce && out_len + 1 < cfg.cap_ops && guard++ < 20) {
             Op q;
             if (cfg.sym && (target_ce - cur_ce == 1)) {
                 q = make_center_op(rng_int(rng, cfg.n / 2), cfg.n);
@@ -593,10 +631,11 @@ __global__ void sym64_kernel(
     int steps_per_launch,
     int restart_stall
 ) {
-    __shared__ uint32_t smem[MAX_N][WARP_SIZE];
-    __shared__ Op s_cur[MAX_OPS];
-    __shared__ Op s_cand[MAX_OPS];
-    __shared__ uint32_t s_hot[MAX_HOT];
+    extern __shared__ uint32_t dyn_smem[];
+    uint32_t *smem = dyn_smem;
+    Op *s_cur = (Op *)(smem + cfg.n * WARP_SIZE);
+    Op *s_cand = s_cur + cfg.cap_ops;
+    uint32_t *s_hot = (uint32_t *)(s_cand + cfg.cap_ops);
 
     const int bid = blockIdx.x;
     const int lane = threadIdx.x;
@@ -610,15 +649,15 @@ __global__ void sym64_kernel(
     int cur_len = 0, cur_energy = 0, target_ce = 0;
     if (lane == 0) {
         cur_len = st->cur_len;
-        for (int i = 0; i < cur_len; i++) s_cur[i] = st->cur[i];
         cur_energy = st->cur_energy;
         target_ce = st->target_ce;
     }
-    s_hot[lane] = st->hot_words[lane];
-    if (hot_words_used > WARP_SIZE) s_hot[WARP_SIZE + lane] = st->hot_words[WARP_SIZE + lane];
     cur_len = __shfl_sync(full_mask, cur_len, 0);
     cur_energy = __shfl_sync(full_mask, cur_energy, 0);
     target_ce = __shfl_sync(full_mask, target_ce, 0);
+    for (int i = lane; i < cur_len; i += WARP_SIZE) s_cur[i] = st->cur[i];
+    s_hot[lane] = st->hot_words[lane];
+    if (hot_words_used > WARP_SIZE) s_hot[WARP_SIZE + lane] = st->hot_words[WARP_SIZE + lane];
     __syncwarp();
 
     if (is_surf) {
@@ -632,10 +671,11 @@ __global__ void sym64_kernel(
         for (int step = 0; step < steps_per_launch; step++) {
             int cand_len = cur_len;
             int skip = 0;
+            for (int i = lane; i < cur_len; i += WARP_SIZE) s_cand[i] = s_cur[i];
+            __syncwarp();
             if (lane == 0) {
                 uint64_t &rng = st->rng;
                 int clen = cur_len;
-                for (int i = 0; i < clen; i++) s_cand[i] = s_cur[i];
 
                 int cur_ce_now = ops_ce_dev(cfg, s_cur, cur_len);
                 int cur_d_now = (cfg.max_depth < 999) ? ops_depth_dev(cfg, s_cur, cur_len) : 0;
@@ -678,7 +718,7 @@ __global__ void sym64_kernel(
                         clen++;
                         applied = 1;
                     }
-                } else if (cfg.sym && sr < 22 && clen >= 2 && clen + 1 < MAX_OPS) {
+                } else if (cfg.sym && sr < 22 && clen >= 2 && clen + 1 < cfg.cap_ops) {
                     // Symmetric parity morph: pair (2 CE) <-> 2 center ops (2 CE) or pair -> center (-1 CE)
                     int a = rng_int(rng, clen);
                     if (s_cand[a].nce() == 2) {
@@ -778,9 +818,10 @@ __global__ void sym64_kernel(
                 bool ok = is_valid_warp(cfg, states_bp, valid_masks, check_kinds, s_hot, hot_words_used, s_cand, cand_len, smem, fail_widx, start_off);
                 if (ok) {
                     int need_sweep = 0;
+                    for (int i = lane; i < cand_len; i += WARP_SIZE) s_cur[i] = s_cand[i];
+                    __syncwarp();
+                    cur_len = cand_len;
                     if (lane == 0) {
-                        for (int i = 0; i < cand_len; i++) s_cur[i] = s_cand[i];
-                        cur_len = cand_len;
                         st->accepts++;
                         int ce = ops_ce_dev(cfg, s_cur, cur_len);
                         int cd = ops_depth_dev(cfg, s_cur, cur_len);
@@ -833,7 +874,7 @@ __global__ void sym64_kernel(
                 st->stall_steps = 0;
                 int cur_ce = ops_ce_dev(cfg, s_cur, cur_len);
                 int ce_cap = st->base_ce + (cfg.depth_snap ? (cfg.ce_slack + 3) : 3);
-                if (cur_len > 0 && cur_len + 1 < MAX_OPS && cur_ce < ce_cap) {
+                if (cur_len > 0 && cur_len + 1 < cfg.cap_ops && cur_ce < ce_cap) {
                     int pos = rng_int(st->rng, cur_len);
                     Op dup = s_cur[pos];
                     if (cur_ce + dup.nce() <= ce_cap) {
@@ -855,8 +896,8 @@ __global__ void sym64_kernel(
 
         if (lane == 0) {
             st->cur_len = cur_len;
-            for (int i = 0; i < cur_len; i++) st->cur[i] = s_cur[i];
         }
+        for (int i = lane; i < cur_len; i += WARP_SIZE) st->cur[i] = s_cur[i];
         st->hot_words[lane] = s_hot[lane];
         if (hot_words_used > WARP_SIZE) st->hot_words[WARP_SIZE + lane] = s_hot[WARP_SIZE + lane];
         return;
@@ -868,8 +909,9 @@ __global__ void sym64_kernel(
     const int init_temps[8] = {0, 1, 2, 3, 4, 6, 8, 12};
     const int base_max_uphill = init_temps[(bid >> 1) & 7];
     const int two_mut_pct = ((bid >> 4) & 3) * 10 + 10; // 10, 20, 30, 40%
-    const int slope = cfg.depth_snap && (bid & 16) ? 1 : 0;
-    const int depth_pen = cfg.depth_snap ? (slope ? 3 : 10) : 40;
+    const bool soft_depth = cfg.depth_snap && ((bid & 8) != 0);
+    const int slope = soft_depth ? (1 + ((bid >> 5) & 3)) : (cfg.depth_snap && (bid & 16) ? 1 : 0);
+    const int depth_pen = soft_depth ? (4 + (((bid >> 4) & 3) * 4)) : (cfg.depth_snap ? (slope ? 3 : 10) : 40);
 
     if (cur_energy < 0) {
         int f0 = eval_hot_failures_warp(cfg, states_bp, valid_masks, check_kinds, s_hot, hot_words_used, s_cur, cur_len, smem);
@@ -904,10 +946,11 @@ __global__ void sym64_kernel(
         int cand_d = 0;
         int late = 0;
         int eff_uphill = 0;
+        for (int i = lane; i < cur_len; i += WARP_SIZE) s_cand[i] = s_cur[i];
+        __syncwarp();
         if (lane == 0) {
             uint64_t &rng = st->rng;
             int clen = cur_len;
-            for (int i = 0; i < clen; i++) s_cand[i] = s_cur[i];
 
             // Adaptive cooling: warm in first 60% of stall window, pure quench in last 40%!
             uint32_t age = st->stall_steps;
@@ -921,7 +964,7 @@ __global__ void sym64_kernel(
 
             int crit[64];
             int nc = 0;
-            if (cfg.depth_snap && rng_int(rng, 100) < 55) {
+            if (cfg.depth_snap && rng_int(rng, 100) < (soft_depth ? 75 : 55)) {
                 nc = collect_crit_ops(cfg, s_cand, clen, crit);
             }
             auto pick_a = [&]() -> int {
@@ -1006,7 +1049,7 @@ __global__ void sym64_kernel(
                         s_cand[a] = q;
                         applied = 1;
                     }
-                } else if (r < 95 && cur_ce < target_ce && clen + 1 < MAX_OPS) {
+                } else if (r < 95 && cur_ce < target_ce && clen + 1 < cfg.cap_ops) {
                     // Insert an op when below target_ce budget (essential after hard-depth-ruin!)
                     Op q = (cfg.sym && (target_ce - cur_ce == 1))
                         ? make_center_op(rng_int(rng, cfg.n / 2), cfg.n)
@@ -1021,7 +1064,7 @@ __global__ void sym64_kernel(
                     }
                 } else if (r < 95 && cfg.sym) {
                     // Symmetric pair <-> 2 center-op morph (keeps CE exact!) or insert center op if slack
-                    if (cur_ce < target_ce && clen + 1 < MAX_OPS) {
+                    if (cur_ce < target_ce && clen + 1 < cfg.cap_ops) {
                         Op q = (target_ce - cur_ce >= 2 && rng_int(rng, 2) == 0)
                             ? catalog[rng_int(rng, cfg.catalog_len)]
                             : make_center_op(rng_int(rng, cfg.n / 2), cfg.n);
@@ -1033,7 +1076,7 @@ __global__ void sym64_kernel(
                             cur_ce += q.nce();
                             applied = 1;
                         }
-                    } else if (rng_int(rng, 2) == 0 && clen + 1 < MAX_OPS) {
+                    } else if (rng_int(rng, 2) == 0 && clen + 1 < cfg.cap_ops) {
                         // Replace 1 pair (2 CE) with 2 center ops (2 CE)
                         int a = rng_int(rng, clen);
                         if (s_cand[a].nce() == 2) {
@@ -1081,7 +1124,8 @@ __global__ void sym64_kernel(
                 skip = 1;
             } else if (cfg.max_depth < 999) {
                 cand_d = ops_depth_dev(cfg, s_cand, clen, &late);
-                if (cand_d > cfg.max_depth) skip = 1;
+                int d_cap = (soft_depth && st->base_depth > cfg.max_depth) ? st->base_depth : cfg.max_depth;
+                if (cand_d > d_cap) skip = 1;
             }
             cand_len = clen;
             st->stall_steps++;
@@ -1096,9 +1140,11 @@ __global__ void sym64_kernel(
         eff_uphill = __shfl_sync(full_mask, eff_uphill, 0);
         __syncwarp();
 
-        int f_new = eval_hot_failures_warp(cfg, states_bp, valid_masks, check_kinds, s_hot, hot_words_used, s_cand, cand_len, smem);
         int over_d = (cfg.max_depth < 999 && cand_d > cfg.max_depth) ? (cand_d - cfg.max_depth) : 0;
-        int e_new = f_new + depth_pen * over_d + slope * late;
+        int base_pen = depth_pen * over_d + slope * late;
+        int early_lim = cur_energy + eff_uphill - base_pen;
+        int f_new = eval_hot_failures_warp(cfg, states_bp, valid_masks, check_kinds, s_hot, hot_words_used, s_cand, cand_len, smem, early_lim);
+        int e_new = f_new + base_pen;
 
         int accept = 0;
         if (lane == 0) {
@@ -1113,9 +1159,10 @@ __global__ void sym64_kernel(
         accept = __shfl_sync(full_mask, accept, 0);
 
         if (accept) {
+            for (int i = lane; i < cand_len; i += WARP_SIZE) s_cur[i] = s_cand[i];
+            __syncwarp();
+            cur_len = cand_len;
             if (lane == 0) {
-                for (int i = 0; i < cand_len; i++) s_cur[i] = s_cand[i];
-                cur_len = cand_len;
                 st->accepts++;
                 if (e_new < st->min_energy) {
                     st->min_energy = e_new;
@@ -1123,7 +1170,6 @@ __global__ void sym64_kernel(
                 }
             }
             cur_energy = e_new;
-            cur_len = __shfl_sync(full_mask, cur_len, 0);
 
             int base_d_cur = __shfl_sync(full_mask, st->base_depth, 0);
             if (f_new == 0 && (over_d == 0 || (cfg.depth_snap && cand_d < base_d_cur))) {
@@ -1156,9 +1202,9 @@ __global__ void sym64_kernel(
                     }
                     __syncwarp();
                     int f_re = eval_hot_failures_warp(cfg, states_bp, valid_masks, check_kinds, s_hot, hot_words_used, s_cur, cur_len, smem);
-                    cur_energy = f_re;
+                    cur_energy = f_re + base_pen;
                     if (lane == 0) {
-                        st->min_energy = f_re;
+                        st->min_energy = cur_energy;
                         st->stall_steps = 0;
                     }
                 }
@@ -1168,10 +1214,10 @@ __global__ void sym64_kernel(
 
     if (lane == 0) {
         st->cur_len = cur_len;
-        for (int i = 0; i < cur_len; i++) st->cur[i] = s_cur[i];
         st->cur_energy = cur_energy;
         st->target_ce = target_ce;
     }
+    for (int i = lane; i < cur_len; i += WARP_SIZE) st->cur[i] = s_cur[i];
     st->hot_words[lane] = s_hot[lane];
     if (hot_words_used > WARP_SIZE) st->hot_words[WARP_SIZE + lane] = s_hot[WARP_SIZE + lane];
 }
@@ -1314,7 +1360,9 @@ int main(int argc, char **argv) {
     int sym_override = -1;
     int max_depth = 999, depth_snap = 0, ce_slack = 0, engine_mode = 0, hot_passes = 0;
     int n_islands = 0, steps_per_batch = 15000, restart_stall = 18000;
+    uint64_t base_rng = 0x517cc1b727220a95ULL;
     std::string tag = "SYM64";
+    std::string dump_best_path = "";
 
     for (int i = 4; i < argc; i++) {
         std::string a = argv[i];
@@ -1332,12 +1380,13 @@ int main(int argc, char **argv) {
         else if (a == "--islands" && i + 1 < argc) n_islands = atoi(argv[++i]);
         else if (a == "--stall" && i + 1 < argc) restart_stall = atoi(argv[++i]);
         else if (a == "--steps-per-batch" && i + 1 < argc) steps_per_batch = atoi(argv[++i]);
+        else if (a == "--rng" && i + 1 < argc) base_rng = strtoull(argv[++i], nullptr, 0);
+        else if (a == "--dump-best" && i + 1 < argc) dump_best_path = argv[++i];
         else if (a == "--tag" && i + 1 < argc) tag = argv[++i];
     }
 
     cudaDeviceProp prop;
     CUDA_CHECK(cudaGetDeviceProperties(&prop, 0));
-    if (n_islands <= 0) n_islands = prop.multiProcessorCount * 16; // 928 on L4!
 
     std::ifstream in(bin_path, std::ios::binary);
     if (!in) { fprintf(stderr, "Cannot open %s\n", bin_path.c_str()); return 1; }
@@ -1383,6 +1432,11 @@ int main(int argc, char **argv) {
             s1.erase(std::unique(s1.begin(), s1.end()), s1.end());
             s1_len = (int)s1.size();
             printf("Expanded sym=1 quotient image: %zu -> %zu full exact states\n", orig, s1.size());
+        } else if (mode == 1 && !s1.empty() && s2.empty()) {
+            s2.resize(s1.size());
+            for (size_t i = 0; i < s1.size(); i++) s2[i] = rev_comp(s1[i]);
+            s2_len = (int)s2.size();
+            printf("Expanded sym=1 median image: |s1|=%zu -> |s1|=%zu |s2|=%zu\n", s1.size(), s1.size(), s2.size());
         }
         sym = 0;
     } else if (sym_override == 1 && sym == 0) {
@@ -1481,11 +1535,19 @@ int main(int argc, char **argv) {
     }
 
     SymConfig cfg = {};
+    int cap_ops = std::min(MAX_OPS, std::max(seed_len + ce_slack + 24, 64));
+    cap_ops = (cap_ops + 3) & ~3;
+    if (cap_ops > MAX_OPS) cap_ops = MAX_OPS;
+    size_t smem_bytes = (size_t)(n * WARP_SIZE + 2 * cap_ops + MAX_HOT) * sizeof(uint32_t);
+    if (n_islands <= 0) {
+        int mult = (smem_bytes <= 6144) ? 24 : ((smem_bytes <= 9216) ? 20 : 16);
+        n_islands = prop.multiProcessorCount * mult;
+    }
     cfg.n = n; cfg.mode = mode; cfg.sym = sym; cfg.pref_len = pref_len;
     cfg.max_depth = max_depth; cfg.depth_snap = depth_snap; cfg.ce_slack = ce_slack;
     cfg.engine_mode = engine_mode; cfg.hot_passes = hot_passes;
     cfg.n_words = n_words; cfg.catalog_len = (int)catalog.size();
-    cfg.witness_words = witness_words;
+    cfg.witness_words = witness_words; cfg.cap_ops = cap_ops;
     for (auto &c : pref) {
         uint8_t ly = std::max(cfg.pref_wl[c.first], cfg.pref_wl[c.second]) + 1;
         cfg.pref_wl[c.first] = cfg.pref_wl[c.second] = ly;
@@ -1525,7 +1587,7 @@ int main(int argc, char **argv) {
         }
         h_islands[b].cur_energy = -1;
         h_islands[b].min_energy = 999999;
-        h_islands[b].rng = 0x9e3779b97f4a7c15ULL * (uint64_t)(b + 1) ^ 0x517cc1b727220a95ULL ^ ((uint64_t)seed_len << 32);
+        h_islands[b].rng = 0x9e3779b97f4a7c15ULL * (uint64_t)(b + 1) ^ base_rng ^ ((uint64_t)seed_len << 32);
         for (int w = 0; w < MAX_HOT; w++) {
             int idx = (b * 13 + w * std::max(1, n_words / MAX_HOT)) % n_words;
             if ((b & 32) && witness_words > 0) {
@@ -1549,10 +1611,10 @@ int main(int argc, char **argv) {
     CUDA_CHECK(cudaMemcpy(d_cat, catalog.data(), catalog.size() * sizeof(Op), cudaMemcpyHostToDevice));
     CUDA_CHECK(cudaMemcpy(d_islands, h_islands.data(), (size_t)n_islands * sizeof(IslandState), cudaMemcpyHostToDevice));
 
-    printf("sym64-gpu (%s, %d SMs): N=%d mode=%s sym=%d eng=%d seed=(%d,%d) pref=%d tail_ops=%d maxD=%d dsnap=%d slack=%d |O|=%d (%d words, %.2f MB) hot=%d islands=%d time=%.1fs\n",
+    printf("sym64-gpu (%s, %d SMs): N=%d mode=%s sym=%d eng=%d seed=(%d,%d) pref=%d tail_ops=%d maxD=%d dsnap=%d slack=%d |O|=%d (%d words, %.2f MB) smem=%zuB hot=%d islands=%d time=%.1fs\n",
         prop.name, prop.multiProcessorCount, n, mode == 0 ? "Sort" : "Median", sym, engine_mode,
         init_ce, (int)init_d, pref_len, seed_len, max_depth, depth_snap, ce_slack,
-        s1_len + s2_len, n_words, (bp.size() * 4.0) / (1024.0 * 1024.0), hot_passes * WARP_SIZE, n_islands, seconds);
+        s1_len + s2_len, n_words, (bp.size() * 4.0) / (1024.0 * 1024.0), smem_bytes, hot_passes * WARP_SIZE, n_islands, seconds);
     fflush(stdout);
 
     int pareto_min_l[128];
@@ -1566,7 +1628,7 @@ int main(int argc, char **argv) {
     while (true) {
         double dt = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         if (dt >= seconds) break;
-        sym64_kernel<<<n_islands, WARP_SIZE>>>(cfg, d_bp, d_vm, d_ck, d_cat, d_islands, steps_per_batch, restart_stall);
+        sym64_kernel<<<n_islands, WARP_SIZE, smem_bytes>>>(cfg, d_bp, d_vm, d_ck, d_cat, d_islands, steps_per_batch, restart_stall);
         CUDA_CHECK(cudaDeviceSynchronize());
         tot_steps += (uint64_t)n_islands * (uint64_t)steps_per_batch;
 
@@ -1644,6 +1706,19 @@ int main(int argc, char **argv) {
     }
 
     double dt = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    if (!dump_best_path.empty()) {
+        int best_e_idx = -1, best_e_val = 999999;
+        for (int b = 0; b < n_islands; b++) {
+            if (h_islands[b].cur_energy >= 0 && h_islands[b].cur_energy < best_e_val && h_islands[b].cur_len > 0) {
+                best_e_val = h_islands[b].cur_energy;
+                best_e_idx = b;
+            }
+        }
+        if (best_e_idx >= 0) {
+            save_json_host(dump_best_path, n, pref, h_islands[best_e_idx].cur, h_islands[best_e_idx].cur_len);
+            printf("  [dump-best] island=%d curE=%d -> %s\n", best_e_idx, best_e_val, dump_best_path.c_str());
+        }
+    }
     printf("=== SYM64 DONE (%.2fs): %.2fM steps (%.2fM/s) | best=(%d, %d) ===\n",
         dt, tot_steps / 1e6, tot_steps / dt / 1e6, g_best_ce, g_best_d);
     return 0;

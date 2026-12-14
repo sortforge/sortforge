@@ -25,11 +25,14 @@ for f in records/median/Sort_*.json; do python3 scripts/verify_sat.py sort "$f";
 
 | File | N | `(L, D)` | Previous best at `D` | Delta | Proof |
 |---|---:|---:|---:|---:|---|
+| `Median_26_97_12.json` | 26 | (97, 12) | (98, 12) | -1 CE | Rust + C++17 + CaDiCaL $2^{26}$ |
+| `Median_28_107_12.json` | 28 | (107, 12) | (109, 12) | -2 CEs | Rust + C++17 + CaDiCaL $2^{28}$ |
 | `Median_29_115_14.json` | 29 | (115, 14) | (116, 14) | -1 CE | CaDiCaL UNSAT + C++17 $2^{29}$ |
 | `Median_33_137_15.json` | 33 | (137, 15) | (138, 15) | -1 CE | CaDiCaL UNSAT + C++17 $2^{33}$ |
 | `Median_35_147_16.json` | 35 | (147, 16) | (148, 16) | -1 CE | CaDiCaL UNSAT + C++17 $2^{35}$ |
 | `Median_38_171_15.json` | 38 | (171, 15) | (172, 15) | -1 CE | CaDiCaL UNSAT + C++17 $2^{38}$ |
 | `Median_40_181_15.json` | 40 | (181, 15) | (182, 15) | -1 CE | CaDiCaL UNSAT + C++17 $2^{40}$ |
+| `Median_44_207_16.json` | 44 | (207, 16) | (208, 16) | -1 CE | Rust + C++17 + CaDiCaL $2^{44}$ |
 | `Median_45_209_19.json` | 45 | (209, 19) | (211, 19) | -2 CEs | CaDiCaL UNSAT + C++17 $2^{45}$ |
 | `Median_45_211_18.json` | 45 | (211, 18) | (212, 18) | -1 CE | CaDiCaL UNSAT + C++17 $2^{45}$ |
 | `Median_46_219_17.json` | 46 | (219, 17) | (221, 17) | -2 CEs | CaDiCaL UNSAT + C++17 $2^{46}$ |
@@ -37,6 +40,8 @@ for f in records/median/Sort_*.json; do python3 scripts/verify_sat.py sort "$f";
 | `Median_47_227_18.json` | 47 | (227, 18) | (228, 18) | -1 CE | CaDiCaL UNSAT + C++17 $2^{47}$ |
 | `Median_48_229_18.json` | 48 | (229, 18) | (232, 18) | -3 CEs | CaDiCaL UNSAT + C++17 $2^{48}$ |
 | `Median_48_233_17.json` | 48 | (233, 17) | (235, 17) | -2 CEs | CaDiCaL UNSAT + C++17 $2^{48}$ |
+| `Median_49_229_21.json` | 49 | (229, 21) | (229, 23) / (230, 21) | -2D / -1 CE | Rust + C++17 $2^{49}$ |
+| `Median_49_231_20.json` | 49 | (231, 20) | (232, 20) | -1 CE | Rust + C++17 $2^{49}$ |
 | `Median_49_245_19.json` | 49 | (245, 19) | (247, 19) | -2 CEs | Rust + C++17 $2^{49}$ |
 | `Median_50_251_19.json` | 50 | (251, 19) | (253, 19) | -2 CEs | Rust + C++17 $2^{50}$ |
 | `Median_51_251_22.json` | 51 | (251, 22) | (251, 23) / (252, 22) | -1D / -1 CE | Rust + C++17 $2^{51}$ |
