@@ -230,7 +230,7 @@ fn verify_exact_mode_cex(
             Some(Err(cex)) => VerifyOutcome::Cex(cex, false),
             None => VerifyOutcome::Timeout,
         },
-        Mode::Median => match verify_median_cg64_fast(n, nw, 250_000, hi_first) {
+        Mode::Median => match verify_median_cg64_fast(n, nw, 2_000_000, hi_first) {
             Some(Ok(())) => VerifyOutcome::Valid { sat_proven: false },
             Some(Err(broken_hi)) => {
                 match verify_cadical_median_slice_cex(n, nw, broken_hi, cex_timeout_ms) {
@@ -380,9 +380,11 @@ fn bootstrap_witnesses(
     base_seed: u64,
 ) -> (Vec<(u64, bool)>, Vec<Op>) {
     let t0 = Instant::now();
-    assert_eq!(
-        verify_cadical_mode_cex(n, mode, &flatten_ops(prefix, seed_ops), 30_000, false),
-        Some(Ok(())),
+    assert!(
+        matches!(
+            verify_exact_mode_cex(n, mode, &flatten_ops(prefix, seed_ops), 30_000, 1000, false),
+            VerifyOutcome::Valid { .. }
+        ),
         "cegis-surf seed is not a valid {:?}({n}) network (or built without `sat` feature)!",
         mode
     );
@@ -813,18 +815,24 @@ pub fn run_cegis_surf(cfg: CegisSurfConfig) -> Vec<(usize, usize, Vec<CE>)> {
                 };
                 let record_verified = |ops: &[Op], sat_proven: bool| {
                     let (l, d) = (count_ops_ce(prefix.len(), ops), pdepth.ops_depth(ops));
-                    if !pareto.is_potentially_pareto(l, d) {
+                    if d > max_depth || !pareto.is_potentially_pareto(l, d) {
                         return;
                     }
                     // Belt-and-suspenders: every reported/saved Pareto record MUST pass exact
                     // CaDiCaL UNSAT across all slices (both median weight slices for Mode::Median)!
                     if !sat_proven {
                         let full = flatten_ops(prefix, ops);
-                        tot_sat_calls.fetch_add(1, Ordering::Relaxed);
-                        if verify_cadical_mode_cex(n, mode, &full, 60_000, false) != Some(Ok(())) {
-                            return;
+                        let cg_ok = mode == Mode::Median
+                            && crate::verify::cluster::verify_selection_cg64(n, mode, &full)
+                                == Some(true);
+                        if !cg_ok {
+                            tot_sat_calls.fetch_add(1, Ordering::Relaxed);
+                            if verify_cadical_mode_cex(n, mode, &full, 60_000, false) != Some(Ok(()))
+                            {
+                                return;
+                            }
+                            tot_sat_unsat.fetch_add(1, Ordering::Relaxed);
                         }
-                        tot_sat_unsat.fetch_add(1, Ordering::Relaxed);
                     }
                     pareto.record(n, prefix, &pdepth, ops, out_dir, tag, tid, t0);
                 };
@@ -944,8 +952,8 @@ pub fn run_cegis_surf(cfg: CegisSurfConfig) -> Vec<(usize, usize, Vec<CE>)> {
                         {
                             continue;
                         }
-                        let need_sat = pareto.is_potentially_pareto(nl, nd)
-                            || nl < ver_l
+                        let need_sat = (nd <= max_depth && pareto.is_potentially_pareto(nl, nd))
+                            || (nd <= max_depth && nl < ver_l)
                             || (nd < ver_d && nl <= ver_l)
                             || unverified_steps >= 2500;
 

@@ -233,6 +233,8 @@ pub fn cmd_super_sat(args: &[String]) {
     let mut max_spans: Option<Vec<usize>> = None;
     let mut kissat_cfg: Option<String> = None;
     let mut fixed_tail_file = String::new();
+    #[cfg(feature = "sat")]
+    let mut sat_image_ms: Option<u64> = None;
     let mut rng_seed: u64 = 42;
     let mut out_dir = PathBuf::from("forge_records");
     let mut tag = format!("SSAT_{mode:?}");
@@ -261,6 +263,8 @@ pub fn cmd_super_sat(args: &[String]) {
             "--max-spans" => max_spans = Some(parse_csv(cur.next_str(), d_rem)),
             "--kissat" => kissat_cfg = Some(cur.next_string()),
             "--fixed-tail" => fixed_tail_file = cur.next_string(),
+            #[cfg(feature = "sat")]
+            "--sat-image-ms" => sat_image_ms = Some(cur.next_parse()),
             "--seed-rng" => rng_seed = cur.next_parse(),
             "--out" => out_dir = cur.next_path(),
             "--tag" => tag = cur.next_string(),
@@ -291,7 +295,14 @@ pub fn cmd_super_sat(args: &[String]) {
     let (s1, s2) = if !states_file.is_empty() {
         (load_states_file(&states_file), Vec::new())
     } else {
-        compute_prefix_outputs_u64(n, mode, sym, pref, 500_000).expect("prefix image too large")
+        let img = compute_prefix_outputs_u64(n, mode, sym, pref, 500_000);
+        #[cfg(feature = "sat")]
+        let img = img.or_else(|| {
+            let ms = sat_image_ms?;
+            assert!(matches!(mode, Mode::Sort), "SAT image requires sort mode");
+            crate::sat::sort_image_sat(n, pref, 500_000, ms).map(|s| (s, Vec::new()))
+        });
+        img.expect("prefix image too large")
     };
     let _ = std::fs::create_dir_all(&out_dir);
 
