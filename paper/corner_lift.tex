@@ -358,8 +358,17 @@ at the output is harmless here. Pushing reversed comparators forward
 leaves a permutation that must be the identity since the resulting
 standard network fixes an already sorted list of distinct keys.
 The rectangle counts use the existing small sorting records and
-periodic templates. The new transfer proof is a mathematical argument
-with finite computer checks. A Lean formalization remains open.
+periodic templates. The concrete power-of-two constructions
+($N = 65\,536$ through $524\,288$) and the all-power-of-two asymptotic
+bound are formalized in Lean~4 in \texttt{proofs/\allowbreak CornerLift.lean}
+(\texttt{CornerLift.\allowbreak exists\_\allowbreak sort65536\_\allowbreak 3860979},
+\texttt{CornerLift.\allowbreak exists\_\allowbreak sort131072\_\allowbreak 8770535},
+\texttt{CornerLift.\allowbreak exists\_\allowbreak sort262144\_\allowbreak 19725605},
+\texttt{CornerLift.\allowbreak exists\_\allowbreak sort524288\_\allowbreak 44096051}, and
+\texttt{CornerLift.\allowbreak cornerLift\_\allowbreak asymptotic}), and the $262\,144$- and
+$524\,288$-wire bounds are also exported via
+\texttt{proofs/\allowbreak TerminalCapsExport.lean} and
+\texttt{proofs/\allowbreak palomar/\allowbreak TerminalCaps/}.
 
 \begin{thebibliography}{3}
 \bibitem{atg} OpenAI, \href{https://github.com/openai/math/tree/main/preprints/Arithmetic-tensor-geometry-December-11-2026}{Arithmetic tensor geometry}, December 11, 2026 edition.
