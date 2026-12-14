@@ -439,7 +439,7 @@ excludes other subquadratic constructions. We have no such crossover.
 
 \section{Reproduction}
 Run \texttt{python3 -O paper/anc/terminal\_caps.py} from the repository.
-Add \texttt{--emit} to regenerate the lists, optionally followed by
+Add \texttt{-{}-emit} to regenerate the lists, optionally followed by
 specific power-of-two widths. The program uses standard Python and
 reads seven existing JSON inputs. It checks every input to the
 8- and 16-wire leaves, all 12\,870 diagrams of the $8$ by $8$ base,
@@ -461,6 +461,17 @@ wire. It compares the resulting canonical JSON stream byte for byte,
 including the metadata and end of file, decompressing the largest list
 first. This check is intentionally sensitive to the order of disjoint
 comparators. All predicates remain active under optimized Python.
+
+{\emergencystretch=2em
+\paragraph{Formalization.}
+The concrete power-of-two sorters and the all-power-of-two asymptotic
+upper bound are formalized in Lean~4 in {\small\nolinkurl{proofs/TerminalCaps.lean}}
+({\small\nolinkurl{TerminalCaps.exists_sort512_9325}} through
+{\small\nolinkurl{TerminalCaps.exists_sort131072_8769427}}, and
+{\small\nolinkurl{TerminalCaps.terminalCaps_asymptotic_sharp}}),
+with the Palomar export interface in
+{\small\nolinkurl{proofs/TerminalCapsExport.lean}} and
+{\small\nolinkurl{proofs/palomar/TerminalCaps/}}.\par}
 \begin{thebibliography}{3}
 \bibitem{young} SortForge, \emph{Young diagram quarter-split construction},
 \texttt{paper/main.tex} and the sorting record archive.

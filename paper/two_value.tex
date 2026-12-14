@@ -265,12 +265,24 @@ gives $S(63)\ge336$. At larger sizes we obtain $S(128)\ge863$,
 $S(256)\ge1994$ and $S(512)\ge4546$. The exact sorter sizes at
 these widths remain open.
 
+{\emergencystretch=2em
 \paragraph{Reproduction.}
 Run \texttt{python3 paper/anc/two\_value.py} from the root of SortForge.
-The optional arguments \texttt{--emit /tmp/pair.json} write the network
+The optional arguments \texttt{-{}-emit /tmp/pair.json} write the network
 also supplied as \texttt{paper/anc/two93.json}. Wires are zero based.
-The proof uses the elementary arguments above and the finite
-integer computations in the script. It does not require a proof assistant.
+The finite integer computations are checked both by this script and in
+Lean~4 in {\small\nolinkurl{proofs/TwoValue.lean}}
+({\small\nolinkurl{TwoValue.two93_counterexample}},
+{\small\nolinkurl{TwoValue.two_value_theorem1}},
+{\small\nolinkurl{TwoValue.sort_48_ge_252}},
+{\small\nolinkurl{TwoValue.sort_63_ge_358}},
+{\small\nolinkurl{TwoValue.sort_64_ge_364}}, and the unconditional bounds
+{\small\nolinkurl{TwoValue.sort_48_ge_244_unconditional}},
+{\small\nolinkurl{TwoValue.sort_63_ge_352_unconditional}}, and
+{\small\nolinkurl{TwoValue.sort_64_ge_356_unconditional}}),
+with a standalone export surface in
+{\small\nolinkurl{proofs/TwoValueExport.lean}} and
+{\small\nolinkurl{proofs/palomar/TwoValue/}}.\par}
 
 \begin{thebibliography}{3}
 \bibitem{vv} D. C. Van Voorhis, \href{https://doi.org/10.1007/978-1-4684-2001-2_12}{Toward a lower bound for sorting networks}, 1972.

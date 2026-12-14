@@ -30,7 +30,7 @@ perturbation of the seed law then makes the final number of ones
 concentrate. Two short integer programs check the local inequalities.
 Three of the local rules alone impose a ceiling of $1.4025$ on this
 strategy, even if its marginal potential is reoptimized.
-The proof has not been formalized in a proof assistant.
+Theorem~1 is formalized in Lean~4 in \texttt{proofs/SplitPriceSort.lean}.
 \end{abstract}
 
 \begin{theorem}
@@ -370,6 +370,15 @@ enumerates the input bits, the 1,000 seed values and the permitted
 completions in the local rules. It checks the booked amounts directly
 against binary gate outputs and tests monotonicity of the bits that
 remain observable. Reflection preserves these properties.
+
+{\emergencystretch=2em
+\paragraph{Formalization.}
+Theorem~1 is formalized in Lean~4 in {\small\nolinkurl{proofs/SplitPriceSort.lean}},
+with headline theorems
+{\small\nolinkurl{SplitPriceSort.single_pass_1400}},
+{\small\nolinkurl{SplitPriceSort.split_price_lower_bound_all_n}}, and
+{\small\nolinkurl{SplitPriceSort.split_price_lower_bound_pow2}},
+and a standalone export bundle in {\small\nolinkurl{proofs/palomar/SplitPriceLB/}}.\par}
 
 \section{Concentration and the cost of changing the law}
 
