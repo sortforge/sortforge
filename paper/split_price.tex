@@ -3,7 +3,7 @@
 \usepackage[T1]{fontenc}
 \usepackage{mathpazo,microtype,amsmath,amssymb,amsthm,booktabs}
 \usepackage[a4paper,textwidth=6.5in,vmargin=0.96in]{geometry}
-\usepackage[colorlinks=true,urlcolor=blue,linkcolor=blue]{hyperref}
+\usepackage[colorlinks=true,urlcolor=blue,linkcolor=blue,citecolor=blue]{hyperref}
 \newtheorem{theorem}{Theorem}
 \newtheorem{lemma}{Lemma}
 \newcommand{\E}{\mathbb E}
@@ -15,22 +15,28 @@
 \newcommand{\Prb}{\mathbb P}
 \title{A $1.4\,n\log_2 n$ lower bound for sorting networks\\
 through deferred comparator outputs}
-\author{SortForge research draft \quad$\cdot$\quad For review}
-\date{}
+\author{Anton Totomanov\\
+\small Independent Researcher \quad $\cdot$ \quad ORCID: \href{https://orcid.org/0009-0006-9055-602X}{0009-0006-9055-602X}\\
+\small \texttt{totomanov@protonmail.com}}
+\date{December 2026}
 \begin{document}
 \maketitle
 \begin{abstract}
-We give a computer-assisted lower bound for arbitrary binary sorting
-networks. When a fresh bit meets a known bit $Y$, both outputs can be
-left undecided. The only necessary promises are $L\le Y\le H$. A credit
-function on these promises allows the choices of $L$ and $H$ to depend
-on different later comparisons. Only the bits returned to ordinary
-computation need be monotone in the random seeds. We prove that a small
-perturbation of the seed law then makes the final number of ones
-concentrate. Two short integer programs check the local inequalities.
-Three of the local rules alone impose a ceiling of $1.4025$ on this
-strategy, even if its marginal potential is reoptimized.
-Theorem~1 is formalized in Lean~4 in \texttt{proofs/SplitPriceSort.lean}.
+We prove that every comparator sorting network on $n$ wires requires at
+least $\frac{7}{5}\,n\log_2 n - O(n)$ comparators, improving the
+$(1.12 - o(1))\,n\log_2 n$ lower bound of Kahal\'e, Leighton, Ma,
+Plaxton, Suel, and Szemer\'edi (1995) and surpassing the
+$\approx 1.2664$ butterfly barrier of independent single-wire potentials.
+When a fresh bit meets a known bit $Y$, both outputs can be left
+undecided under the promises $L\le Y\le H$. A credit function on these
+promises allows the choices of $L$ and $H$ to depend on different later
+comparisons, while only bits returned to ordinary computation need be
+monotone in the random seeds. A small perturbation of the seed law then
+makes the final number of ones concentrate. Two short exact integer
+programs check the local inequalities, and Theorem~1 is formally
+verified in pure-core Lean~4 with zero external dependencies. Three of
+the local rules alone impose a ceiling of $1.4025$ on this strategy,
+even if its marginal potential is reoptimized.
 \end{abstract}
 
 \begin{theorem}
@@ -44,11 +50,16 @@ all $n$-tuples satisfies
 \section{The binary problem}
 
 Write $C(N,x)$ for the number of comparisons of unequal bits on input
-$x$. We use the collision method of
-\href{https://research.engineering.nyu.edu/~suel/papers/size.pdf}{Kahal\'e,
-Leighton, Ma, Plaxton, Suel and Szemer\'edi}. It suffices to show
-that every sorter of width $n\ge n_0$ admits a binary input with
-$C(N,x)\ge 1.4n$, for an absolute $n_0$.
+$x$. By Knuth's zero--one principle~\cite{knuth1998}, sorting networks
+are characterized by their action on binary inputs, and the AKS
+construction~\cite{aks1983} establishes $S(n) = O(n\log n)$. Using the
+collision method of Kahal\'e, Leighton, Ma, Plaxton, Suel, and
+Szemer\'edi~\cite{klmpss1995}---who proved
+$S(n)\ge (1.12 - o(1))\,n\log_2 n$ under i.i.d.\ binary inputs, where
+single-wire potentials are capped by the butterfly constant
+$\gamma^*\approx 1.266435$---it suffices to show that every sorter of
+width $n\ge n_0$ admits a binary input with $C(N,x)\ge 1.4n$, for an
+absolute $n_0$.
 
 Indeed, assign $\lfloor\log_2 n\rfloor$ bits to each key from most to
 least significant. Once the first $j$ bits are fixed, gates between
@@ -60,11 +71,12 @@ for each group of width at least $n_0$. At most $2^jn_0$ inputs are
 in smaller groups. Each gate is charged at most once, at the first
 differing bit. Summing $1.4(n-2^jn_0)$ proves the theorem.
 
-The earlier SortForge note \texttt{pinned\_price.tex} obtained $1.38$
-and gave a $1.381417$ ceiling for strategies obliged to release entire
-bounded components into a marginal potential. Here a component can
-release a single output and retain a promise about another output.
-We give the full argument, including the concentration step.
+An earlier companion note (\texttt{paper/pinned\_price.tex}
+in~\cite{sortforge}) obtained $1.38$ and gave a $1.381417$ ceiling for
+strategies obliged to release entire bounded components into a marginal
+potential. Here a component can release a single output and retain a
+promise about another output. We give the full argument, including the
+concentration step.
 
 \section{A calculus of deferred outputs}
 
@@ -149,7 +161,8 @@ seed coordinates. Nominal payments agree by symmetry.
 \section{Transitions without general guards}
 
 Two pool wires satisfy \eqref{ordinary} because their joint success
-probability is at least the product of their marginals. For one seed
+probability is at least the product of their marginals (Harris's
+inequality~\cite{harris1960}; see also~\cite{fkg1971}). For one seed
 the covariance of increasing functions is nonnegative by multiplying
 their differences on two independent copies. Induction using conditional
 covariance gives the result on a product of ordered seeds. This also
@@ -302,12 +315,15 @@ nonmonotone original inputs.
 
 \section{Exact local verification}\label{checks}
 
-Run \texttt{python3 -O anc/split\_price.py} from the paper directory.
-The only local dependency is the polygon generator and checker in
-\texttt{anc/guard\_price.py}. Both use integer arithmetic with explicit
-exceptions. The generated polygon has 1,987 knots. Its construction
-by fixed-point iteration is a way of finding values, with no convergence
-assumption. The checks use just the resulting heights and slopes.
+All ancillary verification scripts and the Lean~4 formalization are
+available in the public SortForge repository~\cite{sortforge}. Run
+\texttt{python3 -O anc/split\_price.py} from the \texttt{paper/}
+directory. The only local dependency is the polygon generator and
+checker in \texttt{anc/guard\_price.py}. Both use integer arithmetic
+with explicit exceptions. The generated polygon has 1,987 knots. Its
+construction by fixed-point iteration is a way of finding values, with
+no convergence assumption. The checks use just the resulting heights
+and slopes.
 
 The polygon checker verifies symmetry, endpoint values and concavity.
 For $r=pq$ the slack in \eqref{ordinary} is separately concave on
@@ -373,17 +389,28 @@ remain observable. Reflection preserves these properties.
 
 {\emergencystretch=2em
 \paragraph{Formalization.}
-Theorem~1 is formalized in Lean~4 in {\small\nolinkurl{proofs/SplitPriceSort.lean}},
-with headline theorems
-{\small\nolinkurl{SplitPriceSort.single_pass_1400}},
-{\small\nolinkurl{SplitPriceSort.split_price_lower_bound_all_n}}, and
-{\small\nolinkurl{SplitPriceSort.split_price_lower_bound_pow2}},
-and a standalone export bundle in {\small\nolinkurl{proofs/palomar/SplitPriceLB/}}.\par}
+Theorem~1 is formalized unconditionally in Lean~4.35.0~\cite{demoura2021}
+in {\small\nolinkurl{proofs/SplitPriceSort.lean}} (38 pure-core modules,
+zero external dependencies, zero \texttt{sorry}, standard axioms
+\texttt{propext}, \texttt{Quot.sound}, and \texttt{Classical.choice}
+only), publicly available in~\cite{sortforge}. The standalone statement
+surface in {\small\nolinkurl{proofs/palomar/SplitPriceLB/Challenge.lean}}
+uses seven trusted definitions (\texttt{CE}, \texttt{Net},
+\texttt{CE.applyBool}, \texttt{applyNet}, \texttt{IsSorted},
+\texttt{Sorts}, \texttt{collisions}) and exports three headline theorems:
+{\small\nolinkurl{SplitPriceSort.single_pass_1400}} (the single-pass
+$(7/5)n$ collision bound),
+{\small\nolinkurl{SplitPriceSort.split_price_lower_bound_all_n}}
+($7mn \le 5|\mathrm{net}| + Cn$ for all $2^m \le n$), and
+{\small\nolinkurl{SplitPriceSort.split_price_lower_bound_pow2}}
+(the power-of-two specialization). Theorem~2 in Section~8 is verified
+separately by exact integer arithmetic in \texttt{anc/split\_cap.py}.\par}
 
 \section{Concentration and the cost of changing the law}
 
-We recall the pinning argument from \texttt{pinned\_price.tex}. The
-following estimates are uniform over increasing functions.
+We give a self-contained proof of the pinning lemma (cf.\
+\texttt{paper/pinned\_price.tex} in~\cite{sortforge}). The following
+estimates are uniform over increasing functions.
 \begin{lemma}
 Let $f$ be an increasing $[0,1]$-valued function of finitely many
 independent ordered seeds with all atom masses at least a constant
@@ -522,8 +549,9 @@ Splitting at $a_0=.1401$ bounds $B+1/2$ by
  \max\left\{M_2([1/2,(1+a_0)/2]),\ M_2([(7+a_0)/8,1])\right\}.
 \]
 
-For numerical evaluation we use the uniform upper envelope from
-\texttt{pinned\_price.tex}, Section 7. Briefly, let $v(p)=p(1-p)$ and
+For numerical evaluation we use the uniform upper envelope of the
+butterfly fixed point (cf.\ \texttt{paper/pinned\_price.tex}, Section~7
+in~\cite{sortforge}). Briefly, let $v(p)=p(1-p)$ and
 $Tf(p)=(f(p^2)+f(2p-p^2))/2$. Then $h\le v+Th$ and
 $T\sqrt v\le(\sqrt3/2)\sqrt v$. Continuity at the endpoints gives
 $T^m h\to0$, by bounding $|h|$ by an arbitrarily small constant plus
@@ -541,4 +569,49 @@ of these requirements. The third is a specific place to start. An
 $H_1$ contact with a pool bit can leave its larger output undecided,
 guarded by the OR of the two old bits. That guard has arbitrary bias
 and the deferred term has degree two. Such a state is absent here.
+
+{\small
+\begin{thebibliography}{9}
+\setlength{\itemsep}{2pt}
+
+\bibitem{aks1983}
+M.~Ajtai, J.~Koml\'os, and E.~Szemer\'edi,
+\emph{An $O(n\log n)$ sorting network},
+in Proc.\ 15th Annual ACM Symposium on Theory of Computing (STOC),
+1983, pp.~1--9.
+
+\bibitem{demoura2021}
+L.~de~Moura and S.~Ullrich,
+\emph{The Lean 4 theorem prover and programming language},
+in Proc.\ 28th International Conference on Automated Deduction (CADE-28),
+LNCS~12699, Springer, 2021, pp.~625--635.
+
+\bibitem{fkg1971}
+C.~M.~Fortuin, P.~W.~Kasteleyn, and J.~Ginibre,
+\emph{Correlation inequalities on some partially ordered sets},
+Communications in Mathematical Physics \textbf{22} (1971), 89--103.
+
+\bibitem{harris1960}
+T.~E.~Harris,
+\emph{A lower bound for the critical probability in a certain percolation process},
+Proceedings of the Cambridge Philosophical Society \textbf{56} (1960), 13--20.
+
+\bibitem{klmpss1995}
+N.~Kahal\'e, T.~Leighton, Y.~Ma, C.~G.~Plaxton, T.~Suel, and E.~Szemer\'edi,
+\emph{Lower bounds for sorting networks},
+in Proc.\ 27th Annual ACM Symposium on Theory of Computing (STOC),
+1995, pp.~437--446.
+
+\bibitem{knuth1998}
+D.~E.~Knuth,
+\emph{The Art of Computer Programming, Volume~3: Sorting and Searching},
+2nd ed., Addison--Wesley, 1998, Section~5.3.4.
+
+\bibitem{sortforge}
+A.~Totomanov,
+\emph{SortForge: Lean 4 formalizations and verification scripts for comparator networks},
+\url{https://github.com/sortforge/sortforge}, 2026.
+
+\end{thebibliography}
+}
 \end{document}
