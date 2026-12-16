@@ -604,7 +604,7 @@ Characterizing the Littlewood $2$-core geometry of parity-split Young diagrams r
 
 \begin{enumerate}[leftmargin=2em,itemsep=3pt]
 \item \emph{Higher-order $p$-core and $3$D plane-partition obstructions.} Can $p$-core obstructions for $p$-way residue splits or $3$D octant inequalities on binary plane partitions (as suggested in Van Voorhis~\cite[p.~926, Conclusions~(2)]{vanvoorhis1974}) yield explicit $3$-way or cubic mergers pushing $c$ strictly below $-0.41$?
-\item \emph{Exact optimality of small and medium Young mergers.} Is $f(16, 16) = 1{,}719$ optimal, or can asymmetric or non-periodic Stage~4 mergers improve upon $835$ comparators? Even on $4 \times 4$ and $8 \times 8$, proving unconditional optimality of $f(4, 4) = 21$ and $f(8, 8) \le 221$ remains open.
+\item \emph{Exact optimality of small and medium Young mergers.} Originally open for $4 \times 4$, $8 \times 8$, and $16 \times 16$. Subsequent work by Ghaffar~\cite{ghaffar2026} resolved the $4 \times 4$ case in Lean~4, proving unconditionally that $f(4, 4) = 21$ (even with unrestricted depth and arbitrary comparator orientation) with minimum depth~$4$ and enumerating all $16$ simultaneous optimal wirings. Ghaffar~\cite{ghaffar2026} also improved the upper bounds to $f(8, 8) \le 219$ (depth~$10$) and $f(16, 16) \le 1{,}705$ (depth~$17$, via partial quarter mergers absorbed by the final stage), yielding $S(256) \le 3{,}625$ (depth~$37$), $S(65{,}536) \le 3{,}833{,}927$ (depth~$145$), and extending the $-\frac{1}{24}N\log_2 N\log_2\log_2 N$ saving to all powers of two $N = 2^R$ ($R \ge 4$). Exact optimality of $f(8, 8)$ and $f(16, 16)$ remains open.
 \item \emph{Practical networks past the divide-sort-merge barrier.} Since Miltersen, Paterson, and Tarui~\cite{miltersen1996} fix the leading term $\frac{1}{4}N(\log_2 N)^2$ for merge-based architectures, does there exist an explicit non-merge construction improving upon $\frac{1}{4}N(\log_2 N)^2 - 0.407\,N\log_2 N$ at achievable wire counts such as $N \le 2^{20}$?
 \end{enumerate}
 
@@ -613,7 +613,7 @@ Characterizing the Littlewood $2$-core geometry of parity-split Young diagrams r
 AI tools assisted with search exploration, Lean~4 tactic drafting, and prose editing; all proofs and artifacts were audited by the author and machine-checked by the Lean~4.35.0 kernel.
 
 {\footnotesize
-\begin{thebibliography}{32}
+\begin{thebibliography}{33}
 \setlength{\itemsep}{1.5pt}
 \setlength{\parskip}{0pt}
 
@@ -686,6 +686,11 @@ in Proceedings of the 11th Annual Symposium on Switching and Automata Theory (SW
 F.~Garvan, D.~Kim, and D.~Stanton,
 \emph{Cranks and $t$-cores},
 Inventiones Mathematicae \textbf{101} (1990), no.~1, 1--17.
+
+\bibitem{ghaffar2026}
+S.~A.~Ghaffar,
+\emph{Young Merge: Optimal $4 \times 4$ mergers and smaller sorting networks},
+preprint, version~1.0.0, 2026, \url{https://doi.org/10.5281/zenodo.25304469}, \url{https://github.com/Syed-ghaffar/young-merge}.
 
 \bibitem{goodrich2014}
 M.~T.~Goodrich,
