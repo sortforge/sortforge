@@ -2,6 +2,8 @@
 
 The small records below use CaDiCaL Tseitin UNSAT proofs through $N = 256$ and exhaustive poset checks with the Lean 4 periodic merge results for $N \in \{512, 761, 1024\}$.
 
+> **Subsequent external progress ([Ghaffar 2026](https://doi.org/10.5281/zenodo.25304469), [`Syed-ghaffar/young-merge`](https://github.com/Syed-ghaffar/young-merge)):** Syed Ahsan Ghaffar subsequently resolved §6 Problem 2 of `paper/main.tex` for $4 \times 4$ in Lean 4, proving unconditional optimality $f(4,4) = 21$ and minimum depth $4$ (with a complete classification of all $16$ simultaneous optimal wirings), and improved the explicit Young-merger and power-of-two sorting records to $f(8,8) \le 219$ ($D=10$), $f(16,16) \le 1{,}705$ ($D=17$), $S(128) \le 1{,}405$ ($D=29$), $S(256) \le 3{,}625$ ($D=37$), $S(512) \le 9{,}299$ ($D=45$), $S(1{,}024) \le 23{,}037$ ($D=57$), $S(2{,}048) \le 55{,}963$ ($D=70$), $S(4{,}096) \le 133{,}133$ ($D=84$), $S(65{,}536) \le 3{,}833{,}927$ ($D=145$), and an all-powers-of-two $-\frac{1}{24}N\log_2 N\log_2\log_2 N$ bound ($N = 2^R$, $R \ge 4$). Exact optimality of $f(8,8)$ and $f(16,16)$ remains open.
+
 ## Terminal caps & lifting the 835-gate corner merger
 
 The [terminal caps proof](../../paper/terminal_caps.pdf) builds on [scale transfer](../../paper/corner_lift.pdf) to move terminal comparisons across Young-diagram joins, improving the general power-of-two second-order constant to **$-0.414194\,N\log_2 N$** and beating our previous constructive records across $N = 512\ldots 131{,}072$:
