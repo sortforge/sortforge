@@ -1,0 +1,14 @@
+{
+  "challenge_module": "ImageCollisionSort.Challenge",
+  "solution_module": "ImageCollisionSortExport",
+  "theorem_names": [
+    "ImageCollisionSortExport.exists_unconditional_6927805_nlogn_sort",
+    "ImageCollisionSortExport.exists_unconditional_6927805_pow2"
+  ],
+  "definition_names": [],
+  "permitted_axioms": [
+    "propext",
+    "Quot.sound",
+    "Classical.choice"
+  ]
+}
