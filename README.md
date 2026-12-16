@@ -1,6 +1,6 @@
 # sortforge
 
-[![Palomar Registry](https://img.shields.io/badge/palomar-23%20bundles-1f6feb?style=flat)](https://palomar-registry.org)
+[![Palomar Registry](https://img.shields.io/badge/palomar-registry-1f6feb?style=flat)](https://palomar-registry.org)
 [![Lean 4](https://img.shields.io/badge/lean-4.35.0-4c566a?style=flat)](proofs/)
 [![Palomar CI](https://img.shields.io/github/actions/workflow/status/sortforge/sortforge/palomar-preflight.yml?style=flat&label=palomar%20ci)](https://github.com/sortforge/sortforge/actions/workflows/palomar-preflight.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-4c566a?style=flat)](LICENSE)
@@ -27,7 +27,7 @@
 
 4. **Verified records & Lean 4 proofs** ([records/](records/), [proofs/](proofs/))
    - 190+ verified records across classical sorting, median, low-swap networks, and depth-reduced $M_4^{C_4}$ Young mergers (including [Bert Dobbelaere's archive](https://bertdobbelaere.github.io/sorting_networks.html)), constructive sorters up to $N = 131{,}072$, and SAT/DRAT lower-bound certificates.
-   - Headline lower bounds, counterexamples, and constructive sorters formalized in standalone pure-core Lean 4 (zero Mathlib, zero `sorry`, `decide +kernel`), with 23 bundles packaged for the [Palomar Registry](proofs/palomar/).
+   - Headline lower bounds, counterexamples, and constructive sorters formalized in standalone pure-core Lean 4 (zero Mathlib, zero `sorry`, `decide +kernel`), packaged for the [Palomar Registry](proofs/palomar/).
 
 ## Quick Verification
 
