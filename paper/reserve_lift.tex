@@ -535,12 +535,46 @@ a tilt is reused. All comparisons remain active under optimization.
 
 The cited results supply the initializer, finite sorters, original
 period, early finite range, prescribed-family theorem and sweep
-lemma. The certificate checks the new
-numerical deductions and the lane inequalities used here.
-It does not formally verify those papers or construct the
-hypothetical cover. The unconditional bound remains above ten.
+lemma. The Python certificate checks the new
+numerical deductions and the lane inequalities used here;
+it does not construct the hypothetical cover.
 
+\paragraph{Lean~4 formalization.}
+The finite and unbounded network bounds of this note are formally
+verified in pure core Lean~4.35.0 (zero external dependencies,
+standard axioms \texttt{propext}, \texttt{Classical.choice}, and
+\texttt{Quot.sound} only) across 53 modular {\small\nolinkurl{ReserveLift*}}
+files, with headline theorems exported in
+{\small\nolinkurl{proofs/ReserveLiftMain.lean}}. The unconditional
+rows require no unproven hypotheses (the $2^{20}$ Batcher crossover
+uses {\small\nolinkurl{ReserveLiftBaseSort.tcSortCost_20}}); the
+last three rows are parameterized solely on the single 12-bit
+dyadic-block period interface
+{\small\texttt{HasCrossingPeriod12 rlPNum rlPDen}} with
+$p=\text{\small\texttt{rlPNum}}/\text{\small\texttt{rlPDen}}$.
+\begin{center}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+Bound & Theorem in \texttt{ReserveLiftMain} & Hypothesis \\
+\midrule
+$N=2^{20}$: $98{,}112{,}297 < 100{,}663{,}295$ & {\footnotesize\nolinkurl{exists_unconditional_batcher_crossover_pow20}} & None \\
+$1\le N\le 2^{44}$: $\le 7.938921\,N\lgx N$ & {\footnotesize\nolinkurl{exists_unconditional_sub8_pow44}} & None \\
+$1\le N\le 2^{45}$: $\le 8\,N\lgx N$ & {\footnotesize\nolinkurl{exists_unconditional_sub8_pow45}} & None \\
+$1\le N\le 2^{77}$: $\le 10\,N\lgx N$ & {\footnotesize\nolinkurl{exists_unconditional_sub10_finite}} & None \\
+$1\le N\le 2^{124}$: $\le 12.133736\,N\lgx N$ & {\footnotesize\nolinkurl{exists_unconditional_sub12133736_pow124}} & None \\
+\midrule
+$1\le N\le 2^{80}$: $\le 9.983046\,N\lgx N$ & {\footnotesize\nolinkurl{exists_reserve_lift_sub10_pow80}} & Period-12 \\
+All $N\ge 1$: $\le 12.133736\,N\lgx N$ & {\footnotesize\nolinkurl{exists_reserve_lift_all_n_12133736}} & Period-12 \\
+Theorem~\ref{main} (three-part bundle) & {\footnotesize\nolinkurl{exists_reserve_lift_theorem1}} & Period-12 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\newpage
+{\small
 \begin{thebibliography}{9}
+\setlength{\itemsep}{2pt}
 \bibitem{cr} SortForge, \emph{Crossing an old cut in a sorting network},
 Round 13, \texttt{crossing.tex}.
 \bibitem{sr} SortForge, \emph{Sorting with split runs},
@@ -552,4 +586,5 @@ Round 14, \texttt{polar\_sweep.tex}.
 \bibitem{ki} SortForge, \emph{How much rank information can a comparator
 produce?}, \texttt{kernel\_information.tex}.
 \end{thebibliography}
+}
 \end{document}
